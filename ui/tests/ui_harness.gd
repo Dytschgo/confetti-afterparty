@@ -1,0 +1,576 @@
+extends Node
+## Representative UI harness: a mock game that follows the gameplay UI contract (and the
+## integrated game's Escape/B/E/P rules), plus an automated walkthrough that drives the
+## interface with real mouse and keyboard events.
+##
+## Interactive:  godot --path . res://ui/tests/harness.tscn
+## Automated:    godot --path . --resolution 1280x720 res://ui/tests/harness.tscn -- --ui-test --out=<dir>
+## (or ui/tests/run_ui_harness.ps1). Exit code 0 means every check passed.
+
+const UPGRADES := {
+	"vacuum": ["Lobby Vac", "Aim and sweep several pieces at once.", [72]],
+	"width": ["Wide nozzle", "Wider clean stripes with every pass.", [85, 210, 420]],
+	"speed": ["High-flow motor", "Draw paper into the nozzle faster.", [95, 220, 430]],
+	"capacity": ["Bag liner", "Carry more paper between station visits.", [75, 185, 360]],
+	"value": ["Paper sorting", "Better payout on every new pickup.", [120, 240, 520]],
+	"unload": ["Quick release", "Empty the bag in less time.", [65, 160, 320]],
+}
+
+var ui: CanvasLayer
+var s := {}
+var levels := {}
+var back_mode := "pause"
+var actions: Array = []
+var quits := 0
+var auto_sim := false
+var long_names := false
+
+var out_dir := ""
+var checks: Array = []
+var failures := 0
+var last_mouse := Vector2.ZERO
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for id in UPGRADES:
+		levels[id] = 0
+	s = {
+		"mode": "title", "room": "Hotel Lobby", "room_index": 0, "bag": 0, "capacity": 40,
+		"pending": 0, "cash": 0, "cleaned": 0, "total": 1800, "gate_target": 1200,
+		"tool": "By hand", "prompt": "Hold LMB on paper • WASD to move",
+		"objective": "Earn $72 for the Lobby Vac", "notice": "", "unload_progress": -1.0,
+		"relic": false, "remote": false, "fan": false, "lane_left": 0, "volume": 0.8,
+		"sensitivity": 1.0, "low_graphics": false, "has_save": false, "before_photo": null,
+		"after_photo": null, "upgrades": [],
+	}
+	var interface: Script = load("res://ui/interface.gd")
+	ui = interface.new()
+	add_child(ui)
+	ui.connect("action", _on_action)
+	publish()
+	var args := OS.get_cmdline_user_args()
+	for a in args:
+		if a.begins_with("--out="):
+			out_dir = a.trim_prefix("--out=")
+	if "--ui-test" in args:
+		if out_dir == "":
+			out_dir = ProjectSettings.globalize_path("user://ui-harness")
+		DirAccess.make_dir_recursive_absolute(out_dir)
+		# Watchdog: a hung walkthrough must fail rather than block CI.
+		get_tree().create_timer(150.0, true, false, true).timeout.connect(func() -> void:
+			print("FAIL: walkthrough watchdog expired")
+			get_tree().quit(3))
+		_walkthrough.call_deferred()
+	else:
+		auto_sim = true
+
+
+# -- Mock game -------------------------------------------------------------------
+
+func rows() -> Array:
+	var out := []
+	for id in UPGRADES:
+		var item: Array = UPGRADES[id]
+		var count: int = levels[id]
+		var maxed: bool = count >= item[2].size()
+		var cost: int = 0 if maxed else item[2][count]
+		var label: String = item[0]
+		var detail: String = item[1]
+		if long_names:
+			label = "Extra-long industrial %s attachment" % label
+			detail = detail + " Twice as satisfying, and recommended by the night manager for every shift."
+		out.append({"id": id, "name": label, "detail": detail, "cost": cost, "owned": maxed,
+			"available": not maxed and int(s.cash) >= cost and (id == "vacuum" or levels.vacuum > 0), "level": count})
+	return out
+
+
+func publish() -> void:
+	s.upgrades = rows()
+	s.tool = "Lobby Vac" if levels.vacuum > 0 else "By hand"
+	get_tree().paused = s.mode != "play"
+	ui.render(s.duplicate())
+
+
+func set_mode(next: String) -> void:
+	s.mode = next
+	if next == "photos":
+		s.before_photo = _photo(false)
+		s.after_photo = _photo(true)
+	else:
+		s.before_photo = null
+		s.after_photo = null
+	publish()
+
+
+func _on_action(name: String, value: Variant) -> void:
+	actions.append([name, value])
+	# Re-entrant on purpose: the real game renders synchronously inside the callback.
+	match name:
+		"start", "resume":
+			set_mode("play")
+		"settings":
+			back_mode = s.mode
+			set_mode("settings")
+		"back":
+			back()
+		"photos":
+			back_mode = s.mode
+			set_mode("photos")
+		"buy":
+			var id := str(value)
+			var prices: Array = UPGRADES[id][2]
+			var n: int = levels[id]
+			if s.mode == "shop" and n < prices.size() and int(s.cash) >= prices[n] and (id == "vacuum" or levels.vacuum > 0):
+				s.cash -= prices[n]
+				levels[id] = n + 1
+				s.notice = "%s upgraded" % UPGRADES[id][0]
+			publish()
+		"volume":
+			s.volume = clampf(float(value), 0.0, 1.0)
+			publish()
+		"sensitivity":
+			s.sensitivity = clampf(float(value), 0.25, 2.0)
+			publish()
+		"low_graphics":
+			s.low_graphics = bool(value)
+			publish()
+		"quit":
+			quits += 1
+
+
+func back() -> void:
+	match s.mode:
+		"play":
+			set_mode("pause")
+		"settings", "photos":
+			set_mode(back_mode)
+		"shop", "pause", "ending":
+			set_mode("play")
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_ESCAPE:
+				back()
+				get_viewport().set_input_as_handled()
+			KEY_B:
+				if s.mode == "play":
+					set_mode("shop")
+					get_viewport().set_input_as_handled()
+				elif s.mode == "shop":
+					set_mode("play")
+					get_viewport().set_input_as_handled()
+			KEY_E:
+				if s.mode == "play":
+					s.unload_progress = 0.0
+					get_viewport().set_input_as_handled()
+			KEY_P:
+				if s.mode == "play":
+					_on_action("photos", null)
+
+
+func _process(delta: float) -> void:
+	if not auto_sim or s.mode != "play":
+		return
+	if float(s.unload_progress) >= 0.0:
+		s.unload_progress = float(s.unload_progress) + delta / 2.0
+		if s.unload_progress >= 1.0:
+			s.unload_progress = -1.0
+			s.cash += s.pending
+			s.pending = 0
+			s.bag = 0
+			s.notice = "Bag unloaded"
+	elif int(s.bag) < int(s.capacity):
+		s.bag += 1
+		s.pending += 2
+		s.cleaned = mini(int(s.cleaned) + 3, int(s.total))
+	publish()
+
+
+func _photo(after: bool) -> ImageTexture:
+	var img := Image.create_empty(480, 270, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	img.fill(Color("1d4a50") if not after else Color("2a5a5c"))
+	for y in range(160, 270):
+		for x in 480:
+			if ((x / 40) + (y / 22)) % 2 == 0:
+				img.set_pixel(x, y, Color("123238"))
+	if not after:
+		var cols := [Color("e0563f"), Color("e4c47f"), Color("4fe8e2"), Color("f3ebdd")]
+		for i in 700:
+			var p := Vector2i(rng.randi_range(0, 474), rng.randi_range(150, 264))
+			img.fill_rect(Rect2i(p, Vector2i(5, 3)), cols[i % 4])
+	return ImageTexture.create_from_image(img)
+
+
+# -- Automated walkthrough -----------------------------------------------------------
+
+func check(ok: bool, what: String) -> bool:
+	checks.append({"ok": ok, "check": what})
+	print(("PASS: " if ok else "FAIL: ") + what)
+	if not ok:
+		failures += 1
+	return ok
+
+
+func frames(n := 2) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func settle() -> void:
+	await get_tree().create_timer(0.35, true, false, true).timeout
+
+
+func focus() -> Control:
+	return get_viewport().gui_get_focus_owner()
+
+
+func focus_name() -> String:
+	var f := focus()
+	return "<none>" if f == null else String(f.name)
+
+
+func key(code: int) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.physical_keycode = code
+		e.pressed = down
+		Input.parse_input_event(e)
+		await frames(2)
+
+
+func click(id: String) -> bool:
+	var b := ui.find_child(id, true, false) as BaseButton
+	if b == null or not b.is_visible_in_tree():
+		check(false, "button %s present and visible for click" % id)
+		return false
+	var at: Vector2 = ui.click_position(b)
+	var motion := InputEventMouseMotion.new()
+	motion.position = at
+	motion.global_position = at
+	motion.relative = at - last_mouse
+	last_mouse = at
+	Input.parse_input_event(motion)
+	await frames(2)
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = at
+		e.global_position = at
+		Input.parse_input_event(e)
+		await frames(2)
+	await frames(2)
+	return true
+
+
+func shot(shot_name: String) -> void:
+	await settle()
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	if img and not img.is_empty():
+		var size := get_viewport().get_visible_rect().size
+		img.save_png(out_dir.path_join("%s-%dx%d.png" % [shot_name, DisplayServer.window_get_size().x, DisplayServer.window_get_size().y]))
+		if size != Vector2(1280, 720):
+			push_warning("viewport size %s" % size)
+
+
+func layout(where: String) -> void:
+	var view := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size).grow(1.0)
+	var bad: Array = []
+	var clipped: Array = []
+	_walk(ui.root, view, bad, clipped)
+	check(bad.is_empty(), "%s: every visible control inside 1280x720 %s" % [where, "" if bad.is_empty() else str(bad)])
+	check(clipped.is_empty(), "%s: no wrapped label exceeds its visible lines %s" % [where, "" if clipped.is_empty() else str(clipped)])
+
+
+func _walk(node: Node, view: Rect2, bad: Array, clipped: Array) -> void:
+	for child in node.get_children():
+		var c := child as Control
+		if c == null or not c.is_visible_in_tree():
+			continue
+		var r := c.get_global_rect()
+		if r.size.x > 0 and r.size.y > 0 and not view.encloses(r) and c.name != "CashDelta":
+			bad.append("%s %s" % [c.name, r])
+		var l := c as Label
+		# Labels with an overrun behaviour truncate on purpose (with an ellipsis); others must fit.
+		if l and l.autowrap_mode != TextServer.AUTOWRAP_OFF and l.max_lines_visible > 0 and l.get_line_count() > l.max_lines_visible and l.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING:
+			clipped.append("%s (%d lines)" % [l.text.left(24), l.get_line_count()])
+		_walk(c, view, bad, clipped)
+
+
+func hud_overlaps(where: String) -> void:
+	var names := ["RoomPanel", "ObjectivePanel", "ProgressPanel", "NoticePanel", "CashPanel", "BagPanel", "RelicPanel", "UnloadPanel", "PromptPanel"]
+	var rects := {}
+	for n in names:
+		var c := ui.hud.find_child(n, true, false) as Control
+		if c and c.is_visible_in_tree():
+			rects[n] = c.get_global_rect()
+	var hits: Array = []
+	var keys := rects.keys()
+	for i in keys.size():
+		for j in range(i + 1, keys.size()):
+			var a: Rect2 = rects[keys[i]]
+			var b: Rect2 = rects[keys[j]]
+			# Panels that share a column (stacked by a container) never overlap by construction.
+			if a.intersects(b.grow(-1.0)):
+				hits.append("%s x %s" % [keys[i], keys[j]])
+	check(hits.is_empty(), "%s: HUD clusters do not overlap %s" % [where, "" if hits.is_empty() else str(hits)])
+
+
+func _walkthrough() -> void:
+	var t0 := Time.get_ticks_msec()
+	await settle()
+	var win := DisplayServer.window_get_size()
+	print("Window %s, viewport %s" % [win, get_viewport().get_visible_rect().size])
+
+	# Title ---------------------------------------------------------------------
+	check(focus_name() == "StartButton", "title rests focus on StartButton (got %s)" % focus_name())
+	check(ui.find_child("ResumeButton", true, false) == null, "inactive screens are detached (no ResumeButton on title)")
+	check(ui.find_child("StartButton", true, true) != null, "StartButton reachable with owned=true find_child")
+	await shot("00-title")
+	layout("title")
+	await key(KEY_DOWN)
+	check(focus_name() == "SettingsButton", "Down moves to SettingsButton")
+	await key(KEY_DOWN)
+	await key(KEY_DOWN)
+	check(focus_name() == "StartButton", "title menu wraps from Quit to Start")
+	await key(KEY_UP)
+	check(focus_name() == "QuitButton", "Up wraps from Start to Quit")
+	await key(KEY_UP)
+	await key(KEY_ENTER)
+	check(s.mode == "settings", "Enter on SettingsButton opens settings (mode %s)" % s.mode)
+	check(focus_name() == "VolumeSlider", "settings rests focus on VolumeSlider (got %s)" % focus_name())
+	var vol_before := float(s.volume)
+	await key(KEY_RIGHT)
+	check(is_equal_approx(float(s.volume), minf(vol_before + 0.05, 1.0)), "Right on slider emits volume %.2f -> %.2f" % [vol_before, s.volume])
+	await key(KEY_LEFT)
+	await key(KEY_LEFT)
+	check(is_equal_approx(float(s.volume), vol_before - 0.05), "Left on slider lowers volume to %.2f" % s.volume)
+	await key(KEY_DOWN)
+	check(focus_name() == "SensitivitySlider", "Down reaches SensitivitySlider")
+	await key(KEY_RIGHT)
+	check(is_equal_approx(float(s.sensitivity), 1.05), "sensitivity emitted as %.2f" % s.sensitivity)
+	await key(KEY_DOWN)
+	check(focus_name() == "LowGraphicsToggle", "Down reaches LowGraphicsToggle")
+	await key(KEY_SPACE)
+	check(s.low_graphics == true, "Space toggles low graphics on")
+	await shot("01-settings-title")
+	layout("settings")
+	if await click("LowGraphicsToggle"):
+		check(s.low_graphics == false, "mouse click toggles low graphics off")
+	await key(KEY_ESCAPE)
+	check(s.mode == "title", "Escape (game) returns settings to title")
+	check(focus_name() == "SettingsButton", "returning from settings restores focus to SettingsButton (got %s)" % focus_name())
+
+	# Start via mouse -------------------------------------------------------------
+	if await click("StartButton"):
+		check(s.mode == "play", "mouse click on StartButton starts play")
+	await frames(2)
+	check(focus() == null, "play mode has no UI focus (got %s)" % focus_name())
+	check(ui.find_child("StartButton", true, false) == null, "title buttons detached during play")
+	check(not get_tree().paused, "tree unpaused in play")
+	var catchers: Array = []
+	for n in ui.hud.find_children("*", "Control", true, false):
+		# Hidden internals (RichTextLabel's scrollbar) cannot receive input.
+		if (n as Control).is_visible_in_tree() and (n as Control).mouse_filter != Control.MOUSE_FILTER_IGNORE:
+			catchers.append("%s:%s" % [n.name, n.get_class()])
+	check(catchers.is_empty() and ui.hud.mouse_filter == Control.MOUSE_FILTER_IGNORE, "HUD never intercepts mouse %s" % str(catchers))
+	var n_actions := actions.size()
+	await key(KEY_SPACE)
+	await key(KEY_ENTER)
+	check(actions.size() == n_actions and s.mode == "play", "Space/Enter in play trigger no UI action")
+	s.cash = 46
+	s.pending = 18
+	s.bag = 23
+	s.cleaned = 412
+	s.prompt = "E  Unload $18    B  Supplies"
+	publish()
+	await shot("02-hud-lobby")
+	layout("hud")
+	hud_overlaps("hud")
+
+	# Pause / settings / resume ---------------------------------------------------
+	await key(KEY_ESCAPE)
+	check(s.mode == "pause" and get_tree().paused, "Escape pauses (tree paused)")
+	check(focus_name() == "ResumeButton", "pause rests focus on ResumeButton (got %s)" % focus_name())
+	await shot("03-pause")
+	layout("pause")
+	await key(KEY_DOWN)
+	await key(KEY_ENTER)
+	check(s.mode == "settings", "keyboard opens settings from pause")
+	check(focus_name() == "VolumeSlider", "settings focus resets to VolumeSlider")
+	await shot("04-settings-pause")
+	await key(KEY_ESCAPE)
+	check(s.mode == "pause" and focus_name() == "SettingsButton", "back to pause restores SettingsButton focus (got %s)" % focus_name())
+	if await click("SettingsButton"):
+		check(s.mode == "settings", "mouse opens settings from pause")
+	if await click("BackButton"):
+		check(s.mode == "pause", "mouse BackButton returns to pause")
+	if await click("ResumeButton"):
+		check(s.mode == "play" and not get_tree().paused, "mouse ResumeButton returns to unpaused play")
+	await frames(2)
+	check(focus() == null, "focus released after resume (got %s)" % focus_name())
+	await key(KEY_ESCAPE)
+	check(focus_name() == "ResumeButton", "re-pausing rests on ResumeButton, not stale memory (got %s)" % focus_name())
+	await key(KEY_ENTER)
+	check(s.mode == "play", "Enter on ResumeButton resumes")
+
+	# Shop --------------------------------------------------------------------------
+	s.cash = 100
+	publish()
+	await key(KEY_B)
+	check(s.mode == "shop", "B opens shop")
+	check(focus_name() == "Upgrade_vacuum", "shop rests on first buyable upgrade (got %s)" % focus_name())
+	await shot("05-shop")
+	layout("shop")
+	if await click("Upgrade_vacuum"):
+		check(levels.vacuum == 1 and s.cash == 28, "mouse buy vacuum ($100 -> $%d)" % s.cash)
+	check(focus_name() == "Upgrade_vacuum", "focus stays on the bought card (got %s)" % focus_name())
+	await key(KEY_RIGHT)
+	check(focus_name() == "Upgrade_width", "Right moves to Upgrade_width (got %s)" % focus_name())
+	await key(KEY_ENTER)
+	check(levels.width == 0, "Enter on an unaffordable card buys nothing")
+	s.cash = 500
+	publish()
+	await frames(2)
+	await key(KEY_ENTER)
+	check(levels.width == 1 and s.cash == 415, "Enter buys width once affordable (cash $%d)" % s.cash)
+	await shot("06-shop-after")
+	await key(KEY_DOWN)
+	check(focus_name().begins_with("Upgrade_"), "Down stays inside the upgrade grid (got %s)" % focus_name())
+	if await click("BackButton"):
+		check(s.mode == "play", "shop BackButton returns to play")
+	s.cash = 0
+	publish()
+	await key(KEY_B)
+	check(focus_name() == "BackButton", "with nothing affordable shop rests on BackButton (got %s)" % focus_name())
+	await key(KEY_B)
+	check(s.mode == "play", "B closes shop")
+
+	# Busy HUD: unload, notice, relics, lane -----------------------------------------
+	s.room = "The After Hours"
+	s.room_index = 1
+	s.objective = "Sweep the marked fan lane"
+	s.total = 2400
+	s.gate_target = 2400
+	s.cleaned = 1730
+	s.bag = 55
+	s.capacity = 55
+	s.pending = 96
+	s.cash = 1240
+	s.unload_progress = 0.42
+	s.prompt = "Unloading • stay in range"
+	s.notice = "Disco Skate found. Displayed at the station • +15 bag slots"
+	s.relic = true
+	s.remote = true
+	s.fan = true
+	s.lane_left = 132
+	publish()
+	await shot("07-hud-busy")
+	layout("busy hud")
+	hud_overlaps("busy hud")
+	check((ui.hud.find_child("UnloadPanel", true, false) as Control).visible, "unload progress visible while active")
+	s.unload_progress = -1.0
+	s.notice = ""
+	publish()
+	await frames(2)
+	check(not (ui.hud.find_child("UnloadPanel", true, false) as Control).visible, "unload progress hidden at -1")
+
+	# Photos from play ------------------------------------------------------------------
+	await key(KEY_P)
+	check(s.mode == "photos" and focus_name() == "BackButton", "P opens photos resting on BackButton (got %s)" % focus_name())
+	await shot("08-photos")
+	layout("photos")
+	await key(KEY_ESCAPE)
+	check(s.mode == "play", "Escape leaves photos")
+
+	# Ending ------------------------------------------------------------------------------
+	s.lane_left = 0
+	s.cleaned = 2400
+	s.cash = 123
+	s.pending = 17
+	set_mode("ending")
+	await frames(2)
+	check(focus_name() == "PhotosButton", "ending rests on PhotosButton (got %s)" % focus_name())
+	var ending_cash: Label = ui.get("_end_cash")
+	check(ending_cash.text == "$123", "ending cash excludes the unpaid bag")
+	await shot("09-ending")
+	layout("ending")
+	await key(KEY_RIGHT)
+	check(focus_name() == "ResumeButton", "Right moves to Keep cleaning")
+	await key(KEY_LEFT)
+	if await click("PhotosButton"):
+		check(s.mode == "photos", "ending PhotosButton opens photos")
+	await shot("10-photos-ending")
+	if await click("BackButton"):
+		check(s.mode == "ending" and focus_name() == "PhotosButton", "photos back to ending restores focus (got %s)" % focus_name())
+	if await click("ResumeButton"):
+		check(s.mode == "play" and focus() == null, "ending ResumeButton returns to play")
+
+	# Quit buttons emit quit ----------------------------------------------------------
+	await key(KEY_ESCAPE)
+	var q := quits
+	if await click("QuitButton"):
+		check(quits == q + 1, "pause QuitButton emits quit")
+	await key(KEY_ESCAPE)
+
+	# Stress: long strings and big numbers at 720p ---------------------------------------
+	long_names = true
+	s.room = "The After Hours Grand Mirror Ballroom (East Wing)"
+	s.objective = "Clear around the stage steps, then the coat check, then the long hallway to find the remote control for the stage fan"
+	s.notice = "Room 100% clear • +$1,250 bonus. Press P to compare before and after photos of the whole room."
+	s.prompt = "E  Enter The After Hours Grand Mirror Ballroom    B  Supplies    P  Photos"
+	s.cash = 1234567
+	s.pending = 98765
+	s.cleaned = 123456
+	s.total = 250000
+	s.gate_target = 200000
+	s.bag = 1200
+	s.capacity = 1500
+	s.unload_progress = 0.9
+	s.tool = "Lobby Vac with wide nozzle"
+	publish()
+	await shot("11-hud-stress")
+	layout("stress hud")
+	hud_overlaps("stress hud")
+	await key(KEY_ESCAPE)
+	await shot("12-pause-stress")
+	layout("stress pause")
+	await key(KEY_ESCAPE)
+	await key(KEY_B)
+	await shot("13-shop-stress")
+	layout("stress shop")
+	await key(KEY_B)
+	long_names = false
+
+	# Driver compatibility: find_child(id, true, false) resolves the active control -------
+	set_mode("title")
+	await frames(2)
+	var ok := true
+	for pair in [["title", ["StartButton", "SettingsButton", "QuitButton"]], ["pause", ["ResumeButton", "SettingsButton", "PhotosButton", "QuitButton"]],
+			["settings", ["BackButton", "VolumeSlider"]], ["shop", ["BackButton", "Upgrade_vacuum", "Upgrade_unload"]],
+			["photos", ["BackButton"]], ["ending", ["PhotosButton", "ResumeButton", "QuitButton"]]]:
+		set_mode(pair[0])
+		await frames(1)
+		for id in pair[1]:
+			var c := ui.find_child(id, true, false) as Control
+			if c == null or not c.is_visible_in_tree():
+				ok = false
+				print("  missing visible %s in %s" % [id, pair[0]])
+	check(ok, "every stable control name resolves to a visible node in its mode (same frame as render)")
+	set_mode("play")
+	await frames(2)
+
+	var result := {"status": "pass" if failures == 0 else "fail", "failures": failures, "checks": checks,
+		"window": [win.x, win.y], "seconds": (Time.get_ticks_msec() - t0) / 1000.0}
+	var f := FileAccess.open(out_dir.path_join("ui-result-%dx%d.json" % [win.x, win.y]), FileAccess.WRITE)
+	f.store_string(JSON.stringify(result, "  "))
+	f.close()
+	print("UI HARNESS %s: %d checks, %d failures" % [result.status.to_upper(), checks.size(), failures])
+	get_tree().quit(0 if failures == 0 else 1)

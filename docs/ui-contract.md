@@ -1,0 +1,12 @@
+# Gameplay UI contract
+
+Game instantiates res://ui/interface.gd with new(), adds it as a CanvasLayer, connects action(name: String, value: Variant), then calls render(state: Dictionary) when gameplay publishes new state. Game owns mouse capture and gameplay gating based on state.mode. UI may implement keyboard focus and menu navigation. The game handles Escape (pause/resume/back), E context action, and B toggles shop at the station. Game owns all gameplay actions, settings persistence, and photos.
+
+Modes are title, play, pause, settings, shop, photos, ending. Signals expect start, resume, settings, back, shop, buy (value is upgrade ID), photos, volume (0–1 float), sensitivity (0.25–2 float), low_graphics (bool), quit. Action callbacks can run synchronously during render frames. Use persistent controls to preserve focus. HUD label and button text should wrap at 720p.
+
+Upgrade rows also have a boolean `locked_by_tool` so the shop can explain the Lobby Vac prerequisite before quoting a cash shortfall.
+
+State fields always exist. mode: String, room: String, room_index: int, bag: int, capacity: int, pending: int (cash in bag), cash: int, cleaned: int, total: int, gate_target: int (piece count), tool: String, prompt: String, objective: String, notice: String, unload_progress: float (-1 if inactive), relic: bool, remote: bool, fan: bool, lane_left: int, volume: float, sensitivity: float, low_graphics: bool, has_save: bool, before_photo: Texture2D or null, after_photo: Texture2D or null, upgrades: Array of dictionaries {id, name, detail, cost, owned, available, level} with integer cost (0 if maxed) and level, bool owned (maxed), bool available. IDs vacuum, width, speed, capacity, value, unload. Render view state only and emit actions. You may use other files within ui/. Default viewport scales from 1280×720. Settings back destination supplied by game.
+
+Art direction: Late Checkout. Stylized 1980s hotel events venue with warm ivory, desaturated petrol teal, brass, coral red, terrazzo, sharp geometric print cues and hints of fluorescent disco cyan. The lobby is comparatively quiet and airy, the dance floor is deep petrol with neon rails and clearly lit ground, the future ballroom uses the same materials washed by sunrise. Generated art arrives separately under assets/art/. Never depend on generated files at parse-time while iterating in the isolated checkout. Use subtle paper edges, restrained typography, breathing room and high contrast. Prioritize readable quick-feedback numbers and stationary focus.
+

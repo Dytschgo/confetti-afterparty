@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "seed": 4819,
+  "command": "pwsh -NoProfile -File ./scripts/benchmark.ps1",
+  "rendering": {
+    "renderer": "gl_compatibility",
+    "vsync": false,
+    "repeats": 3,
+    "warmup_frames": 90,
+    "general_workload_seconds": 3.5,
+    "fan_workload_seconds": 3.8,
+    "resolution_default": [
+      1920,
+      1080
+    ],
+    "resolution_low": [
+      1280,
+      720
+    ],
+    "startup": "fresh process; OS file cache uncontrolled",
+    "host": "exclusive test processes; capture sampled host CPU utilization before and after"
+  },
+  "cases": {
+    "DENSE": {
+      "pieces": 1380,
+      "flag": "-Dense"
+    },
+    "STRESS": {
+      "pieces": 50000,
+      "flag": ""
+    },
+    "LOW_DENSE": {
+      "pieces": 1380,
+      "flag": "-Dense -Low"
+    },
+    "LOW_STRESS": {
+      "pieces": 50000,
+      "flag": "-Low"
+    }
+  },
+  "workloads": {
+    "idle": "unchanged initial dance floor pose",
+    "camera": "all-axis steady turn with varying pitch",
+    "sweeping": "paced rounds of vacuum collection through seeded reachable cleaning points",
+    "fan": "normal stage gust plus paper and index updates into the lane",
+    "unloading": "one standard uninterrupted payout near station"
+  },
+  "anchors": {
+    "ready_time_ms": {
+      "mainstream": 5000,
+      "low": 8000
+    },
+    "peak_working_set_mib": {
+      "mainstream": 512,
+      "low": 512
+    },
+    "dense_p95_ms": {
+      "mainstream": 16.7,
+      "low": 25
+    },
+    "dense_p99_ms": {
+      "mainstream": 25,
+      "low": 40
+    },
+    "stress_p95_ms": {
+      "mainstream": 25,
+      "low": 33.3
+    }
+  },
+  "smoke": {
+    "pieces": 1380,
+    "resolution": [
+      1280,
+      720
+    ],
+    "min_frames_per_phase": 20,
+    "max_p95_ms": 120,
+    "max_observed_frame_ms": 3000
+  },
+  "evidence": "evidence/bench-*/performance.json and performance.log",
+  "grading": "Take the worst per-workload aggregate and retain all repetitions. High-end or noisy-host measurements are proxy only."
+}
