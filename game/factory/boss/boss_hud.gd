@@ -290,10 +290,14 @@ func show_phase_two(refilled := false) -> void:
 var _half_offered := false
 ## The hall the player came from. Empty outside a campaign.
 var last_hall := ""
+var from_works := false
 
-## The ways out of the fight, the same two in the pause menu and after a loss.
+## The ways out of the fight, the same in the pause menu and after a loss.
 func _ways_out() -> Array:
-	var ways := [["Go to Lobby", &"lobby"]]
+	var ways := []
+	if from_works:
+		ways.append(["Go to Confetti Works", &"works"])
+	ways.append(["Go to Lobby", &"lobby"])
 	if last_hall:
 		ways.append(["Go to " + last_hall, &"hall"])
 	return ways

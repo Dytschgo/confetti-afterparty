@@ -41,11 +41,12 @@ func _run() -> void:
 		and Counts.percent(0,520)=="0%" and Counts.percent(99999999,100000000)=="99%"
 		and Counts.percent(100000000,100000000)=="100%","no false zero or early clear")
 	t.check(Counts.pair(10000000,100000015)=="10M / 100M" and Counts.pair(51199999,51200000)=="51.1M / 51.2M"
-		and Counts.pair(51200014,51200015,true)=="1 FREE","large loads stay distinct below capacity")
+		and Counts.pair(51200014,51200015,true)=="51.2M / 51.2M","large loads stay distinct below capacity")
 	t.check(Counts.pair(7,1920)=="7 / 1,920","service progress uses its local goal")
 	t.check(Counts.pair(2_999_999,3_000_000)=="2,999,999 / 3M" and Counts.pair(99_999_999,100_000_000)=="99,999,999 / 100M","last scrap has an exact numerator")
-	t.check(Counts.pair(51_199_999,51_200_000,true)=="1 FREE" and Counts.pair(51_199_999,51_200_015,true)=="16 FREE"
-		and Counts.pair(51_100_015,51_200_015,true)=="51.1M / 51.2M+","near-full across compact bucket and earned extra slots")
+	t.check(Counts.pair(51_199_999,51_200_000,true)=="1 FREE" and Counts.pair(51_199_999,51_200_015,true)=="1 FREE"
+		and Counts.pair(0,20_000_001,true)=="0 / 20,000,000" and Counts.pair(606_274,20_000_001,true)=="606,274 / 20M"
+		and Counts.pair(51_100_000,51_200_015,true)=="51.1M / 51.2M","near-full across compact bucket and earned extra slots")
 	for size in [Vector2(1280,720),Vector2(1920,1080)]:
 		screen.size = size
 		for total: int in Journey.TOTALS:
@@ -65,20 +66,20 @@ func _run() -> void:
 		for remaining in [1,2,999,1000,99_999,100_000]:
 			var total := 100_000_000
 			var clean: int = total-remaining
-			var cap := 102_400_024
+			var cap := 102_400_000
 			Counts.apply(hud,clean,total,cap-remaining,cap)
 			for i in 3:
 				await process_frame
 			t.check(_fits(hud) and hud.progress_pct.text=="99%" and hud.cleaned_value.text==Counts.Metal.count(clean)+" / 100M"
 				and hud.progress_caption.text==("%d LEFT" % remaining if remaining < 1000 else "CLEANED")
-				and hud.bag_value.text==(Counts.Metal.count(remaining)+" FREE" if remaining<100_000 else "102.3M / 102.4M+")
+				and hud.bag_value.text==(Counts.Metal.count(remaining)+" FREE" if remaining<100_000 else "102.3M / 102.4M")
 				and hud.progress_panel.accessibility_name.ends_with(Counts.Metal.count(remaining)+" left"),
 				"%s exact near clear and almost-full %d"%[size,remaining])
 		# Include an observed in-play bag and the widest exact and compact cases.
 		for pair in [[270779,275015,"270,779 / 275,015"],[888888,888889,"888,888 / 888,889"],
 				[999998,999999,"999,998 / 999,999"],[275015,275015,"FULL 275,015"],
-				[102400024,102400024,"FULL 102,400,024"],[888888,102400024,"888,888 / 102.4M+"],
-				[99999999,102400024,"99.9M / 102.4M+"],[51200014,51200015,"1 FREE"]]:
+				[102400024,102400024,"FULL 102,400,000"],[888888,102400024,"888,888 / 102.4M"],
+				[99999999,102400024,"99.9M / 102.4M"],[51200014,51200015,"51.2M / 51.2M"]]:
 			hud.update({"total":100000000,"cleaned":99999999,"bag":pair[0],"capacity":pair[1]})
 			Counts.apply(hud,99999999,100000000,pair[0],pair[1])
 			await process_frame

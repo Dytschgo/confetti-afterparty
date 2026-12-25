@@ -23,6 +23,8 @@ const FOLEY := {
 	&"door_close": preload("res://assets/audio/foley/door_close.wav"),
 	&"room_tone": preload("res://assets/audio/foley/room_tone.wav"),
 }
+## The quiet city side of the Lobby, and the hum behind the club bar.
+const BEDS := [preload("res://assets/audio/hotel/lobby.wav"),preload("res://assets/audio/hotel/club.wav")]
 const PAPER_VARIANTS := [FOLEY[&"vac_paper"],
 	preload("res://assets/audio/foley/vac_paper_02.wav"),
 	preload("res://assets/audio/foley/vac_paper_03.wav")]
@@ -143,8 +145,7 @@ func _ready() -> void:
 	_idle = _new_player(&"World", FOLEY[&"vac_idle"])
 	_loaded = _new_player(&"World", FOLEY[&"vac_loaded"])
 	for index in (2 if hotel_tone else 0):
-		var tone := _new_player(&"Ambience", FOLEY[&"room_tone"])
-		tone.pitch_scale = 0.97 if index == 0 else 1.03
+		var tone := _new_player(&"Ambience", BEDS[index])
 		_ambience.append(tone)
 	clips = {
 		"paper": synth(0.16, 620.0, 0.67, 1),

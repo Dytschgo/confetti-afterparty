@@ -1,2 +1,3 @@
 # Godot writes import metadata with LF on every platform.
 *.import text eol=lf
+assets/props/melted/*.res binary

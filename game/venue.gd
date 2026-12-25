@@ -36,6 +36,7 @@ const HOTEL_RECEPTION = preload("res://assets/props/hotel-reception.glb")
 const GUEST_FRAME = preload("res://assets/props/room101-frame.glb")
 const GUEST_PORTRAIT = preload("res://assets/art/guest-101.png")
 const BOOTH_FURNITURE = preload("res://assets/props/booth-furniture.glb")
+const Station = preload("res://game/scale/service_station.gd")
 const POTTED_PALM = preload("res://assets/props/potted-palm.glb")
 const PAPER_CUP = preload("res://assets/props/paper-cup.glb")
 const PARTY_DEBRIS = preload("res://assets/props/party-debris.glb")
@@ -365,10 +366,10 @@ func palm(at: Vector3, yaw: float) -> void:
 	place_prop(POTTED_PALM, at, yaw)
 	contact_patch(at, Vector2(0.95, 0.95))
 
-func booth(at: Vector3, tray_yaw: float, tipped: bool) -> void:
+func booth(at: Vector3, tray_yaw: float, tipped: bool, coat := []) -> void:
 	register_footprint(at, Vector2(1.15, 2.70))
 	register_footprint(at + Vector3(-1.27, 0, 0), Vector2(0.94, 0.94))
-	place_prop(BOOTH_FURNITURE, at)
+	Station.dye_booth(place_prop(BOOTH_FURNITURE, at), coat)
 	contact_patch(at, Vector2(1.71, 3.45))
 	contact_patch(at + Vector3(-1.27, 0, 0), Vector2(0.96, 0.96))
 	# Rotate the pair about the cocktail table, independent of the banquette.
@@ -398,9 +399,10 @@ func setup_dance() -> void:
 	for x in [-6.38, 6.38]:
 		register_footprint(Vector3(x, 0, -9.80), Vector2(0.96, 0.86))
 		place_prop(STAGE_SPEAKER, Vector3(x, 0, -9.80), -signf(x) * 0.12)
+	# Three tables, three parties: coral, violet and teal.
 	booth(Vector3(10.63, 0, -5.7), 2.84, true)
-	booth(Vector3(10.63, 0, 0.3), 1.10, false)
-	booth(Vector3(10.63, 0, 5.0), -2.43, true)
+	booth(Vector3(10.63, 0, 0.3), 1.10, false, ["7a4fb0", "2a1d4d", "f0b7e4"])
+	booth(Vector3(10.63, 0, 5.0), -2.43, true, ["2f9c98", "16404a", "f4d58f"])
 	_party_debris(Vector3(9.15, -0.005, 6.02), -0.98)
 	disco = place_prop(MIRROR_BALL, Vector3(0, 4.65, -1.0))
 	place_prop(MIRROR_BALL_CEILING_MOUNT, Vector3(disco.position.x, CEILING_SOFFIT_Y, disco.position.z))

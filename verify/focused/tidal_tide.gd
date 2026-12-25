@@ -101,7 +101,7 @@ func _run() -> void:
 	t.check(sea != null and sea.openness == 0.0 and not sea.taken,"the gate is shut on arrival")
 	t.check(hall.room.find_child("ExitMarquee",true,false) != null,"a sign names the exit")
 	_put(Vector2(0,1.6))
-	t.check(hall._campaign_goal(hall.link.goal()) == hall.arcade.game_goal(),"first goal is the whale game")
+	t.check(hall.link.goal().begins_with("Clear ") and hall.link.goal().ends_with("tide 1 of 4 comes in"),"first goal is the first tide")
 	t.check(sea.prompt(hall.eye).contains("low tide"),"the shut gate says when it opens")
 	t.check(_walk(Vector2(0,-3)).y > 0.0,"nobody passes the shut gate")
 	# Every floor cell in front of the gate and both doors stays reachable.

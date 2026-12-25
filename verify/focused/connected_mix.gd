@@ -108,15 +108,15 @@ func _arena() -> bool:
 	await physics_frame
 	await physics_frame
 	g._update_hud()
-	t.check(g.hud.objective_label.text=="Keep onto fresh paper: light show   ·   0/24","floor-facing objective explains the chain")
+	t.check(g.hud.objective_label.text=="Chain 24 pulls: light show   ·   0/24","floor-facing objective explains the chain")
 	for hit in 23:
 		g.arena_show.collect()
 		g._update_hud()
-		t.check(g.hud.objective_label.text=="Keep onto fresh paper: light show   ·   %d/24" % (hit+1),
+		t.check(g.hud.objective_label.text=="Chain 24 pulls: light show   ·   %d/24" % (hit+1),
 				"live sweep %d matches overhead count" % (hit+1))
 	g.arena_show.reset_streak()
 	g._update_hud()
-	t.check(g.hud.objective_label.text=="Keep onto fresh paper: light show   ·   0/24","broken chain starts over")
+	t.check(g.hud.objective_label.text=="Chain 24 pulls: light show   ·   0/24","broken chain starts over")
 	for hit in 24:
 		g.arena_show.collect()
 	g._update_hud()

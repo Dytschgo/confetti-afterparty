@@ -102,7 +102,7 @@ func _survey(terrace: bool) -> void:
 			_rounds.append(Vector3(spot.x, spot.z + 2.2, 1.0))
 		_rounds.append(Vector3(Layout.SQUARE.x, Layout.SQUARE.z, 2.3))
 		_rounds.append(Vector3(Layout.ARRIVAL.x, Layout.ARRIVAL.z, 0.9))
-		_rounds.append(Vector3(Layout.PARKING.x, Layout.PARKING.z, 2.2))
+		_rounds.append(Vector3(Layout.PARKING.x, Layout.PARKING.z, 3.8))
 		_lanes.append(PackedVector2Array([Vector2(0, 50), Vector2(0, 17.0), Vector2(-3.2, 14.6), Vector2(-54, 14.8)]))
 		_lanes.append(PackedVector2Array([Vector2(0, 17.0), Vector2(3.2, 14.6), Vector2(54, 14.8)]))
 	for i in Layout.SITES.size():

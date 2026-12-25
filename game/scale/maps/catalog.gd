@@ -2,6 +2,7 @@ extends RefCounted
 ## Keys are physical hall indices. Reordering the itinerary cannot swap a
 ## saved room's atmosphere, collision contour, interaction sites or paper.
 const Surface = preload("res://game/campaign/room_surface.gd")
+const Pour = preload("res://game/scale/maps/pour.gd")
 const LAYOUTS := {
 	1: preload("res://game/scale/maps/winter/layout.gd"),
 	2: preload("res://game/scale/maps/ocean/layout.gd"),
@@ -27,5 +28,6 @@ static func furnish(parent: Node3D, stage: int, low: bool, reduced: bool) -> Nod
 	var scene = LAYOUTS[stage].new()
 	parent.add_child(scene)
 	scene.build(low,reduced)
+	Pour.over(scene)
 	return scene
 

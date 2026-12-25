@@ -175,7 +175,8 @@ func action(id: String, value: Variant = null) -> void:
 				g.arcade.find_game(true)
 		"factory":
 			if j.can_enter_factory():
-				if not checkpoint():
+				g.dirty = true
+				if not g._checkpoint(Card.comes(get_tree())):
 					g.pages.failure("Could not save. The room is still open.")
 					return
 				changing = true
@@ -197,7 +198,7 @@ func action(id: String, value: Variant = null) -> void:
 					"jets": g._riptide_powered(),
 					"campaign_return": true,
 				})
-				Card.go(get_tree(),Card.FACTORY,Card.WORKS)
+				Card.go(get_tree(),Card.FACTORY,Card.WORKS,j.travel_saved,_stay_here)
 		"sell","donate":
 			if g.pages.mode=="freight" and g.ship and g.port_dispatch.endpoint(g.eye.position)==1:
 				_send(id,int(value) if id=="donate" else 0)
@@ -216,7 +217,7 @@ func action(id: String, value: Variant = null) -> void:
 				_audio()
 				g.dirty = true
 				if id=="low_graphics":
-					g.pages.failure("The new graphics quality applies on entering a room.")
+					g.pages.failure("Light and edges change now, the rest in the next room.")
 
 func _load_hotel(room := 0) -> void:
 	changing = true
@@ -786,7 +787,7 @@ func _floor_job() -> Array:
 	if g.port_dispatch and j.donated and j.donated<Journey.Ship.GOAL:
 		text = "Load the Mail Ship: it sails at 500k   ·   %s" % g.short_count(j.donated)
 	elif g.arena_show and not g.arena_show.discovered:
-		text = "Keep onto fresh paper: light show   ·   %d/%d" % [g.arena_show.hits,g.arena_show.TARGET]
+		text = "Chain 24 pulls: light show   ·   %d/%d" % [g.arena_show.hits,g.arena_show.TARGET]
 	elif g.orbital_clock and not g.orbital_clock.awake:
 		var star: Vector3 = g.orbital_clock.live_star(g.field,g.eye.position)
 		return _to("Sweep the gold stars: wake the clock",Vector2(star.x,star.z))

@@ -168,6 +168,7 @@ func configure(starting_confetti: int, low_graphics: bool, reduced_motion: bool,
 		for old: Node in [world, banks]:
 			remove_child(old)
 			old.queue_free()
+		_lay_paper()
 		_build()
 	_update_hud()
 
@@ -231,6 +232,7 @@ func _ready() -> void:
 	Options.eye(camera)
 	add_child(camera)
 	camera.make_current()
+	_lay_paper()
 	add_child(audio)
 	await Card.beat("camera", true)
 	await audio.build()
@@ -264,18 +266,20 @@ func _ready() -> void:
 func _build() -> void:
 	await Card.beat("host")
 	world = Architecture.new()
-	banks = Paper.new()
 	await Card.aside(world.build.bind(_low, _reduced))
 	await Card.beat("walls")
-	var swept := _journey.valley_swept if _journey else 0
-	await Card.aside(banks.build.bind(_low, swept))
+	while _heaps and _heaps.is_alive():
+		await Card.beat("heaps", true)
+	if _heaps:
+		_heaps.wait_to_finish()
+		_heaps = null
 	collected_confetti = mini(LIMIT, maxi(collected_confetti, banks.swept() * AMMO_PER_PIECE))
 	await Card.beat("heaps")
 	add_child(world)
 	world.mount_vacuum(camera)
 	await Card.beat("world")
 	add_child(banks)
-	await Card.aside(banks.unfold.bind(world.decks, banks.get_world_3d().scenario, banks.global_position))
+	banks.dress(world.decks)
 	banks.follow_visibility()
 	await Card.beat("banks")
 	_skills.configure(banks, camera, tour.kit, _room_left)
@@ -287,6 +291,25 @@ func _build() -> void:
 	world.advance(0, _clock)
 	_look()
 	_update_hud()
+
+
+## The paper takes as long as the whole valley and needs nothing from it, so it
+## is laid beside it. Without a card there is nobody waiting: all at once.
+var _heaps: Thread
+
+func _lay_paper() -> void:
+	banks = Paper.new()
+	var scenario := get_world_3d().scenario
+	var at := global_position
+	var swept := _journey.valley_swept if _journey else 0
+	var work := func() -> void:
+		banks.build(_low, swept)
+		banks.unfold(scenario, at)
+	if Card.live:
+		_heaps = Thread.new()
+		_heaps.start(work)
+	else:
+		work.call()
 
 
 func _build_aim_ring() -> void:
@@ -325,6 +348,8 @@ func _refresh_kit() -> void:
 
 
 func _exit_tree() -> void:
+	if _heaps:
+		_heaps.wait_to_finish()
 	if DisplayServer.get_name() != "headless" and phase not in ["complete", "exit"]:
 		Input.mouse_mode = _previous_mouse
 

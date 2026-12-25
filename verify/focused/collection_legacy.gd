@@ -75,7 +75,7 @@ func _hotel_only() -> void:
 	t.check(j.kit.claim_service(true) and j.kit.cash == 108 and j.kit.capacity() == 500 \
 		and not j.kit.claim_service(true),"service refunds one paid vacuum without moving the bag")
 	var fresh := Journey.Kit.new(true)
-	fresh.cash = 202231500
+	fresh.cash = 202232050
 	for base in Journey.Kit.Bags.BASE.slice(1):
 		t.check(fresh.buy("bag") and fresh.capacity() == base,"hand bag base %d" % base)
 	t.check(fresh.cash == 0 and fresh.price("bag") == -1 and not fresh.buy("bag"),"14 payments and no fifteenth")

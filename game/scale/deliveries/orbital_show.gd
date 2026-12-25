@@ -46,9 +46,11 @@ void vertex() {
 		mat3 turn = mat3(vec3(cos(a),0.0,-sin(a)),vec3(0.0,1.0,0.0),vec3(sin(a),0.0,cos(a)))
 			* mat3(vec3(1.0,0.0,0.0),vec3(0.0,cos(b),sin(b)),vec3(0.0,-sin(b),cos(b)));
 		float size = (0.050+0.034*fract(s*11.7))*smoothstep(0.0,0.07,u);
-		vec3 q = turn*(VERTEX*vec3(size,1.0,size*(0.62+0.38*fract(s*5.9))));
-		q.y += INSTANCE_CUSTOM.z*h;
-		q.xz += sway*vec2(sin(now*0.9+s*31.0),cos(now*0.7+s*23.0))*0.55*sqrt(h);
+		vec3 path = vec3(0.0,INSTANCE_CUSTOM.z*h,0.0);
+		path.xz += sway*vec2(sin(now*0.9+s*31.0),cos(now*0.7+s*23.0))*0.55*sqrt(h);
+		// A sheet right in front of the eye would hide the whole orbit.
+		size *= smoothstep(0.5,2.2,distance((MODEL_MATRIX*vec4(path,1.0)).xyz,CAMERA_POSITION_WORLD));
+		vec3 q = turn*(VERTEX*vec3(size,1.0,size*(0.62+0.38*fract(s*5.9))))+path;
 		VERTEX = q;
 		facing = turn*vec3(0.0,1.0,0.0);
 	}
@@ -625,7 +627,7 @@ func _midnight() -> void:
 
 ## One action and what it gives. Empty once the strikes are over.
 func goal() -> String:
-	if _wave >= 0:
+	if _wave >= 0 and not _sweeping():
 		return "Look up: two curtains close round the rim" if _wave else "Look up: paper is falling in a ring"
 	var ring := _current()
 	if ring >= 0:
@@ -637,9 +639,13 @@ func goal() -> String:
 		return "Clean to %d%%: the clock strikes %s" % [[33,67][started],HOUR_NAME[started]]
 	return ""
 
+## The first orbit of this strike is down and can be swept while the next one falls.
+func _sweeping() -> bool:
+	return _landed[_wave*2] and _current() >= 0
+
 ## Where the rest of the orbit lies. Silent while the player stands in it.
 func waypoint() -> Vector2:
-	if _wave >= 0 or _current() < 0 or not _nearest.is_finite():
+	if _wave >= 0 and not _sweeping() or _current() < 0 or not _nearest.is_finite():
 		return Vector2.INF
 	var from := Vector2(host.eye.position.x,host.eye.position.z)
 	return _nearest if from.distance_to(_nearest) > 3.0 else Vector2.INF

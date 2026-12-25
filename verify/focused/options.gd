@@ -103,6 +103,12 @@ func _run() -> void:
 	hall.link.page("settings")
 	_edit(hall.pages.menus.find_child("SettingsPanel", true, false), "fov", 70.0)
 	t.check(is_equal_approx(hall.eye.fov, 70.0), "a hall changes the view at once")
+	var light: Environment = root.find_world_3d().environment
+	t.check(root.msaa_3d == Viewport.MSAA_2X and not light.glow_enabled, "the hall opens with low graphics")
+	_edit(hall.pages.menus.find_child("SettingsPanel", true, false), "low_graphics", false)
+	t.check(root.msaa_3d == Viewport.MSAA_4X and light.glow_enabled, "a hall changes edges and light at once")
+	_edit(hall.pages.menus.find_child("SettingsPanel", true, false), "low_graphics", true)
+	t.check(root.msaa_3d == Viewport.MSAA_2X and not light.glow_enabled, "and back")
 	_edit(hall.pages.menus.find_child("SettingsPanel", true, false), "fov", 95.0)
 	# The Works and the fight.
 	for mode in ["valley", "boss"]:

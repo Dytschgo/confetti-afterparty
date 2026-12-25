@@ -202,11 +202,16 @@ func guide_goal() -> String:
 		if -_hall.eye.global_basis.z.y < ray.y-0.28:
 			return "Look up   ·   "+title
 		return "Face "+title
+	# Another game stands right in front of the player: that one has the word.
+	if _here()>=0:
+		return "Pinned: %s   ·   %d m" % [title,ceili(distance)]
+	if PRIZES.has(_room) and _tracked!=PRIZE_DOCK and not _mask & (1<<_tracked):
+		return "%s: %s  ·  %d m" % [title,_prize_for(_tracked),ceili(distance)]
 	return "Go to %s   ·   %d m" % [title,ceili(distance)]
 
 func _prize_for(site: int) -> String:
 	if _room==Record.EMBER:
-		return "gold rings"
+		return "gold Shockwave"
 	return PRIZES[_room][site] if PRIZES.has(_room) else _hall.service.reward
 
 func _goal_for(site: int) -> String:
@@ -214,7 +219,7 @@ func _goal_for(site: int) -> String:
 		return "Play %s: %s" % [NAMES[_room][site],_prize_for(site)]
 	# The part takes three different games. The 30 second boost of a single win
 	# is a different thing and has its own name on the result.
-	return "Play %s: %s   ·   game %d of 3" % [NAMES[_room][site],_prize_for(site),Record.count_done(_mask)+1]
+	return "%s: win %d of 3 for %s" % [NAMES[_room][site],Record.count_done(_mask)+1,_prize_for(site)]
 
 ## The part all three games have earned, until it is taken or put off with J.
 func prize_goal() -> String:

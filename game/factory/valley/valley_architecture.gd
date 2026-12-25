@@ -1,5 +1,6 @@
 extends Node3D
 
+const Pour = preload("res://game/scale/maps/pour.gd")
 const Vfx = preload("res://game/campaign/skills/volumetric_vfx.gd")
 const Layout = preload("res://game/factory/valley/layout.gd")
 const Waterways = preload("res://game/factory/valley/canals.gd")
@@ -110,6 +111,7 @@ func build(low: bool, reduced: bool) -> void:
 	_vehicle()
 	add_child(sun)
 	sun.build(library, low, reduced)
+	Pour.over(self)
 
 
 func mount_vacuum(camera: Camera3D) -> void:
@@ -240,8 +242,8 @@ func _daylight() -> void:
 	_sky.set_shader_parameter("sun", SUN)
 	Vfx.configure_venue(_env, _low)
 	# Grading comes from the halls. The frame time goes to the paper and the shadows.
-	_env.ssr_enabled = false
-	_env.ssil_enabled = false
+	_env.set_meta(Vfx.WITHOUT, [&"ssr_enabled", &"ssil_enabled"])
+	Vfx.set_venue_quality(_env, _low)
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	_env.ambient_light_energy = 0.50
 	_env.fog_enabled = not _low
@@ -376,6 +378,134 @@ func _landscape() -> void:
 	_mill_race_banks(g)
 	_terraces(g)
 	g.bake(library)
+	_groves(g)
+
+
+## Pines, boulders and flowers on the meadow round the road, where nobody walks.
+func _groves(g: Node3D) -> void:
+	var chance := RandomNumberGenerator.new()
+	chance.seed = 47
+	var pines: Array[Transform3D] = []
+	var stones: Array[Transform3D] = []
+	var blooms: Array[Transform3D] = []
+	var hues: Array[Color] = []
+	for grove: Vector2 in [Vector2(-24, 45), Vector2(-33, 58), Vector2(-52, 47), Vector2(-61, 66), Vector2(-15, 66),
+			Vector2(25, 47), Vector2(31, 62), Vector2(49, 45), Vector2(64, 57), Vector2(14, 69), Vector2(0, 76),
+			Vector2(-66, 16), Vector2(66, 15), Vector2(-46, 76), Vector2(47, 77)]:
+		for i in 6:
+			var at := grove + Vector2.from_angle(chance.randf() * TAU) * (1.2 + 5.8 * sqrt(chance.randf()))
+			var tall := chance.randf_range(3.4, 7.6)
+			if _open_meadow(at, 2.6):
+				pines.append(Transform3D(Basis(Vector3.UP, chance.randf() * TAU).scaled(Vector3(tall * 0.92, tall, tall * 0.92)), Vector3(at.x, -0.08, at.y)))
+		for i in 4:
+			var at := grove + Vector2.from_angle(chance.randf() * TAU) * chance.randf_range(3.0, 8.0)
+			var wide := chance.randf_range(0.35, 1.5)
+			if _open_meadow(at, 1.8):
+				stones.append(Transform3D(Basis(Vector3.UP, chance.randf() * TAU).scaled(Vector3(wide, wide * 0.72, wide)), Vector3(at.x, -0.12, at.y)))
+		var hue := [Color("e8708d"), Color("f2c55c"), Color("8f7fd6"), Color("f4ead2")][chance.randi() % 4] as Color
+		for i in 22 if _low else 60:
+			var at := grove + Vector2(chance.randfn(0.0, 4.2), chance.randfn(0.0, 3.0))
+			if _open_meadow(at, 0.8):
+				blooms.append(Transform3D(Basis(Vector3.UP, chance.randf() * TAU).scaled(Vector3.ONE * chance.randf_range(0.7, 1.35)), Vector3(at.x, 0, at.y)))
+				hues.append(hue.lightened(chance.randf() * 0.25))
+	_scatter(g, _pine(), pines, [], true)
+	var rocks := preload("res://assets/props/rebuild/ocean_shore_rocks.glb").instantiate()
+	var granite := StandardMaterial3D.new()
+	granite.albedo_color = Color("7d6a70")
+	granite.roughness = 0.92
+	for kind in 2:
+		var some: Array[Transform3D] = []
+		for i in range(kind, stones.size(), 2):
+			some.append(stones[i])
+		_scatter(g, (rocks.get_node(["BoulderA", "BoulderB"][kind]) as MeshInstance3D).mesh, some, [], true).material_override = granite
+	rocks.free()
+	_scatter(g, _bloom(), blooms, hues, false)
+
+
+static func _open_meadow(at: Vector2, room: float) -> bool:
+	return absf(at.y - 27.0) > 7.8 + room and absf(at.x) < 78.0 and at.y < 82.0 \
+			and not Rect2(-16.0, 34.0, 32.0, 18.5).grow(room).has_point(at) \
+			and not Rect2(-56.0, 6.0, 112.0, 13.5).grow(room).has_point(at) \
+			and not (absf(absf(at.x) - 44.0) < 7.0 + room and at.y < 39.0 + room)
+
+
+func _scatter(g: Node3D, mesh: Mesh, poses: Array[Transform3D], hues: Array[Color], shadow: bool) -> MultiMeshInstance3D:
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_colors = not hues.is_empty()
+	batch.mesh = mesh
+	batch.instance_count = poses.size()
+	for i in poses.size():
+		batch.set_instance_transform(i, poses[i])
+		if batch.use_colors:
+			batch.set_instance_color(i, hues[i])
+	var view := MultiMeshInstance3D.new()
+	view.multimesh = batch
+	view.cast_shadow = _shadow(shadow)
+	g.add_child(view)
+	return view
+
+
+## One metre tall: a trunk and five ragged skirts, darker underneath.
+func _pine() -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	tool.set_smooth_group(-1)
+	var ring := func(low: float, high: float, wide: float, narrow: float, points: int, turn: float, ragged: float, dark: Color, light: Color) -> void:
+		for i in points:
+			var foot: Array[Vector3] = []
+			var top: Array[Vector3] = []
+			for k in 2:
+				var angle := turn + TAU * (i + k) / points
+				var odd := float((i + k) % 2)
+				foot.append(Vector3(cos(angle), 0, sin(angle)) * wide * (1.0 - ragged * odd) + Vector3.UP * (low + 0.028 * odd * ragged * 4.0))
+				top.append(Vector3(cos(angle), 0, sin(angle)) * narrow + Vector3.UP * high)
+			for corner in [[foot[0], dark], [top[0], light], [foot[1], dark], [foot[1], dark], [top[0], light], [top[1], light]]:
+				tool.set_color(corner[1])
+				tool.add_vertex(corner[0])
+	ring.call(0.0, 0.2, 0.038, 0.03, 6, 0.0, 0.0, Color("4b3230"), Color("6b4638"))
+	for tier in 5:
+		var up := 0.12 + tier * 0.158
+		var wide := 0.235 - tier * 0.037
+		ring.call(up, up + (0.27 if tier < 4 else 0.248), wide, 0.026 if tier < 4 else 0.0, 12, tier * 0.7, 0.24,
+				Color("1f4a42"), Color("3f7a58").lightened(tier * 0.03))
+	tool.generate_normals()
+	var needles := StandardMaterial3D.new()
+	needles.vertex_color_use_as_albedo = true
+	needles.vertex_color_is_srgb = true
+	needles.roughness = 0.9
+	needles.cull_mode = BaseMaterial3D.CULL_DISABLED
+	tool.set_material(needles)
+	return tool.commit()
+
+
+## Three small heads on leaves.
+func _bloom() -> ArrayMesh:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	tool.set_smooth_group(-1)
+	for i in 3:
+		var angle := TAU * i / 3.0
+		var out := Vector3(cos(angle), 0, sin(angle))
+		var side := Vector3.UP.cross(out)
+		var head := out * 0.1 + Vector3.UP * (0.24 + 0.07 * i)
+		for k in 5:
+			var a := TAU * k / 5.0
+			var b := TAU * (k + 1) / 5.0
+			for p: Vector3 in [head + Vector3.UP * 0.035, head + Vector3(cos(a), 0, sin(a)) * 0.075, head + Vector3(cos(b), 0, sin(b)) * 0.075]:
+				tool.set_color(Color.WHITE)
+				tool.add_vertex(p)
+		for p: Vector3 in [side * -0.05, head, side * 0.05]:
+			tool.set_color(Color(0.16, 0.42, 0.2))
+			tool.add_vertex(p)
+	tool.generate_normals()
+	var petals := StandardMaterial3D.new()
+	petals.vertex_color_use_as_albedo = true
+	petals.vertex_color_is_srgb = true
+	petals.roughness = 0.85
+	petals.cull_mode = BaseMaterial3D.CULL_DISABLED
+	tool.set_material(petals)
+	return tool.commit()
 
 
 func _mill_race_banks(g: Shop) -> void:

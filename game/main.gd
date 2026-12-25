@@ -1396,7 +1396,7 @@ func _pay_finds() -> void:
 func _first_tool_help(missing: int) -> String:
 	var slots: int = maxi(1,journey.kit.capacity())
 	var loads := ceili(float(missing)/slots)
-	var words := "%d more load%s" % [loads,"" if loads == 1 else "s"]
+	var words := "%d more load%s by hand" % [loads,"" if loads == 1 else "s"]
 	var tip: String = lobby.waiting_tip() if is_instance_valid(lobby) else ""
 	return words if tip.is_empty() else words+"  ·  "+tip
 
@@ -1898,7 +1898,10 @@ func objective_text() -> String:
 				return ""
 			var note := _find_offer.hint(journey.kit,ledger.fields[room_id].left,near_station())
 			if room_id==0 and note.is_empty() and lobby and not ledger.bag_full():
-				return lobby.goal()
+				var errand := lobby.goal()
+				if errand.is_empty():
+					errand = "Clean the Lobby: open the After Hours  ·  %d" % ledger.fields[0].left
+				return errand
 			if room_id==1 and note.is_empty() and club and not ledger.bag_full():
 				return club.goal(false)
 			if not lane_only or not note.is_empty():
@@ -2054,7 +2057,7 @@ func view_state() -> Dictionary:
 		"prompt": context_text(), "objective": objective_text(), "notice": notice if notice_time > 0.0 else "",
 		"timed_unload": ledger.unload_elapsed >= 0.0,
 		"unload_progress": ledger.unload_progress(),
-		"relic": ledger.relic, "remote": ledger.remote, "fan": ledger.fan and (not journey or (ledger.room==1 and not ledger.ending and ledger.lane_left()>0)), "lane_left": ledger.lane_left(),
+		"relic": ledger.relic, "remote": ledger.remote, "fan": ledger.fan and (not journey or (ledger.room==1 and not ledger.ending and ledger.lane_left()>0)), "lane_left": ledger.lane_left(), "lane_badge": journey == null,
 		"has_save": campaign.has_progress(ledger), "campaign_error": campaign_error,
 		"album_room": ROOMS[photo_room], "album_index": photo_room, "album_left": ledger.fields[photo_room].left + (ledger.packed.live_count if photo_room == 1 and ledger.packed != null else 0),
 		"before_photo": get_photo("before") if mode == "photos" else null,

@@ -306,6 +306,8 @@ func snapshot() -> Array:
 
 ## What setup() left to build when it was asked for `steps`. Call each, in order.
 var rest: Array[Callable] = []
+## Where the paper round a spring lies once its middle is bare.
+var _rim: Array[Vector2] = [Vector2.INF,Vector2.INF,Vector2.INF,Vector2.INF]
 
 func setup(hall, field, low: bool, still: bool, saved: Variant = null, steps := false) -> void:
 	name = "GardenWorks"
@@ -324,11 +326,13 @@ func setup(hall, field, low: bool, still: bool, saved: Variant = null, steps := 
 		pressed = ALL
 		bloomed = true
 	var garden = hall.room.map_view if hall.get("room") else null
+	var snow: Array[Callable] = []
 	if garden and garden.get("thaw"):
 		_thaw = garden.thaw
 		_finish = garden.finish
-		_thaw.begin(open,pressed,bloomed,1.0-float(field.live_count)/field.total)
-		_thaw.sweep(field,true)
+		snow = _thaw.begin(open,pressed,bloomed,1.0-float(field.live_count)/field.total,steps)
+		if not steps:
+			_thaw.sweep(field,true)
 	else:
 		_finish = Layout.Craft.new(low).finish
 	for i in COUNT:
@@ -353,6 +357,10 @@ func setup(hall, field, low: bool, still: bool, saved: Variant = null, steps := 
 		add_child(source)
 		_water.append(source)
 	rest = [_build_channels,_build_springs,_build_press,_build_glass,_pose.bind(0.0)]
+	if steps and _thaw:
+		# The whole floor once: a picture of its own behind the card.
+		rest.push_front(_thaw.sweep.bind(field,true))
+		rest = snow+rest
 	if not steps:
 		for part in rest:
 			part.call()
@@ -380,10 +388,28 @@ func _map() -> void:
 
 func _count(i: int) -> void:
 	var n := 0
+	var middle := 0
+	var sides := PackedInt32Array([0,0,0,0,0,0,0,0])
+	var at: Vector2 = Layout.SPRINGS[i]
 	var remaining: PackedInt32Array = _field.remaining
 	for c in _cells[i]:
-		n += remaining[c]
+		var paper := remaining[c]
+		if paper:
+			n += paper
+			var off: Vector2 = _field.centers[c]-at
+			if off.length_squared() < 0.36:
+				middle += paper
+			else:
+				sides[posmod(roundi(off.angle()/(TAU/8.0)),8)] += paper
 	_left[i] = n
+	# The middle is bare and the rest lies round the edge: point there.
+	_rim[i] = Vector2.INF
+	if n and middle*20 < n:
+		var most := 0
+		for k in 8:
+			if sides[k] > sides[most]:
+				most = k
+		_rim[i] = at+Vector2.from_angle(most*TAU/8.0)*RADIUS*0.8
 	_seen[i] = _field.pulse
 
 func _uncovered(i: int) -> bool:
@@ -663,7 +689,8 @@ func goal() -> String:
 		var words := "Clear the %s channel: sap to the press" if _dammed[i] > 0.0 else "Follow the %s sap: its jar fills next"
 		return (words+"   %d%%") % [NAMES[i],_way_done(i)]
 	if _target >= 0:
-		return "Uncover the %s spring: %s" % [NAMES[_target],PRIZES[_target]]
+		var job := "Sweep round the %s spring: %s" if _rim[_target].is_finite() else "Uncover the %s spring: %s"
+		return job % [NAMES[_target],PRIZES[_target]]
 	if not bloomed:
 		return "Clean to %d%%: the cherry tree blooms" % roundi(BLOOM_AT*100.0)
 	return ""
@@ -680,7 +707,9 @@ func waypoint() -> Vector2:
 	var i := running()
 	if i >= 0:
 		return sap_at(i) if _flow[i] < 0.97 else Layout.PRESS+Vector2(0,1.35)
-	return Layout.SPRINGS[_target] if _target >= 0 else Vector2.INF
+	if _target < 0:
+		return Vector2.INF
+	return _rim[_target] if _rim[_target].is_finite() else Layout.SPRINGS[_target]
 
 func _play(slot: int, stream: AudioStream, gain: float, pitch := 1.0) -> void:
 	var volume := float(_hall.volume) if _hall and "volume" in _hall else 0.0

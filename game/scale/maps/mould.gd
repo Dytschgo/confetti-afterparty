@@ -13,18 +13,24 @@ static var _held := false
 ## for a missing model. It answers at once, the card only between two pictures.
 static var serving := false
 static var _asked_for: Array[Mesh] = []
+static var _afar := {}
 ## Set to record which models a hall asks for (scripts/room_assets.py).
 static var log_models := false
 static var asked := {}
 var _arrays: Array = []
 var _kinds := PackedInt32Array()
+var _coarse: Array[Dictionary] = []
+var _distant := false
 
-static func of(mesh: Mesh) -> Mesh:
+## `distant` also fetches the coarser versions an imported model shows far away.
+static func of(mesh: Mesh, distant := false) -> Mesh:
 	# Primitives are computed, not fetched.
 	if not mesh is ArrayMesh:
 		return mesh
 	_lock.lock()
 	var mould: Mesh = _kept.get(mesh)
+	if mould and distant and (not mould._distant or mould._arrays.size() != mesh.get_surface_count()):
+		mould = null
 	_lock.unlock()
 	if mould:
 		return mould
@@ -36,6 +42,10 @@ static func of(mesh: Mesh) -> Mesh:
 			# second and a half for each of its door parts that way.
 			_lock.lock()
 			mould = _kept.get(mesh)
+			if mould and distant and not mould._distant:
+				mould = null
+			if distant:
+				_afar[mesh] = true
 			if not mould and not mesh in _asked_for:
 				_asked_for.append(mesh)
 			_lock.unlock()
@@ -44,7 +54,10 @@ static func of(mesh: Mesh) -> Mesh:
 			OS.delay_usec(100)
 	# Never wait for the card with the lock held: the main thread may want it.
 	mould = new()
-	mould._fetch(mesh)
+	if distant:
+		mould._fetch_all(mesh)
+	else:
+		mould._fetch(mesh)
 	if log_models:
 		asked[[mesh.resource_path.get_slice("::",0),mesh.resource_name]] = true
 	_lock.lock()
@@ -54,13 +67,35 @@ static func of(mesh: Mesh) -> Mesh:
 	_lock.unlock()
 	return mould
 
+## Ends a surface made here and keeps its corners, so nobody has to ask the
+## card for them. Every surface of a mesh has to come this way, or none.
+static func pour(tool: SurfaceTool, mesh: ArrayMesh, paint: Material) -> void:
+	note(mesh,tool.commit_to_arrays(),paint)
+
+static func note(mesh: ArrayMesh, surface: Array, paint: Material) -> void:
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,surface)
+	mesh.surface_set_material(mesh.get_surface_count()-1,paint)
+	_lock.lock()
+	if _kept.is_empty() and not _held:
+		empty.call_deferred()
+	var mould: Mesh = _kept.get(mesh)
+	if not mould and mesh.get_surface_count() == 1:
+		mould = new()
+		mould._distant = true
+		_kept[mesh] = mould
+	if mould:
+		mould._arrays.append(surface)
+		mould._kinds.append(Mesh.PRIMITIVE_TRIANGLES)
+	_lock.unlock()
+
 ## Main thread: fetches the model a building thread waits for, if any.
 static func serve() -> bool:
 	_lock.lock()
 	var mesh: Mesh = _asked_for.pop_front()
+	var distant: bool = _afar.has(mesh)
 	_lock.unlock()
 	if mesh:
-		of(mesh)
+		of(mesh,distant)
 	return mesh != null
 
 ## Between hold() and let_go() the models stay, over as many frames as it takes.
@@ -90,12 +125,43 @@ static func empty() -> void:
 	if not _held:
 		_kept.clear()
 		_asked_for.clear()
+		_afar.clear()
 	_lock.unlock()
 
 func _fetch(mesh: ArrayMesh) -> void:
 	for i in mesh.get_surface_count():
 		_arrays.append(mesh.surface_get_arrays(i))
 		_kinds.append(mesh.surface_get_primitive_type(i))
+
+## One look at the card for the corners and the coarser versions together.
+func _fetch_all(mesh: ArrayMesh) -> void:
+	_distant = true
+	for i in mesh.get_surface_count():
+		var steps := {}
+		var stored := RenderingServer.mesh_get_surface(mesh.get_rid(),i)
+		_arrays.append(mesh.surface_get_arrays(i))
+		_kinds.append(mesh.surface_get_primitive_type(i))
+		if stored.has("lods"):
+			var short: bool = stored.vertex_count <= 65536
+			for step: Dictionary in stored.lods:
+				steps[step.edge_length] = [step.index_data,short]
+		_coarse.append(steps)
+
+static func _wide(narrow: PackedByteArray) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	out.resize(narrow.size()/2)
+	for i in out.size():
+		out[i] = narrow.decode_u16(i*2)
+	return out
+
+## The coarser versions of a surface: edge length to corners.
+func lods(index: int) -> Dictionary:
+	var out := {}
+	if index < _coarse.size():
+		for edge: float in _coarse[index]:
+			var stored: Array = _coarse[index][edge]
+			out[edge] = _wide(stored[0]) if stored[1] else (stored[0] as PackedByteArray).to_int32_array()
+	return out
 
 func _get_surface_count() -> int:
 	return _arrays.size()

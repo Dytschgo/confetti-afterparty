@@ -524,7 +524,8 @@ func update(s: Dictionary) -> void:
 	if s.get("remote", false) and not fan:
 		relic_hint.text += ("\n" if not relic_hint.text.is_empty() else "") + Controls.say("Remote  E at fan")
 	relic_hint.visible = not relic_hint.text.is_empty()
-	lane_panel.visible = fan
+	# In the tour the goal line already counts the runway.
+	lane_panel.visible = fan and s.get("lane_badge", true)
 	if lane > 0:
 		lane_label.text = "FAN LANE · %s LEFT" % P.count(lane)
 		lane_label.add_theme_color_override("font_color", P.AMBER)

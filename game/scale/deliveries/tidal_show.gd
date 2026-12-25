@@ -335,8 +335,8 @@ func _show(on: bool) -> void:
 		if _lamp:
 			_lamp.hide()
 
-## The goal line while the hall still has paper and the bag has room. Until the
-## first tide the hall's games have the word, and again after the last one. The
+## The goal line while the hall still has paper and the bag has room. After
+## the last tide the hall's games have the word. The
 ## clam speaks for itself: see venue_link.gd and crossing.gd.
 func goal() -> String:
 	var field = host.field
@@ -344,7 +344,7 @@ func goal() -> String:
 	if host.deliveries and host.deliveries.active():
 		var job := errand.goal()
 		return job if job else "Tide %d of %d: vacuum the wave lines" % [next,field.waves]
-	if next == 0 or next >= field.waves:
+	if next >= field.waves:
 		return ""
 	var over: int = field.floor_left()-int(field.total*Front.TRIGGERS[next])
 	return "Clear %s: tide %d of %d comes in" % ["%dM" % ceili(over/1e6) if over >= 1000000 else host.short_count(maxi(1,over)).replace(".0k","k"),next+1,field.waves]

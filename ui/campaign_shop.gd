@@ -213,12 +213,12 @@ func _mark(parent: Control, id: String, bounds: Rect2) -> Control:
 
 
 # The Front Desk line marks share a 32-unit grid on the rows and in the HUD shelf.
-func _draw_symbol(icon: Control, id: String) -> void:
+func _draw_symbol(canvas: Control, id: String) -> void:
+	var icon := Pen.new(canvas)
 	var c := Vector2(16,16)
 	var ink := P.IVORY
-	icon.draw_set_transform(Vector2.ZERO,0,icon.size/32.0)
 	# A HUD shelf well shows the skill actually bound to its key.
-	var shown: String = icon.get_meta("skill",id)
+	var shown: String = canvas.get_meta("skill",id)
 	if Skills.is_plugin(shown):
 		var tex := Skills.icon_texture(shown)
 		if tex:
@@ -1122,7 +1122,7 @@ func _wait_note(id: String, k: Kit) -> String:
 	var now := _secs(_period(k,id,maxi(1,level)))
 	var least := "  ·  never under %d s"%Skills.MIN_COOLDOWN
 	if level and level<_max(k,id):
-		return "Ready every %s s, next stage %s s"%[now,_secs(_period(k,id,level+1))]+least
+		return "Next stage: every %s s"%_secs(_period(k,id,level+1))+least
 	return "Ready every %s s"%now+least
 
 
@@ -1565,3 +1565,42 @@ func _links(ids: Array[String]) -> void:
 		tab.focus_neighbor_right = tab.get_path_to(_tabs[1] if i==0 else _back)
 	_back.focus_neighbor_left = _back.get_path_to(_tabs[1])
 	_back.focus_neighbor_bottom = _back.get_path_to(rows[0])
+
+
+# Draws the 32-unit marks in the pixels of their place. Scaling the drawing
+# itself also scaled the soft edge of its lines, so big marks looked smeared.
+class Pen:
+	var on: Control
+	var k := 1.0
+
+	func _init(canvas: Control) -> void:
+		on = canvas
+		k = canvas.size.x/32.0
+
+	func _points(points: PackedVector2Array) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		for p in points:
+			out.append(p*k)
+		return out
+
+	func draw_circle(at: Vector2, r: float, ink: Color, filled := true, wide := -1.0, smooth := false) -> void:
+		on.draw_circle(at*k,r*k,ink,filled,wide*k if wide > 0.0 else wide,smooth)
+
+	func draw_arc(at: Vector2, r: float, from: float, to: float, count: int, ink: Color, wide: float, smooth := false) -> void:
+		on.draw_arc(at*k,r*k,from,to,maxi(count,int(count*k)),ink,wide*k,smooth)
+
+	func draw_line(from: Vector2, to: Vector2, ink: Color, wide: float, smooth := false) -> void:
+		on.draw_line(from*k,to*k,ink,wide*k,smooth)
+
+	func draw_polyline(points: PackedVector2Array, ink: Color, wide: float, smooth := false) -> void:
+		on.draw_polyline(_points(points),ink,wide*k,smooth)
+
+	func draw_rect(box: Rect2, ink: Color, filled := true, wide := -1.0, smooth := false) -> void:
+		var place := Rect2(box.position*k,box.size*k)
+		if filled:
+			on.draw_rect(place,ink)
+		else:
+			on.draw_rect(place,ink,false,wide*k,smooth)
+
+	func draw_texture_rect(picture: Texture2D, box: Rect2, tile: bool) -> void:
+		on.draw_texture_rect(picture,Rect2(box.position*k,box.size*k),tile)

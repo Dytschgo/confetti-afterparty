@@ -139,6 +139,18 @@ func _enamel(piece: MeshInstance3D) -> void:
 			piece.set_surface_override_material(i, local)
 
 
+## The trunk and the lock wear the workshop's colour too. The brass, the gold
+## ticks and the face stay the same at all four.
+func _dye(piece: MeshInstance3D, coats: Dictionary) -> MeshInstance3D:
+	for i in piece.mesh.get_surface_count():
+		var mat := piece.mesh.surface_get_material(i) as StandardMaterial3D
+		if mat and mat.resource_name in coats:
+			var local := mat.duplicate() as StandardMaterial3D
+			local.albedo_color = coats[mat.resource_name]
+			piece.set_surface_override_material(i, local)
+	return piece
+
+
 func _buildings() -> void:
 	var hall := HALL.instantiate() as Node3D
 	var facade := _part(hall, "MillFacade")
@@ -295,6 +307,9 @@ func _treasure() -> void:
 	trunk = _group("SmilingSunTrunk", TRUNK)
 	var chest := TRUNK_MODEL.instantiate() as Node3D
 	trunk.add_child(chest)
+	var paint: Color = PAINT[index]
+	_dye(chest.find_child("TreasureChest", true, false) as MeshInstance3D,
+		{"Oxblood lacquer": paint.darkened(0.12), "Tufted velvet": paint.darkened(0.45)})
 	chest.rotation.y = 0.43
 	chest.scale = Vector3.ONE * 1.15
 	chest.position.y = 0.06
@@ -307,7 +322,7 @@ func _treasure() -> void:
 	pickup.transform = star.transform.affine_inverse() * place
 	core = _group("CorePedestal", CORE)
 	var parts := PEDESTAL.instantiate() as Node3D
-	core.add_child(_part(parts, "Pedestal"))
+	core.add_child(_dye(_part(parts, "Pedestal"), {"Blue iron": paint.darkened(0.35), "Aged bronze": paint}))
 	ring = _group("FuseRing", CORE)
 	ring.add_child(_part(parts, "FuseCoil"))
 	ring.visible = false

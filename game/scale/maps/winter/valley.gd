@@ -134,10 +134,12 @@ func _peak(base: Vector3, height: float, yaw: float, rng: RandomNumberGenerator)
 ## is furnished. Once they exist, warm them to the same dusk: pink-lavender
 ## ambient, a low gold sun, and fills nudged towards rose and amber.
 static func golden_hour(map: Node3D) -> void:
+	var id := map.get_instance_id()
 	var warm := func() -> void:
-		if not is_instance_valid(map):
+		var here := instance_from_id(id) as Node3D
+		if not here:
 			return
-		var rig := map.get_parent()
+		var rig := here.get_parent()
 		if rig==null or not rig.has_method("contains_player"):
 			return
 		var air: Environment
@@ -154,6 +156,6 @@ static func golden_hour(map: Node3D) -> void:
 				lamp.light_color = Color("ffc78f")
 			elif lamp:
 				lamp.light_color = lamp.light_color.lerp(Color("ffc9b4"),0.45)
-		if map.get("thaw"):
-			map.thaw.light(air,sun)
+		if here.get("thaw"):
+			here.thaw.light(air,sun)
 	warm.call_deferred()

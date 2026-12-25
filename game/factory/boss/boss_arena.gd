@@ -502,11 +502,13 @@ func _build_inlay() -> void:
 	for arc: Array in arcs:
 		_inlay_node(Meshes.ring(arc[0], arc[1], 64, arc[2], arc[3], y), _inlay_bright)
 	# Tick marks on the outer edge so the boundary reads clearly.
+	var marks := SurfaceTool.new()
+	marks.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in 48:
 		var a := TAU * float(i) / 48.0
-		var tick := Meshes.mesh_node(Meshes.box(Vector3(0.12, 0.02, 0.9 if i % 4 == 0 else 0.5)), _inlay_bright, self)
-		tick.position = Vector3(cos(a) * (EDGE_RADIUS - 0.9), y, sin(a) * (EDGE_RADIUS - 0.9))
-		tick.rotation.y = -a + PI * 0.5
+		marks.append_from(Meshes.box(Vector3(0.12, 0.02, 0.9 if i % 4 == 0 else 0.5)), 0,
+				Transform3D(Basis(Vector3.UP, -a + PI * 0.5), Vector3(cos(a), 0, sin(a)) * (EDGE_RADIUS - 0.9) + Vector3.UP * y))
+	_inlay_node(marks.commit(), _inlay_bright)
 
 func _inlay_node(mesh: Mesh, mat: Material) -> MeshInstance3D:
 	var mi := Meshes.mesh_node(mesh, mat, self)
@@ -721,10 +723,10 @@ func _apply_quality() -> void:
 		floor_mesh.material_override = floor_mesh.get_meta(key) as Material
 	for detail in _brickwork:
 		detail.visible = not low_graphics
-	Vfx.set_venue_quality(_env, low_graphics)
 	# Under this dark sky bounced light cannot be seen, and it costs half a
 	# millisecond on a wide screen.
-	_env.ssil_enabled = false
+	_env.set_meta(Vfx.WITHOUT, [&"ssil_enabled"])
+	Vfx.set_venue_quality(_env, low_graphics)
 	_env.volumetric_fog_enabled = not low_graphics
 	_sun.shadow_enabled = not low_graphics
 	_clouds.visible = not low_graphics

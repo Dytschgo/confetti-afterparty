@@ -149,6 +149,11 @@ func _fit_above(cluster: Control) -> void:
 	if not _report and not _activity:
 		_lane.offset_bottom = -_clearance
 
+## The Works have a second row under the bag: the shots for the fight.
+func lift(clearance: int) -> void:
+	_clearance = clearance
+	_lane.offset_bottom = -_clearance
+
 # A game has its goal at the top centre, its board in the middle and its
 # controls below. Only the space under its name plate at the left is free.
 ## `top` is where the space under the name plate begins, `indent` what a game

@@ -106,11 +106,17 @@ var _low := false
 
 ## Draws them. The loading card runs this on a thread, which may not ask the tree
 ## for the world or the place. The caller reads both on the main thread.
-func unfold(decks: Array, scenario: RID, at: Vector3) -> void:
+func unfold(scenario: RID, at: Vector3) -> void:
 	for i in floors.size():
 		var part := floors[i]
 		part.view.setup(part.field, scenario, _low)
 		part.view.place(at + Vector3.UP * (part.up + DECK))
+
+
+## The floors show the shade of the paper on them.
+func dress(decks: Array) -> void:
+	for i in floors.size():
+		var part := floors[i]
 		for deck: ShaderMaterial in decks[i]:
 			part.view.bind_deck(deck)
 			part.decks.append(deck)

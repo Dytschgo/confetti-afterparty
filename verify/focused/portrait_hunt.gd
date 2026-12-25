@@ -210,10 +210,10 @@ func _gallery_cue(live: bool) -> void:
 		cue.indicate(bearing,true)
 		t.check(bearing.is_equal_approx(Vector2.DOWN) and hunt.guidance(eye,false).is_equal_approx(bearing) and cue.visible
 			and cue._heading().is_equal_approx(Vector2.RIGHT) and hunt.prompt(eye).is_empty()
-			and hunt.objective(eye)=="Find portraits on the Ballroom floor"
+			and hunt.objective(eye)=="Find the floor portraits: the next hall"
 			and not hunt.interact(eye) and before==eye.transform,"turn from far pier without false E or camera changes")
 		eye.position.x = 11.45
-		var floor_text := "Find 3 portraits: open the next hall" if live else "Pick up a portrait · 0/3 found"
+		var floor_text := "Sweep for 3 buried portraits: the next hall" if live else "Pick up a portrait · 0/3 found"
 		t.check(hunt.objective(eye)==floor_text,"Ballroom threshold distinguishes hidden and uncovered portraits")
 	for mask in [1,5,7]:
 		var hung: int = mask & (mask-1)
@@ -227,7 +227,7 @@ func _gallery_cue(live: bool) -> void:
 		elif toward_gallery:
 			label = hunt.prize(eye)
 		elif mask==5 and not live:
-			label = "Pick up the last portrait"
+			label = "Pick up the last portrait: the next hall"
 		var target: Vector2 = Vector2(9.0,8.85) if toward_gallery else hunt.sites[hunt._nearest(Vector2(0,8),7^mask,false)]
 		t.check(hunt.arrival_hint().is_empty() and hunt.objective(eye)==label
 			and hunt.guidance(eye).is_equal_approx(hunt.Door.bearing(eye,target)),
@@ -253,7 +253,7 @@ func _gallery_cue(live: bool) -> void:
 			"placement remains the only action at the matching stand")
 		hunt.restore({"gallery_found":mask,"gallery_mask":mask})
 		t.check(hunt.arrival_hint().is_empty(),"already hung works never restart the introduction")
-		var expected := hunt.progress() if mask==7 else "Find portraits on the Ballroom floor"
+		var expected := hunt.progress() if mask==7 else "Find the floor portraits: the next hall"
 		if mask==5 and not live:
 			expected = "Last portrait · Ballroom floor"
 		t.check(hunt.objective(eye)==expected,"return to the floor only if more portraits remain")

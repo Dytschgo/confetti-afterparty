@@ -551,8 +551,10 @@ func goal() -> String:
 
 ## Where the goal line points, or infinity when it has no single place.
 func waypoint() -> Vector2:
-	if _clean or _wave == 0:
+	if _clean:
 		return Vector2.INF
+	if _wave == 0:
+		return Recipe.HEAD
 	var here := Vector2(host.eye.position.x,host.eye.position.z)
 	if _wave > 0:
 		return EAST if here.distance_to(EAST) > 3.0 else Vector2.INF

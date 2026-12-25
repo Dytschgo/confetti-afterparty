@@ -189,9 +189,10 @@ func _start_valley(starting_confetti: int) -> void:
 
 func _start_valley_story() -> void:
 	_music = Music.new()
+	# Before it enters the tree, or it starts with a bar of the Lobby's song.
+	_music.set_room(Music.VALLEY)
 	add_child(_music)
 	_music.set_level(_volume)
-	_music.set_room(Music.VALLEY)
 	_music.set_active(true)
 	_nick = Cleaner.new()
 	add_child(_nick)
@@ -204,6 +205,7 @@ func _start_valley_story() -> void:
 	add_child(layer)
 	_captions = Subtitles.new()
 	layer.add_child(_captions)
+	_captions.lift(122)
 	_story_nodes = [_music, _nick, _david, layer]
 	_beats.clear()
 	_tell(_nick, &"story_valley_arrive")
@@ -329,6 +331,7 @@ func _make_boss(confetti_ammo: int) -> Node3D:
 		boss.crown_waits = not _campaign_journey.boss_defeated
 	boss.settings = _settings
 	boss.last_hall = _hall_title()
+	boss.from_works = _campaign_journey != null and _campaign_return
 	boss.fight_lost.connect(_on_fight_lost)
 	boss.setting_changed.connect(_setting_changed)
 	boss.set_audio_preferences(_volume, _cleaner_gain, _narrator_gain, _subtitles)
@@ -450,10 +453,29 @@ func _return_to(room: int) -> void:
 	Card.go(get_tree(), Card.HOTEL, 0)
 
 
+## From the fight back to the paper and the Help Stand. The host starts anew
+## behind the card, as it does from a hall.
+func _back_to_works() -> void:
+	_switching = true
+	_save_settings()
+	get_tree().set_meta("factory_launch", {
+		"mode": "valley", "low": _low, "reduced": _reduced, "volume": _volume,
+		"sensitivity": _sensitivity, "cleaner_gain": _cleaner_gain, "narrator_gain": _narrator_gain,
+		"subtitles": _subtitles, "confetti": 0, "save_dir": _save_dir,
+		"journey": _campaign_journey, "campaign_return": true})
+	_clear_active()
+	Card.go(get_tree(), Card.FACTORY, Card.WORKS)
+
+
 ## Main menu, Quit game or the last hall. The campaign is opened again from its save, just as
 ## it is when the player leaves from a hall.
 func _leave_game(id: String) -> void:
 	if _switching:
+		return
+	if id == "works":
+		if _victory_save_failed:
+			_persist_victory(_active._victory_summary)
+		_back_to_works()
 		return
 	if id == "hall":
 		if _victory_save_failed:

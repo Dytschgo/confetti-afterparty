@@ -68,10 +68,10 @@ func _init(include_reduce_motion := true) -> void:
 	_slider(sound, "NarratorSlider", "Narrator", "narrator_gain", 0.0, 2.0)
 	_slider(sound, "CleanerSlider", "Cleaner", "cleaner_gain", 0.0, 2.0)
 	_toggle(sound, "SubtitlesToggle", "Subtitles", "subtitles")
-	_choice(sound, "TextChoice", "Text in the game", "text_size", TEXT_NAMES)
 
 	var picture := _page("Picture")
 	_choice(picture, "WindowChoice", "Display", "window", WINDOW_NAMES)
+	_choice(picture, "TextChoice", "Text while playing", "text_size", TEXT_NAMES)
 	_slider(picture, "ScaleSlider", "Picture scale", "render_scale", 0.5, 1.0)
 	_slider(picture, "FovSlider", "Field of view", "fov", 65.0, 100.0, 1.0)
 	_toggle(picture, "VSyncToggle", "VSync", "vsync")

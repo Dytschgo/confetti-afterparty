@@ -4,6 +4,7 @@ extends Node3D
 ## nearly clear the cherry blooms and the valley outside turns green.
 ## Works drives it. A garden without works (benches, old saves) is in spring.
 const Layout = preload("res://game/scale/maps/winter/layout.gd")
+const Pour = preload("res://game/scale/maps/pour.gd")
 const FROST := preload("res://game/scale/maps/winter/frost.gdshader")
 const BLOSSOM := preload("res://game/scale/maps/winter/blossom.gdshader")
 const MEADOW := preload("res://game/scale/maps/winter/meadow.gdshader")
@@ -12,6 +13,8 @@ const SIZE := Vector2(51.0,31.5)
 const COLS := 34
 const ROWS := 21
 const SKIP := 3
+## Snow coats made in one go behind the room card.
+const COATS := 6
 const FRONT := 3.0
 const REACH := [11.5,15.0,15.0,14.0]
 const WAVE_SECONDS := 5.0
@@ -210,14 +213,14 @@ func light(world: Environment, sun: DirectionalLight3D) -> void:
 	_air()
 
 ## Works calls this once, with what a save already woke.
-func begin(awake: int, sipped: int, bloomed: bool, bare: float) -> void:
+## With `steps` the snow, icicles and motes are left to the calls it returns.
+func begin(awake: int, sipped: int, bloomed: bool, bare: float, steps := false) -> Array[Callable]:
 	winter = true
 	_bare = bare
 	_overlay = ShaderMaterial.new()
 	_overlay.shader = FROST
 	_overlay.set_shader_parameter(&"frozen",true)
 	_overlay.set_shader_parameter(&"swept",_map)
-	_coat()
 	for paint in _paints:
 		paint.set_shader_parameter(&"frozen",true)
 		paint.set_shader_parameter(&"swept",_map)
@@ -232,9 +235,19 @@ func begin(awake: int, sipped: int, bloomed: bool, bare: float) -> void:
 	falls = 1.0 if awake & 8 else 0.0
 	season = _season()
 	_petals = _share()
-	_hang()
-	_build_motes()
-	_write()
+	var rest: Array[Callable] = []
+	for at in range(0,_snowy.size(),COATS):
+		rest.append(_coat.bind(at,at+COATS))
+	rest.append(_hang)
+	rest.append(_build_motes)
+	rest.append(_write)
+	if not steps:
+		for part in rest:
+			part.call()
+		rest.clear()
+	else:
+		_write()
+	return rest
 
 func wake(i: int) -> void:
 	open |= 1 << i
@@ -336,14 +349,15 @@ func _write() -> void:
 	_air()
 
 # One draw for the snow on a whole model, instead of one for each of its parts.
-func _coat() -> void:
-	for part in _snowy:
+func _coat(from: int, to: int) -> void:
+	for part in _snowy.slice(from,to):
 		var whole := part as MeshInstance3D
 		if not whole or not whole.mesh:
 			continue
 		var tool := SurfaceTool.new()
-		for i in whole.mesh.get_surface_count():
-			tool.append_from(whole.mesh,i,Transform3D.IDENTITY)
+		var model: Mesh = whole.get_meta(Pour.FROM,whole.mesh)
+		for i in model.get_surface_count():
+			tool.append_from(model,i,Transform3D.IDENTITY)
 		var coat := MeshInstance3D.new()
 		coat.name = "Snow"
 		coat.mesh = tool.commit()

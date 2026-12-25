@@ -21,8 +21,8 @@ const SettingsPanel = preload("res://ui/settings_panel.gd")
 const Journey = preload("res://game/campaign/journey.gd")
 const SETTINGS := {
 	"Sound": {"VolumeSlider": "volume", "MusicSlider": "music_gain", "EffectsSlider": "effects_gain", "VoiceSlider": "voice_gain",
-		"NarratorSlider": "narrator_gain", "CleanerSlider": "cleaner_gain", "SubtitlesToggle": "subtitles", "TextChoice": "text_size"},
-	"Picture": {"WindowChoice": "window", "ScaleSlider": "render_scale", "FovSlider": "fov", "VSyncToggle": "vsync",
+		"NarratorSlider": "narrator_gain", "CleanerSlider": "cleaner_gain", "SubtitlesToggle": "subtitles"},
+	"Picture": {"WindowChoice": "window", "TextChoice": "text_size", "ScaleSlider": "render_scale", "FovSlider": "fov", "VSyncToggle": "vsync",
 		"LimitChoice": "max_fps", "LowGraphicsToggle": "low_graphics", "ReduceMotionToggle": "reduce_motion"},
 	"Controls": {"SensitivitySlider": "sensitivity", "StickSlider": "stick_speed"},
 }

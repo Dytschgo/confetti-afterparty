@@ -72,8 +72,7 @@ func commit(host: Node3D, title: String, finish: Material = null) -> MeshInstanc
 	arrays[Mesh.ARRAY_COLOR] = _colors
 	arrays[Mesh.ARRAY_INDEX] = _indices
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-	mesh.surface_set_material(0,finish if finish else _paint)
+	Mould.note(mesh,arrays,finish if finish else _paint)
 	var part := MeshInstance3D.new()
 	part.name = title
 	part.mesh = mesh
@@ -99,8 +98,7 @@ static func append_art(mesh: ArrayMesh, art: PackedScene, pose: Transform3D, var
 		var section := SurfaceTool.new()
 		section.begin(Mesh.PRIMITIVE_TRIANGLES)
 		section.append_from(Mould.of(source.mesh),i,pose*source.transform)
-		section.set_material(source.mesh.surface_get_material(i))
-		section.commit(mesh)
+		Mould.pour(section,mesh,source.mesh.surface_get_material(i))
 	model.free()
 
 

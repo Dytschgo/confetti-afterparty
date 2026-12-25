@@ -4,6 +4,7 @@ extends RefCounted
 ## sound buses. All four hosts (hotel, halls, Works, boss) call `apply` once and
 ## `change` on each edit, so a setting works the same way everywhere.
 const Controls = preload("res://game/controls.gd")
+const Vfx = preload("res://game/campaign/skills/volumetric_vfx.gd")
 const DEFAULTS := {
 	"volume": 0.75, "music_gain": 1.0, "effects_gain": 1.0, "voice_gain": 1.0,
 	"narrator_gain": 1.5, "cleaner_gain": 1.2, "subtitles": true,
@@ -98,8 +99,19 @@ static func change(tree: SceneTree, settings: Dictionary, id: String, value: Var
 		reduced = settings[id]
 	if id == "sensitivity":
 		Controls.mouse_scale = settings[id]
+	if id == "low_graphics":
+		_soften(tree.root, settings[id])
 	if handles(id):
 		_put(tree, id, settings[id])
+
+
+## Smooth edges and the light effects cost the most, so they change at once.
+## Models and paper follow when the next room is built.
+static func _soften(window: Window, low: bool) -> void:
+	window.msaa_3d = Viewport.MSAA_2X if low else Viewport.MSAA_4X
+	var world := window.find_world_3d()
+	if world and world.environment:
+		Vfx.set_venue_quality(world.environment, low)
 
 
 ## Gives a label its own size again, made larger as the player asked.

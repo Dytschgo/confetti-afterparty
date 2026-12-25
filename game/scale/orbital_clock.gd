@@ -8,17 +8,19 @@ const RADIUS := 0.52
 const STARS := 24
 const SPARK := """
 shader_type spatial;
-render_mode unshaded, cull_disabled;
+render_mode unshaded, cull_disabled, blend_mix, depth_draw_never;
 void vertex() {
 	vec3 center = (VIEW_MATRIX*MODEL_MATRIX)[3].xyz;
 	POSITION = PROJECTION_MATRIX*vec4(center+VERTEX,1.0);
 }
 void fragment() {
 	vec2 p = abs(UV*2.0-1.0);
-	float edge = max(p.x,p.y)+2.8*min(p.x,p.y);
-	if (edge > 1.0) discard;
-	vec3 gold = mix(vec3(1.0,0.91,0.37),vec3(1.0,0.56,0.03),smoothstep(0.3,0.63,edge));
-	ALBEDO = mix(gold,vec3(0.18,0.08,0.05),smoothstep(0.73,0.9,edge));
+	// Four rays of light that thin out, round a small bright heart.
+	float reach = max(0.0,1.0-length(p));
+	float rays = exp(-30.0*min(p.x,p.y))*reach*reach;
+	float heart = exp(-26.0*dot(p,p));
+	ALBEDO = mix(vec3(1.0,0.38,0.02),vec3(1.0,0.86,0.42),clamp(heart*1.4+rays*0.3,0.0,1.0));
+	ALPHA = clamp(1.7*rays+0.30*reach*reach*reach+heart,0.0,1.0);
 }
 """
 const SEAL := """
@@ -112,7 +114,7 @@ func setup(field: Field, low: bool) -> void:
 	add_child(trail)
 	seal.hide()
 	var star := QuadMesh.new()
-	star.size = Vector2.ONE*0.21
+	star.size = Vector2.ONE*0.36
 	var mat := ShaderMaterial.new()
 	mat.shader = Shader.new()
 	mat.shader.code = SPARK

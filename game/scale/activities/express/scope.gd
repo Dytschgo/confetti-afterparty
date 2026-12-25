@@ -61,8 +61,8 @@ func result(message: String) -> void:
 
 
 func _objective() -> String:
-	if _game.site == Trials.Site.JUNCTION and _game.won:
-		return "Clocktower Junction complete"
+	if _game.won:
+		return ["Clocktower Junction complete","Suitcase 101 is out","Delivered to Mountain Station"][_game.site]
 	return OBJECTIVES[_game.site]
 
 

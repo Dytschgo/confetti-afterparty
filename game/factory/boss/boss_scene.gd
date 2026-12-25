@@ -307,6 +307,8 @@ var crown_waits := false
 var settings: Dictionary = {}
 ## The hall the menus offer to go back to. Empty without one.
 var last_hall := ""
+## The Works can be opened again from here: for more paper, or the Help Stand.
+var from_works := false
 var _effects_volume := 1.0
 var _music_volume := 1.0
 var _voice_volume := 1.0
@@ -950,6 +952,7 @@ func _build_hud() -> void:
 	add_child(_hud)
 	_hud.menu_action.connect(_on_menu_action)
 	_hud.last_hall = last_hall
+	_hud.from_works = from_works
 	_hud.setting_changed.connect(func(id: String, value: Variant) -> void:
 		settings[id] = value
 		setting_changed.emit(id, value))
@@ -2407,7 +2410,7 @@ func _on_menu_action(action: StringName) -> void:
 			_start_attempt(false, true)
 		&"lobby":
 			_leave(false)
-		&"title", &"quit", &"hall":
+		&"title", &"quit", &"hall", &"works":
 			_close_encounter()
 			leave_requested.emit(String(action))
 		&"continue":

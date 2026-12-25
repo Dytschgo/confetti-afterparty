@@ -112,19 +112,21 @@ func _opening(path: String, service: bool) -> void:
 	if not t.check(j.travel(1) and j.kit.cash==217 and j.kit.capacity()==500 and not j.kit.serviced,"travel gives no free storage"):
 		return
 	t.check(_gather(j,500) and _sell(j),"club earns $500 on first 500")
-	_buy(j,"bag",350,50000)
-	t.check(j.earn("skate") and not j.earn("skate") and j.kit.capacity()==50015,"Skate adds 15 exactly once")
-	t.check(_gather(j,880) and j.hotel.reward_clear()==350 and _sell(j),"club sale and clear pay once")
-	_buy(j,"bag",400,150015)
+	t.check(not j.buy("bag"),"the bag for the great halls waits for the end of the club")
+	t.check(j.earn("skate") and not j.earn("skate") and j.kit.capacity()==515,"Skate adds 15 exactly once")
+	t.check(_gather(j,500) and _sell(j),"another club load")
+	t.check(_gather(j,380) and j.hotel.reward_clear()==350 and _sell(j),"club sale and clear pay once")
+	_buy(j,"bag",800,50015)
+	_buy(j,"bag",500,150015)
 	_buy(j,"bag",600,250015)
-	if not t.check(j.travel(2) and j.kit.cash==597 and j.kit.capacity()==250015 and j.kit.level("motor")==0,
+	if not t.check(j.travel(2) and j.kit.cash==47 and j.kit.capacity()==250015 and j.kit.level("motor")==0,
 			"enter Ballroom with five purchased ranks before free service"):
 		return
 	var f := Hall.new()
 	if not t.check(f.setup(1000000,4819,{},true,true,true),"new Sunrise spill"):
 		return
 	if service:
-		t.check(j.kit.claim_service(j.hotel_clean()) and j.kit.cash==705 and not j.kit.claim_service(true),
+		t.check(j.kit.claim_service(j.hotel_clean()) and j.kit.cash==155 and not j.kit.claim_service(true),
 			"the sole refund is the $108 actually paid")
 	t.check(_take(j,f,1800) and j.kit.capacity()==250015 and j.kit.pending()==1800 and j.tour.pending_cash()==1800,
 		"$1,800 for 1,800 through both preview paths, service=%s"%service)
@@ -159,7 +161,7 @@ func _opening(path: String, service: bool) -> void:
 		_buy(j,"bag",pair[1],pair[2])
 	var last := f.live_count
 	t.check(last==99940 and _take(j,f,last) and j.kit.pending()==last and _sell(j),"sell only the actual remainder")
-	var end_cash := 268805 if service else 267577
+	var end_cash := 268255 if service else 267027
 	var state := f.snapshot()
 	state.gallery_found = 7
 	state.gallery_mask = 3

@@ -799,7 +799,8 @@ func travel(target: int, snap: Dictionary = {}, aside := false, finale := 0) -> 
 	if target == Identity.END:
 		var done := completed
 		completed = true
-		if checkpoint():
+		if checkpoint({},aside,true):
+			_undo_travel = (func() -> void: completed = done) if autosaving() else Callable()
 			return true
 		completed = done
 		return false

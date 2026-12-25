@@ -648,6 +648,14 @@ func _load_stage(clear_platform := false) -> void:
 			press.tick(0,eye.position)
 	eye.current = true
 	await Card.beat("entry",true)
+	if Card.live:
+		# The first look at a thing brings it to the graphics card. Look round once
+		# behind the room card, or the player's first turn waits for all of it.
+		var ahead := eye.rotation
+		for quarter in [1,2,3]:
+			eye.rotation = Vector3(0.0,ahead.y+quarter*PI*0.5,0.0)
+			await Card.beat("look",true)
+		eye.rotation = ahead
 	if _collector_hall():
 		var heading := PI*0.5 if tour.stage == Plan.AURORA else 0.0
 		if ride.setup(Plan.park(tour.stage),heading,_ride_space) or ride.setup(Vector2(0,8),0,_ride_space):
@@ -1578,11 +1586,15 @@ func _at_works_door() -> bool:
 ## the finished route, and the factory reopens this campaign from its folder.
 func _enter_confetti_works() -> void:
 	dirty = true
-	if not _checkpoint():
+	# The card moves while the save is written, as between two halls.
+	var behind := Card.comes(get_tree())
+	if journey.can_travel(Journey.Identity.END):
+		if not journey.travel(Journey.Identity.END,_room_snapshot(),behind):
+			_message("Could not save. The room is still open.")
+			return
+		dirty = false
+	elif not _checkpoint(behind):
 		_message("Unsaved   ·   Esc to retry")
-		return
-	if journey.can_travel(Journey.Identity.END) and not journey.travel(Journey.Identity.END,_room_snapshot()):
-		_message("Could not save. The room is still open.")
 		return
 	link.changing = true
 	ready_to_save = false
@@ -1603,7 +1615,7 @@ func _enter_confetti_works() -> void:
 		"jets": _riptide_powered(),
 		"campaign_return": true,
 	})
-	Card.go(get_tree(),Card.FACTORY,Card.WORKS)
+	Card.go(get_tree(),Card.FACTORY,Card.WORKS,journey.travel_saved,link._stay_here)
 
 func _on_story_line(id: StringName) -> void:
 	_audio.on_story_line(id)

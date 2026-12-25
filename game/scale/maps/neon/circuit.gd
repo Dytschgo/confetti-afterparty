@@ -45,9 +45,7 @@ func assemble(parent: Node3D,simple: bool,pit: PackedVector2Array,still: bool) -
 ## It belongs to the exhibit, which the race hides behind its own copy.
 func _grand_circuit(exhibit: MeshInstance3D) -> void:
 	var mesh := exhibit.mesh as ArrayMesh
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,
-			View.rails(View.Track.shared(),View.Track.SCALE,6 if low else 3,true))
-	mesh.surface_set_material(mesh.get_surface_count()-1,View.shader(View.RAILS))
+	Mould.note(mesh,View.rails(View.Track.shared(),View.Track.SCALE,6 if low else 3,true),View.shader(View.RAILS))
 
 func _course(a: float) -> Vector3:
 	# Even the inside of the bank clears a 3.10 m crest plus the eye

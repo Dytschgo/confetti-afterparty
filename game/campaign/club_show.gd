@@ -47,6 +47,7 @@ const BLAST_SECONDS := 2.8
 const GUSTS := 3
 const GUST_SECONDS := 1.9
 const SHOW := &"show"
+const Field = preload("res://game/paper_field.gd")
 enum Gust { HEAP, ROW, BALL }
 const PATCH := 3.0
 const ROW_HALF := 1.7
@@ -425,11 +426,11 @@ func goal(blowing: bool, facing := false) -> String:
 		if _ready_to_blow():
 			return "Switch on the fan: 240 pieces in one line"
 		if not _ledger.relic:
-			return "Sweep the big pile left: a skate, +10% speed"
+			return "Sweep the big pile: a skate, +10% speed"
 		if not tiles_done:
 			return "Uncover the glass dance tiles: $%d tip" % TIP
 		if not _ledger.remote:
-			return "Find the remote right: starts the fan"
+			return "Find the fan's remote: a big sweep"
 		return "Clear the runway: start the fan  ·  %d" % _field.lane_obstructions()
 	if aiming():
 		return ["Aim the fan: blow a patch into one heap", "Aim the fan: blow a long row to run along",
@@ -455,7 +456,13 @@ func waypoint() -> Vector2:
 			if _field.alive[id]:
 				sum += _field.points[id]
 		return sum / _heap_left()
-	return Vector2(6.8, -8.3) if _armed and not _ledger.fan else Vector2.INF
+	if _ledger.ending or _ledger.fan:
+		return Vector2.INF
+	if _armed:
+		return Vector2(6.8, -8.3)
+	if not _ledger.relic:
+		return Field.RELIC
+	return Field.REMOTE if tiles_done and not _ledger.remote else Vector2.INF
 
 
 func blow() -> void:

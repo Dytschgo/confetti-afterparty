@@ -42,6 +42,9 @@ var low := false
 var frame := Transform3D.IDENTITY
 var _surfaces: Array[SurfaceTool] = []
 var _pen: SurfaceTool
+var _layer := 0
+## Which of the surfaces have something on them.
+var _drawn := [false,false,false]
 var _props: SurfaceTool
 
 func _init() -> void:
@@ -55,6 +58,7 @@ func _init() -> void:
 # unmultiplied colours are the contract with the shared 24-pull encore.
 func ribbon(layer := 0) -> void:
 	_pen = _surfaces[layer]
+	_layer = layer
 
 func finish() -> ShaderMaterial:
 	var paint := ShaderMaterial.new()
@@ -67,21 +71,21 @@ func bake(parent: Node3D, title: String, show_ribbons := false) -> MeshInstance3
 	var paint := finish()
 	for layer in (3 if show_ribbons else 1):
 		var tool := _surfaces[layer]
-		if layer == 0:
-			tool.set_material(paint)
-		else:
+		var coat: Material = paint
+		if layer:
 			var glass := StandardMaterial3D.new()
 			glass.resource_name = "Lens" if layer == LENS else "Accent"
 			glass.albedo_color = CYAN if layer == LENS else PINK
 			glass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			tool.set_material(glass)
-		tool.index()
-		tool.commit(assembly)
+			coat = glass
+		if _drawn[layer]:
+			tool.index()
+			Mould.pour(tool,assembly,coat)
+			_drawn[layer] = false
 		tool.clear()
 		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if _props:
-		_props.set_material(paint)
-		_props.commit(assembly)
+		Mould.pour(_props,assembly,paint)
 		_props = null
 	var part := MeshInstance3D.new()
 	part.name = title
@@ -127,13 +131,13 @@ func mount_batch(exhibit: MeshInstance3D, art: PackedScene, poses: Array[Transfo
 		section.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for pose in poses:
 			section.append_from(Mould.of(source.mesh),i,pose*local)
-		section.set_material(coat if coat else source.mesh.surface_get_material(i))
-		section.commit(target)
+		Mould.pour(section,target,coat if coat else source.mesh.surface_get_material(i))
 	model.free()
 
 # Counterclockwise in the designer's frame, clockwise in the actual mesh.
 func tri(a: Vector3,b: Vector3,c: Vector3,dye: Color) -> void:
 	_pen.set_normal((frame.basis*(b-a).cross(c-a)).normalized())
+	_drawn[_layer] = true
 	_pen.set_color(dye)
 	_pen.add_vertex(frame*a)
 	_pen.add_vertex(frame*c)
@@ -141,6 +145,7 @@ func tri(a: Vector3,b: Vector3,c: Vector3,dye: Color) -> void:
 
 func face(a: Vector3,b: Vector3,c: Vector3,d: Vector3,dye: Color) -> void:
 	_pen.set_normal((frame.basis*(c-a).cross(d-b)).normalized())
+	_drawn[_layer] = true
 	_pen.set_color(dye)
 	var p := frame*a
 	var q := frame*c
@@ -208,6 +213,7 @@ func turn(at: Vector3,profile: Array,paints: Array,n: int,axes := Basis.IDENTITY
 
 func _corner(at: Vector3,n: Vector3) -> void:
 	_pen.set_normal(n)
+	_drawn[_layer] = true
 	_pen.add_vertex(at)
 
 func drum(at: Vector3,radius: float,height: float,dye: Color,n := 12,axes := Basis.IDENTITY) -> void:
@@ -256,6 +262,7 @@ func sphere(at: Vector3,radius: float,dye: Color,n := 24) -> void:
 
 func _round_vertex(at: Vector3,n: Vector3,radius: float) -> void:
 	_pen.set_normal((frame.basis*n).normalized())
+	_drawn[_layer] = true
 	_pen.add_vertex(frame*(at+n*radius))
 
 # A hollow strip in an arbitrary plane, for proscenia and raised lettering.

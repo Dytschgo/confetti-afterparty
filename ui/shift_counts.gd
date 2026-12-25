@@ -15,7 +15,14 @@ static func _millions(n: int) -> String:
 	var tenth := (n % MILLION) / 100_000
 	return "%dM" % whole if not tenth else "%d.%dM" % [whole,tenth]
 
+## The key rings add a few slots to the bag. On a bag of millions that is no
+## number to read: 20,000,001 is twenty million.
+const CRUMBS := 100
+
 static func pair(value: int, limit: int, slot := false) -> String:
+	if slot:
+		limit = _round_bag(limit)
+		value = mini(value,limit)
 	var left := Metal.count(value)
 	var right := Metal.count(limit)
 	if left.length()+3+right.length() <= WIDTH or limit < MILLION:
@@ -37,6 +44,9 @@ static func pair(value: int, limit: int, slot := false) -> String:
 		right += "+"
 	return left+" / "+right
 
+static func _round_bag(limit: int) -> int:
+	return limit-limit % 100_000 if limit >= MILLION and limit % 100_000 < CRUMBS else limit
+
 static func percent(cleaned: int, total: int) -> String:
 	if cleaned <= 0 or total <= 0:
 		return "0%"
@@ -55,7 +65,7 @@ static func apply(hud: HUD, cleaned: int, total: int, bag: int, capacity: int) -
 	var countdown := left == 1 or (total >= MILLION and left > 0 and left < 1000)
 	hud.progress_caption.text = "%d LEFT" % left if countdown else "CLEANED"
 	hud.cleaned_value.text = pair(cleaned,total)
-	hud.bag_value.text = "FULL "+Metal.count(capacity) if capacity>0 and bag>=capacity else pair(bag,capacity,true)
+	hud.bag_value.text = "FULL "+Metal.count(_round_bag(capacity)) if capacity>0 and bag>=capacity else pair(bag,capacity,true)
 	hud.progress_panel.accessibility_name = "%s of %s cleaned, %s left" % [
 		Metal.count(cleaned),Metal.count(total),Metal.count(total-cleaned)]
 	hud.bag_panel.accessibility_name = "Bag %s of %s" % [Metal.count(bag),Metal.count(capacity)]

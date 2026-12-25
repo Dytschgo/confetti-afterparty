@@ -9,6 +9,8 @@ const CLIPS := {
 	"couple": preload("res://assets/audio/arcade/coupling.wav"),
 	"paper": preload("res://assets/audio/boss/paper_cascade.wav"),
 }
+## The recordings are quiet next to those of the other halls.
+const LIFT := 1.35
 const RAIL = preload("res://assets/audio/arcade/rail.wav")
 const VOICES := 6
 var _game: Node
@@ -37,7 +39,7 @@ func setup(host: Node) -> void:
 func _player() -> AudioStreamPlayer3D:
 	var p := AudioStreamPlayer3D.new()
 	p.bus = &"World"
-	p.unit_size = 15.0
+	p.unit_size = 26.0
 	p.max_distance = 90.0
 	p.attenuation_filter_cutoff_hz = 9000.0
 	add_child(p)
@@ -53,9 +55,10 @@ func cue(id: String, at: Vector3, gain: float, pitch := 1.0, seconds := 0.0) -> 
 	p.stop()
 	p.stream = CLIPS[id]
 	# Carry the platform signals across the hall, even from the far siding.
-	p.unit_size = 23.0 if id == "whistle" or id == "bell" else 15.0
+	p.unit_size = 35.0 if id == "whistle" or id == "bell" else 26.0
 	p.position = at
 	p.pitch_scale = pitch
+	gain *= LIFT
 	_gains[i] = gain
 	_ends[i] = seconds if seconds > 0.0 else 99.0
 	p.volume_linear = clampf(_game.volume,0.0,1.0)*gain*_attenuation(p)
@@ -90,7 +93,7 @@ func tick(delta: float) -> void:
 	if loud > 0.01 and level > 0.0:
 		if not _rolling.playing:
 			_rolling.play()
-		_rolling.volume_linear = level*_duck*0.62*loud
+		_rolling.volume_linear = level*_duck*0.62*LIFT*loud
 		_rolling.pitch_scale = 0.72+0.40*loud
 	elif _rolling.playing:
 		_rolling.stop()

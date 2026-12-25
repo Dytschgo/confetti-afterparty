@@ -17,6 +17,7 @@ var _accent: Color
 var _destination: Label3D
 var _check: Label3D
 var _stand := Node3D.new()
+var _turns := false
 
 func setup(stage: int, title: String, low: bool, key := "G") -> void:
 	name = "ServiceBeacon"
@@ -25,6 +26,7 @@ func setup(stage: int, title: String, low: bool, key := "G") -> void:
 	_stand.position = Vector3(foot.x,2.025,foot.y)
 	# Face the counter, where the player reads it.
 	_stand.rotation.y = atan2(-0.5-foot.x,8.3-foot.y) if stage==Plan.EXPRESS else 0.62
+	_turns = stage==Plan.EXPRESS
 	_type = Kit.font(680)
 	_accent = {4:Color("93e6ff"),7:Color("78ffe4"),8:Color("ffcf83")}[stage]
 	var enamel: Color = {4:Color("20294c"),7:Color("083749"),8:Color("4c1d35")}[stage]
@@ -126,6 +128,11 @@ func _process(_delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera:
 		# Keep the plaque readable up close; only stow once crossing its plane.
+		if _turns:
+			# People come to this one from the counter, the platform and the hall.
+			var way := camera.global_position-_stand.global_position
+			var yaw := atan2(way.x,way.z)-global_rotation.y
+			_stand.rotation.y = lerp_angle(_stand.rotation.y,yaw,1.0-exp(-4.0*_delta)) if _stand.visible else yaw
 		var offset := _stand.to_local(camera.global_position)
 		_stand.visible = offset.z>0.28 and offset.length_squared()<144.0
 

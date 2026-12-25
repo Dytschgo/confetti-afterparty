@@ -78,6 +78,31 @@ func _prop(parent: Node3D, prefab: PackedScene, at: Vector3, yaw := 0.0, factor 
 	obj.scale = Vector3.ONE*factor
 	return obj
 
+## Seat, back and piping of the benches in each hall. The Ballroom keeps the
+## coral and petrol of the hotel.
+const UPHOLSTERY := {
+	1:["5c8a5f","2b4a3c","e0cf94"],
+	2:["2f6396","1b3350","f0e4c8"],
+	3:["b8327f","251a48","4fdcea"],
+	4:["6a55ad","241f4c","cdb9ff"],
+	5:["4a9aa8","1f3b5a","e2f7f3"],
+	6:["b56a30","47271f","edb65f"],
+	7:["2c9490","113a48","aeebd8"],
+	8:["8a2a3c","2a1a28","dfae60"],
+}
+
+static func dye_booth(seat: Node3D, coat: Array) -> void:
+	if coat.is_empty():
+		return
+	for piece: MeshInstance3D in seat.find_children("*","MeshInstance3D",true,false):
+		for i in piece.mesh.get_surface_count():
+			var cloth := piece.mesh.surface_get_material(i) as StandardMaterial3D
+			var part := ["Coral upholstery","Petrol upholstery","Coral piping"].find(cloth.resource_name) if cloth else -1
+			if part >= 0:
+				var own := cloth.duplicate() as StandardMaterial3D
+				own.albedo_color = Color(coat[part])
+				piece.set_surface_override_material(i,own)
+
 ## What the guests left. -1 is the table of the souvenir.
 func _lay_table(seat: Node3D, stage: int, kind: int) -> void:
 	if kind == -1 and SOUVENIRS.has(stage):
@@ -151,5 +176,6 @@ func build(has_lounges: bool, stage := 0) -> void:
 	for side in [-1,1]:
 		for z: float in LOUNGES:
 			var seat := _prop(self, BOOTH,Vector3(side*Plan.SEAT_X,0,z),PI if side<0 else 0.0,Plan.SEAT_SCALE)
+			dye_booth(seat,UPHOLSTERY.get(stage,[]))
 			_lay_table(seat,stage,(int(side>0)+2*int(z<0)+stage)%4 if z<0 or side<0 else -1)
 		_prop(self,PALM,Vector3(side*1.24,0,9.99),side*0.7,0.8)

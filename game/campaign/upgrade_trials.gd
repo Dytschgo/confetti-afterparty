@@ -24,7 +24,7 @@ const COSTS := {
 ## BASE_PULL[0] is the owned Lobby Vac with no motor. Hand pickup stays separate.
 const HAND_PULL := 1
 const VACUUM_PULL := [1, 6]
-const BASE_PULL := [6, 24, 104, 650, 1450, 3300, 7000, 9800, 13200, 25000, 42800, 66528]
+const BASE_PULL := [6, 36, 145, 780, 1450, 3300, 7000, 9800, 13200, 25000, 42800, 66528]
 const BAG_SLOTS := BagLadder.BASE
 const PULL_PERCENT := [100, 110, 120, 135, 155, 180, 210, 250, 300, 360, 440]
 const FREQUENCY_PERCENT := [100, 105, 110, 116, 123, 131, 140, 150, 161, 173, 186]

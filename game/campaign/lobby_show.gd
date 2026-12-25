@@ -454,6 +454,39 @@ func _dress_party() -> void:
 		var balloon := _part("Balloon", Vector3(0, 0.86, 0), i * 0.7, _balloon_ink(inks[i % 4]), hung)
 		balloon.scale = Vector3.ONE * (0.92 + 0.05 * (i % 3))
 		_balloons.append(hung)
+		if i < 7:
+			_tie(hung.position, CART_KNOT if i < 3 else Vector3(hung.position.x, 0.05, hung.position.z), inks[(i + 1) % 4], i > 2)
+
+
+## The luggage under the cart's balloons.
+const CART_KNOT := Vector3(2.93, 0.74, 1.4)
+
+## The thread below a balloon, down to the luggage or to a small weight on the floor.
+func _tie(from: Vector3, to: Vector3, tint: Color, weight: bool) -> void:
+	var thread := CylinderMesh.new()
+	thread.top_radius = 0.004
+	thread.bottom_radius = 0.004
+	thread.height = from.distance_to(to)
+	thread.radial_segments = 4
+	thread.rings = 1
+	var cotton := StandardMaterial3D.new()
+	cotton.albedo_color = Color("e9dcc2")
+	thread.material = cotton
+	var line := MeshInstance3D.new()
+	line.mesh = thread
+	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(line)
+	line.position = (from + to) * 0.5
+	line.basis = Basis(Quaternion(Vector3.UP, (from - to).normalized()))
+	if weight:
+		var box := BoxMesh.new()
+		box.size = Vector3(0.15, 0.13, 0.15)
+		box.material = _balloon_ink(tint)
+		var parcel := MeshInstance3D.new()
+		parcel.mesh = box
+		add_child(parcel)
+		parcel.position = to + Vector3.UP * 0.02
+		parcel.rotation.y = from.x * 3.0
 
 
 static func _balloon_ink(tint: Color) -> StandardMaterial3D:

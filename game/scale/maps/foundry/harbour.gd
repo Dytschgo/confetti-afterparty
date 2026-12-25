@@ -132,6 +132,7 @@ func advance(seconds: float) -> void:
 		_cabins[i].position = _cable(u)
 		_cabins[i].rotation.y = .3973
 
+const HAZE := Color("b98cae")
 func _ridges(m: C) -> void:
 	var count := 64 if m.low else 104
 	for k in 3:
@@ -151,10 +152,22 @@ func _ridges(m: C) -> void:
 				var dye := Color("a45d91").lerp(Color("393456"),k*.41)
 				var west := Color("a890b5").lerp(Color("586690"),k*.36)
 				dye = dye.lerp(west,smoothstep(.12,.81,-radial.x))
-				var p := Vector3(prev.x,SEA-1,prev.z)
-				var q := Vector3(tip.x,SEA-1,tip.z)
-				m.tri(prev,tip,p,dye)
-				m.tri(p,tip,q,dye.darkened(.08))
+				# Foothills in three steps, hazier toward the water. One pair of
+				# triangles from crest to sea looked bare beside the kilns.
+				var above := [prev,tip]
+				for row in 3:
+					var down: float = [.66,.33,0.0][row]
+					var below := []
+					for side in 2:
+						var crest: Vector3 = [prev,tip][side]
+						var b: float = TAU*(i-1+side if i-1+side<count else 0)/count
+						var rough := 1.0-(.022*(row+1)+.018*sin(b*31.0+row*2.1+k)+.012*sin(b*83.0+row*4.7)) if row<2 else .93
+						var level := lerpf(SEA-1,crest.y,down*(1.0+.22*sin(b*43.0+row*3.3+k)))
+						below.append(Vector3(crest.x*rough,level,crest.z*rough))
+					var shade: Color = dye.lerp(HAZE,.14+.17*row)
+					m.tri(above[0],above[1],below[0],shade)
+					m.tri(below[0],above[1],below[1],shade.darkened(.035+.02*((i+row)%2)))
+					above = below
 			prev = tip
 
 func _cone(m: C) -> void:

@@ -2,6 +2,7 @@ extends "res://game/scale/maps/neon/fabrication.gd"
 ## The two risers flank the doorway. The suspended microphone and equalizer
 ## clear the streak marquee at (0,5.72,-10.39), even from the rear aisle.
 
+const Pour = preload("res://game/scale/maps/pour.gd")
 const MICROPHONE = preload("res://assets/props/rebuild/neon_stage_mic.glb")
 const DRUMS = preload("res://assets/props/rebuild/neon_drums.glb")
 const GUITARS = preload("res://assets/props/rebuild/neon_guitars.glb")
@@ -27,7 +28,13 @@ func assemble(parent: Node3D,simple: bool,dock: PackedVector2Array,still: bool) 
 	var stage := bake(parent,"TheBandstand")
 	mount(stage,MICROPHONE,Transform3D(Basis.IDENTITY,Vector3(0,7.0,-9.69)))
 	glow(parent,Vector3(-1.6,9.4,-6.6),Color("ffd68b"),7.3,2.6)
+	var before := stage.mesh.get_surface_count()
 	mount(stage,DRUMS,Transform3D(Basis.IDENTITY,Vector3(-4.55,1.052,-9.39)))
+	# The drum solo hides this set behind its own.
+	var drums: Array[Material] = []
+	for i in range(before,stage.mesh.get_surface_count()):
+		drums.append(stage.mesh.surface_get_material(i))
+	stage.set_meta(Pour.LEAVE,drums)
 	var glass := ShaderMaterial.new()
 	glass.shader = LOOKING_GLASS
 	var mirrors: Array[Transform3D] = []
@@ -132,7 +139,6 @@ func _spotlights(stage: MeshInstance3D,still: bool) -> void:
 	var material := ShaderMaterial.new()
 	material.shader = BEAM
 	material.set_shader_parameter(&"still",still)
-	haze.set_material(material)
 	var targets := [Vector3(-4.51,1.17,-8.86),Vector3(-0.57,7.08,-9.05),
 			Vector3(1.17,7.14,-9.13),Vector3(4.58,1.19,-8.89)]
 	var colors := [Color("70dcff"),Color("ffca86"),Color("ffc6a8"),Color("ff82bb")]
@@ -165,7 +171,7 @@ func _spotlights(stage: MeshInstance3D,still: bool) -> void:
 		spot.spot_attenuation = 1.25
 		stage.add_child(spot)
 	haze.index()
-	haze.commit(stage.mesh as ArrayMesh)
+	Mould.pour(haze,stage.mesh as ArrayMesh,material)
 
 func _rig() -> void:
 	var centre := RIG

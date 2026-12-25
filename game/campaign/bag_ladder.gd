@@ -5,7 +5,7 @@ extends RefCounted
 ## about a third of that hall: three or four trips to the counter, not a dozen.
 const BASE := [18, 100, 500, 50000, 150000, 250000, 350000, 800000, 1000000,
 	2500000, 5000000, 10000000, 20000000, 50000000, 100000000]
-const COSTS := [30, 120, 350, 400, 600, 40000, 90000, 200000, 400000,
+const COSTS := [30, 120, 800, 500, 600, 40000, 90000, 200000, 400000,
 	1500000, 5000000, 15000000, 60000000, 120000000]
 const MAX_LEVEL := 14
 const KEY_IDS := ["key101", "key102", "key103", "key104", "key105",

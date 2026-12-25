@@ -197,7 +197,6 @@ func _ready() -> void:
 func _build_sight() -> void:
 	panel.bag_value.add_theme_font_size_override("font_size", 14)
 	panel.cleaned_value.add_theme_font_size_override("font_size", 14)
-	panel.tool_label.get_parent().hide()
 	panel.add_child(arrow)
 	arrow.plates = [panel.notice_panel, panel.gate_panel]
 	for part: Array in [[_socket, panel, 5, Color("081821"), "AimSocket"], [ColorRect.new(), _socket, 3, Color.WHITE, "AimPip"]]:
@@ -495,8 +494,11 @@ func refresh(state: Dictionary, held: bool) -> void:
 	panel.update(state)
 	panel.gate_panel.hide()
 	panel.pending_panel.visible = int(state.pending) > 0
-	panel.bag_value.text = ShiftCounts.pair(int(state.bag), int(state.capacity), true)
+	ShiftCounts.apply(panel, int(state.cleaned), int(state.total), int(state.bag), int(state.capacity))
 	panel.bag_value.accessibility_name = "%s / %s" % [ThemeKit.count(state.bag), ThemeKit.count(state.capacity)]
+	# What the paper is worth in the fight, while more can still be fetched.
+	panel.tool_label.text = "Full load: %d shots for the fight" % full_shots if shots >= full_shots \
+			else "%d / %d shots for the fight" % [shots, full_shots]
 	_socket.visible = lock == null
 
 

@@ -411,6 +411,9 @@ static func set_optical_levels(env: Environment) -> void:
 		env.set_glow_level(i, LEVELS[i])
 
 
+## Effects a place never uses, also when the player changes the quality there.
+const WITHOUT := &"without"
+
 static func set_venue_quality(env: Environment, low: bool) -> void:
 	var screen_space := not low and RenderingServer.get_current_rendering_method() == "forward_plus"
 	env.glow_enabled = not low
@@ -418,6 +421,8 @@ static func set_venue_quality(env: Environment, low: bool) -> void:
 	env.ssil_enabled = screen_space
 	env.ssr_enabled = screen_space
 	env.adjustment_enabled = not low
+	for effect: StringName in env.get_meta(WITHOUT, []):
+		env.set(effect, false)
 
 
 static func configure_venue(env: Environment, low: bool, horizon := Color("ffcc94"),

@@ -5,6 +5,7 @@ extends "res://game/scale/deliveries/show.gd"
 ## Collector, and the mail train opens one wagon and leaves the other three to
 ## the player's vacuum. An empty last train waits beside the exit until the hall is
 ## clean. No train comes in before the player has turned to its platform.
+const Record = preload("res://game/campaign/activity_record.gd")
 const Trains = preload("res://game/scale/deliveries/express_trains.gd")
 const Foley = preload("res://game/scale/deliveries/express_foley.gd")
 const Recipe = preload("res://game/scale/deliveries/express_recipe.gd")
@@ -439,7 +440,8 @@ func goal() -> String:
 	if _wave >= 0:
 		return _arrival_goal()
 	if _velvet_call > 0.0:
-		return "Board the Velvet Limited: %s" % REWARD
+		var won: int = Record.count_done(host.arcade._mask) if host.arcade else 0
+		return PRIZE if won == 3 else "Velvet Limited: 3 wins for %s   %d/3" % [REWARD,won]
 	if _collector_call > 0.0:
 		return COLLECT
 	var left := _left()
