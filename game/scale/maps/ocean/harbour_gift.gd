@@ -284,6 +284,8 @@ func _take(t: float) -> void:
 	var columns := _cells.slice(from,_at)
 	var taken: int = _host.field.lift(columns)
 	_host.view.arrive(columns)
+	if _host.updraft:
+		_host.updraft.refresh()
 	if taken:
 		_pieces += taken
 		var paid: int = _host.tour.load_aboard(taken)

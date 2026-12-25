@@ -57,11 +57,6 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, started:
 	attended = not host.automated
 	if started:
 		_glow = INF
-	if started >= 2:
-		# Both have come down already.
-		_curtain.free()
-		_rain.free()
-		return
 	var steps := 90 if low else 180
 	var points := PackedVector3Array()
 	var uv := PackedVector2Array()
@@ -140,6 +135,9 @@ func line(wave: int) -> String:
 	return "The northern lights bring 30 million pieces" if wave==0 else "Three columns of light hold 30 million pieces"
 
 func begin(wave: int) -> void:
+	_last_power = 0.0
+	_last = Vector2.INF
+	_last_goal = Vector2.INF
 	_wave = wave
 	_bell = 0
 	_column = 0
@@ -229,15 +227,117 @@ func in_light() -> bool:
 
 ## How many times the ordinary pull the vacuum has now.
 func suction() -> int:
+	if _under_last():
+		return LAST_PULL
 	return PULL if _glow > 0.0 else 1
 
 ## The least width of the brush in the light, in metres.
 func brush() -> float:
+	if _under_last():
+		return LAST_BRUSH
 	return BRUSH if _glow > 0.0 else 0.0
 
 func _process(delta: float) -> void:
 	if _glow > 0.0 and host.playing:
 		_glow = maxf(0.0,_glow-delta)
+	if host.playing and _wave < 0:
+		_lead(delta)
+
+# The last light. When all the paper has come down and the sky is gold, one
+# column goes ahead of the player: it stands over the highest bank that is left
+# and pulls twice as hard as the rest. Swept there, it moves on to the next.
+const LAST_PULL := 6
+const LAST_BRUSH := 3.2
+const LAST_WIDE := 3.6
+const LAST_FROM := 65000000
+const LAST_TINTS := [Color(1.0,0.72,0.20),Color(0.95,0.32,0.62)]
+const BIN := 3.0
+const EACH_FRAME := 2500
+var _last := Vector2.INF
+var _last_goal := Vector2.INF
+var _last_power := 0.0
+var _look_at := -1
+var _bins := {}
+
+func _leads() -> bool:
+	var field = host.field
+	return field.released >= field.waves and field.total-field.live_count >= LAST_FROM \
+		and field.live_count > field.total/100 and not host._inside_service()
+
+## It is the paper that must lie in the light, not the player who must stand in it.
+func _under_last() -> bool:
+	var hit: Vector3 = host.field.last_hit
+	return _last_power > 0.5 and hit.is_finite() and Vector2(hit.x,hit.z).distance_to(_last) < LAST_WIDE+0.6 \
+		and not host._on_ice() and not host._inside_service()
+
+func _lead(delta: float) -> void:
+	var on := _leads()
+	if not on and _last_power <= 0.0:
+		return
+	if on:
+		_look()
+	_last_power = move_toward(_last_power,1.0 if on and _last.is_finite() else 0.0,delta*0.8)
+	if not _last.is_finite():
+		return
+	if _last_goal.is_finite():
+		_last = _last.move_toward(_last_goal,delta*6.0)
+	if not _curtain.visible:
+		_light.set_shader_parameter(&"across",Recipe.ACROSS)
+		_light.set_shader_parameter(&"ring",1.0)
+		_light.set_shader_parameter(&"low_tint",Vector3(LAST_TINTS[0].r,LAST_TINTS[0].g,LAST_TINTS[0].b))
+		_light.set_shader_parameter(&"high_tint",Vector3(LAST_TINTS[1].r,LAST_TINTS[1].g,LAST_TINTS[1].b))
+		_light.set_shader_parameter(&"along",LAST_WIDE)
+		if _ice.is_empty():
+			_solid_ice()
+		_curtain.show()
+		_sing(0.5,3)
+	_phase += delta*(0.35 if calm else 1.0)
+	_light.set_shader_parameter(&"phase",_phase)
+	_light.set_shader_parameter(&"centre",_last)
+	_light.set_shader_parameter(&"lift",SKY*(1.0-smoothstep(0.0,1.0,_last_power)))
+	_light.set_shader_parameter(&"power",_last_power*0.9)
+	if not on and _last_power <= 0.0:
+		_last = Vector2.INF
+		_last_goal = Vector2.INF
+		_rest()
+
+# Counts the paper in squares, a part in each frame, and goes to the fullest one
+# once the square it stands on has less than a quarter of that.
+func _look() -> void:
+	var field = host.field
+	if _look_at < 0:
+		_bins.clear()
+		_look_at = 0
+	var end := mini(field.cell_count,_look_at+EACH_FRAME)
+	for c in range(_look_at,end):
+		var many: int = field.remaining[c]
+		if many:
+			var key := Vector2i((field.centers[c]/BIN).floor())
+			_bins[key] = int(_bins.get(key,0))+many
+	_look_at = end
+	if end < field.cell_count:
+		return
+	_look_at = -1
+	var best := Vector2i.ZERO
+	var most := 0.0
+	var start := _last_goal if _last_goal.is_finite() else _here()
+	for key: Vector2i in _bins:
+		# A near bank before one of the same size at the other end.
+		var worth: float = _bins[key]/(1.0+0.12*start.distance_to((Vector2(key)+Vector2(0.5,0.5))*BIN))
+		if worth > most:
+			most = worth
+			best = key
+	if most <= 0.0:
+		return
+	var held := 0.0
+	if _last_goal.is_finite():
+		held = float(_bins.get(Vector2i((_last_goal/BIN).floor()),0))
+	if held < most*0.25:
+		_last_goal = (Vector2(best)+Vector2(0.5,0.5))*BIN
+		if not _last.is_finite():
+			_last = _last_goal
+		elif host.sound:
+			_sing(0.34,4)
 
 func _waiting() -> bool:
 	return _wave == 1 and _waited >= 0.0
@@ -247,6 +347,8 @@ func _waiting() -> bool:
 func goal() -> String:
 	if not host.aurora_show or not host.field.live_count:
 		return ""
+	if _last_power > 0.0 and _wave < 0:
+		return "Follow the last light: %dx suction" % LAST_PULL
 	var job := riding_goal()
 	return job if job else host.aurora_show.goal(true)
 
@@ -261,6 +363,8 @@ func riding_goal() -> String:
 
 ## Where the goal line points, or infinity when it has no single place.
 func waypoint() -> Vector2:
+	if _last_power > 0.0 and _wave < 0:
+		return Vector2.INF if _here().distance_to(_last) < 5.0 else _last
 	if _wave == 0:
 		if _glow > 0.0:
 			return Vector2.INF

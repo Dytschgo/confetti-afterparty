@@ -156,7 +156,7 @@ func _prices_and_effects() -> void:
 		_same(k.price(id), -1, id + " exhausted quote")
 		_declined(k, id, id + " above max")
 	_same(purchases, 129, "ordinary cash purchases")
-	_same(paid, 942967988, "ordinary gross dollars without service or special fittings")
+	_same(paid, 1027967988, "ordinary gross dollars without service or special fittings")
 
 
 func _productive(k: Kit, pulses: int) -> int:

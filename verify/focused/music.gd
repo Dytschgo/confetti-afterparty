@@ -115,7 +115,7 @@ func check_game_wiring(path: String) -> void:
 	var main := (load("res://main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	var game_music: RoomMusic = main.room_music
-	t.check(game_music._room == 1 and not game_music._active, "the title screen keeps the dance-floor music idle")
+	t.check(game_music._room == 1 and game_music._active, "the title screen plays the music of the room to come")
 	main.native_proof = true # Suppress mouse capture even in this isolated headless scene.
 	main._menu_action("resume_game")
 	t.check(main.mode == "play" and main.journey.current == 1, "Resume enters the imported club shift")

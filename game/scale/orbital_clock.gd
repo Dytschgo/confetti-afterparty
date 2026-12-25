@@ -19,8 +19,12 @@ void fragment() {
 	float reach = max(0.0,1.0-length(p));
 	float rays = exp(-30.0*min(p.x,p.y))*reach*reach;
 	float heart = exp(-26.0*dot(p,p));
-	ALBEDO = mix(vec3(1.0,0.38,0.02),vec3(1.0,0.86,0.42),clamp(heart*1.4+rays*0.3,0.0,1.0));
-	ALPHA = clamp(1.7*rays+0.30*reach*reach*reach+heart,0.0,1.0);
+	vec3 gilt = mix(vec3(1.0,0.38,0.02),vec3(1.0,0.86,0.42),clamp(heart*1.4+rays*0.3,0.0,1.0));
+	float shine = clamp(1.7*rays+0.30*reach*reach*reach+heart,0.0,1.0);
+	// A night-blue shade behind it, so that the gold shows on pale paper too.
+	float night = 0.36*smoothstep(0.1,0.6,reach);
+	ALPHA = shine+night*(1.0-shine);
+	ALBEDO = mix(vec3(0.03,0.05,0.16),gilt,shine/max(ALPHA,0.001));
 }
 """
 const SEAL := """

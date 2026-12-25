@@ -105,6 +105,12 @@ vec3 venue_wash(vec3 pos, float time) {
 	float v = p.x - 0.36*p.y - 4.4*cos(t*speed*0.85);
 	float l = 1.0-smoothstep(0.15,3.0,abs(u+3.0));
 	float r = 1.0-smoothstep(0.15,3.0,abs(v-3.0));
+	if (venue == 3) {
+		// The arena is dark between its two beams, and they are deep in colour.
+		l = 1.0-smoothstep(0.3,5.2,abs(u+3.6));
+		r = 1.0-smoothstep(0.3,5.2,abs(v-3.6));
+		return vec3(-0.72,-0.70,-0.30)*(1.0-0.75*max(l,r)) + vec3(-0.75,0.12,0.95)*l + vec3(0.72,-0.85,0.32)*r;
+	}
 	if (venue == 5) {
 		return vec3(0.06,1.0,0.66)*l + vec3(0.16,0.52,1.0)*r;
 	}

@@ -970,7 +970,8 @@ func _build_springs() -> void:
 		tag.outline_size = 26
 		tag.outline_modulate = Color("0b2a33")
 		tag.modulate = hue.lerp(Color.WHITE,0.75)
-		# Over the steam it stands in.
+		# Over the steam it stands in, and over the hose in the player's hand.
+		tag.no_depth_test = true
 		tag.render_priority = 3
 		tag.outline_render_priority = 2
 		root.add_child(tag)

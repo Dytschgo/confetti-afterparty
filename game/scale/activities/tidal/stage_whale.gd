@@ -158,6 +158,7 @@ func _viewfinder() -> void:
 	# hardware over the viewfinder brackets. Keep the two dials circular.
 	var frame := get_viewport().get_visible_rect().size
 	var aspect := frame.x / maxf(frame.y, 1.0)
+	game.aspect = aspect
 	var half_h := tan(deg_to_rad(camera.fov) * 0.5)
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0

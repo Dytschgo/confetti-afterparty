@@ -738,7 +738,7 @@ func _interact() -> void:
 		elif shots() < FULL_SHOTS and not _warned:
 			_warned = true
 			audio.cue("latch", 0.6)
-			_message("Only %d of %d shots for the fight" % [shots(), FULL_SHOTS], Say.URGENT)
+			_message("Your load is not full. No way back for more", Say.URGENT)
 		else:
 			_begin_chain()
 		return
@@ -1301,7 +1301,9 @@ func _chain() -> void:
 	var site := world.factories[CHAIN[floori(shot)]]
 	var glide := 0.0 if _reduced else smoothstep(0.0,1.0,fposmod(shot,1.0))
 	var side := -signf(site.position.x)
+	# On this side of the cableway, or the wire crosses the picture.
 	camera.position = site.position+Vector3(side*(9+7*glide),19+8*glide,35+5*glide)
+	camera.position.z = minf(camera.position.z,7.5+3.0*glide)
 	camera.look_at(to_global(site.position+Vector3.UP*(10+5*glide)),Vector3.UP)
 
 
@@ -1411,8 +1413,8 @@ func _update_hud() -> void:
 		hud.prompt = "E  Help for the fight"
 	elif player_pos.distance_to(Layout.SQUARE) <= PLUNGER_RANGE:
 		hud.at_plunger = true
-		var load_text := "%d / %d shots" % [mini(shots(), FULL_SHOTS), FULL_SHOTS]
-		hud.prompt = (("E  Slam it anyway" if _warned and shots() < FULL_SHOTS else "E  Slam Master Detonator") + "   ·   " + load_text) if armed == 4 else "Master Detonator  ·  %d / 4 armed" % armed
+		# The shots stand beside the bag.
+		hud.prompt = ("E  Slam it anyway" if _warned and shots() < FULL_SHOTS else "E  Slam Master Detonator") if armed == 4 else "Master Detonator  ·  %d / 4 armed" % armed
 	elif site and _in_reach(site):
 		if _dial >= 0:
 			hud.lock = _lock
@@ -1453,6 +1455,7 @@ func _waypoint(site: Mill) -> Vector3:
 		var d := player_pos-other.position
 		if absf(d.x) <= Mill.WIDTH and absf(d.z) <= Mill.DEPTH and other != site:
 			hud.destination = "Exit workshop"
+			hud.next_mill = Mill.TITLES[site.index] if site else "detonator"
 			return other.position+Mill.DOOR
 	if not site:
 		hud.destination = "Master Detonator"

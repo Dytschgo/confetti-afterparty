@@ -166,12 +166,14 @@ func _beacon() -> Node3D:
 	return root
 
 ## Light wagon index as the next one to open. pull 0 to 1 rattles its doors.
-func lure(index: int, seconds: float, pull := 0.0) -> void:
+func lure(index: int, seconds: float, pull := 0.0, near := false) -> void:
 	_lure.visible = index >= 0
 	if index < 0:
 		return
 	var w: Dictionary = freight.wagons[index]
-	_lure.position = Vector3(freight.engine_x()+freight.offsets[index+1],4.15+(0.0 if calm else 0.13*sin(seconds*3.4)),1.75)
+	_lure.position = Vector3(freight.engine_x()+freight.offsets[index+1],(1.75 if near else 4.15)+(0.0 if calm else 0.13*sin(seconds*3.4)),1.75)
+	# Close up it sits where the two doors meet, below the plates on the screen.
+	_lure.scale = Vector3.ONE*(0.42 if near else 1.0)
 	var gap := 0.10*pull+(0.0 if calm else 0.03*pull*sin(seconds*46.0))
 	w.left.position.x = w.rest[0]-gap
 	w.right.position.x = w.rest[1]+gap

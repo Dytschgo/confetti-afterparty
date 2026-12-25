@@ -472,6 +472,9 @@ func close_shop() -> void:
 		_campaign_shop = null
 
 
+## The workshop after the one he stands in.
+var next_mill := ""
+
 func refresh(state: Dictionary, held: bool) -> void:
 	# The goal and the arrow always name the same place.
 	var armed: int = state.armed
@@ -479,7 +482,7 @@ func refresh(state: Dictionary, held: bool) -> void:
 	if destination == "station":
 		objective = "Unload at the station"
 	elif destination == "Exit workshop":
-		objective = "Go on to the next workshop"
+		objective = "%d/4 armed   ·   Now the %s" % [armed, next_mill]
 	elif destination == "Smiling Sun Trunk":
 		objective = "Take the dynamite from the trunk"
 	if arming:

@@ -235,7 +235,7 @@ func _check_game_guide(hall: Hall, room: int) -> void:
 		hall.eye.position = Vector3(stand.x,1.64,stand.y)
 		hall.eye.look_at(area.targets[i])
 		hall._update_hud()
-		t.check(games._tracked==i and not hall.pages.arrow.visible and hall.link.prompt()=="E  Play "+games.NAMES[room][i],
+		t.check(games._tracked==i and not hall.pages.arrow.visible and hall.link.prompt().begins_with("E  Play "+games.NAMES[room][i]),
 				"facing the playable cabinet gives E priority at site "+str(i))
 		hall.link.key(KEY_J)
 	t.check(not games.guiding() and j.current==room and j.kit.cash==cash and j.kit.count==bag and games._mask==0,

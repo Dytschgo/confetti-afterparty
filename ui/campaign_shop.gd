@@ -742,6 +742,9 @@ func _ink(id: String) -> void:
 		price_ink = P.TEAL if on else P.TEAL_LIGHT
 	elif item.status!="Ready" and not on:
 		price_ink = P.STEEL
+	# Out of reach until another machine is bought.
+	if item.gated and not on:
+		name_ink = P.STEEL
 	for pair: Array in [["Name",name_ink],["Price",price_ink]]:
 		var label := b.get_node(pair[0]) as Label
 		label.add_theme_color_override("font_color",pair[1])
@@ -977,6 +980,8 @@ func _read(id: String, k: Kit) -> Dictionary:
 			item.note = item.loads.substr(item.loads.find("  ·  ")+5)
 	elif id=="shock":
 		item.note = _shot_note(k,v)
+	if Skills.is_plugin(id):
+		item.note = str(Skills.spec(id).get("short_desc",""))
 	if item.note.is_empty() and Skills.has_skill(id):
 		item.note = _wait_note(id,k)
 	item.status = _status(item.cost,requires)

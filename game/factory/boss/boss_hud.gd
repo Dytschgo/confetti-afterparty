@@ -689,6 +689,9 @@ func _paint_lock_state(c: Control, plate: Rect2, x: float, mid: float) -> void:
 		_brackets(c, Vector2(x + 7.0, mid), 7.0, 4.0, tint, 2.0)
 		c.draw_circle(Vector2(x + 7.0, mid), 2.0, tint, true, -1.0, true)
 		_say(c, plate, x + 22.0, mid, "Locked on", 16, tint)
+	elif _view.has("boss_away"):
+		# The arrow at the edge of the screen shows the key.
+		_brackets(c, Vector2(x + 7.0, mid), 7.0, 4.0, ThemeKit.STEEL_LIGHT, 2.0)
 	else:
 		x += _key(c, Vector2(x, mid - 12.0), "Tab", true) + 8.0
 		_say(c, plate, x, mid, "Lock on", 16, ThemeKit.AMBER)
@@ -797,9 +800,12 @@ func _paint_weapon(c: Control, size: Vector2) -> void:
 		_say(c, plate, x, mid, "Out of paper" if out else "Blade hits refill", 18 if out else 16, HEALTH.lightened(0.2) if out else ThemeKit.AMBER)
 	else:
 		x += _say(c, plate, x, mid, str(mag), 30, HEALTH.lightened(0.2) if few else ThemeKit.IVORY) + 8.0
+		# Loaded, ready to reload, and all the paper he brought.
+		if not dry and not _view.get("paper_last", false):
+			x += _say(c, plate, x, mid + 3.0, "/ %d" % maxi(0, int(_view.get("spare", 18))), 16, ThemeKit.STEEL_LIGHT) + 10.0
 		if few and not dry and not _view.get("paper_last", false):
 			_key(c, Vector2(x, mid - 12.0), "R", true)
-		var left := "Last" if _view.get("paper_last", false) else "Empty" if dry else str(maxi(0, int(_view.get("spare", 18))))
+		var left := "Last" if _view.get("paper_last", false) else "Empty" if dry else "%d left" % int(_view.get("shots_left", 36))
 		_say(c, plate, plate.end.x - 14.0 - _wide(_bold, left, 16), mid + 3.0, left, 16,
 				HEALTH.lightened(0.2) if dry else ThemeKit.STEEL_LIGHT)
 	# One mark for each ticket in the magazine.

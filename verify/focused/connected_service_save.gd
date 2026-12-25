@@ -204,7 +204,7 @@ func _case() -> bool:
 		return false
 	g.eye.position = entry
 	g.eye.rotation = Vector3(-0.31,2,0)
-	var heading: Basis = g.eye.basis
+	var heading: Basis = g._platform_heading if g._platform_heading != Basis() else g.eye.basis
 	await _tap(KEY_E)
 	if not t.check(not s.inside and g.eye.position.is_equal_approx(dock) and g.eye.basis.is_equal_approx(heading)
 			and _state(1920,true),"same boarding spot with return heading and original cargo"):

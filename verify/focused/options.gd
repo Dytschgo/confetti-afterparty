@@ -4,12 +4,13 @@ extends SceneTree
 ## run it through gpu_run.py as well.
 const Fixture = preload("res://verify/focused/fixture.gd")
 const Options = preload("res://game/options.gd")
+const Look = preload("res://game/look_motion.gd")
 const Panel_ = preload("res://ui/settings_panel.gd")
 var t := Fixture.new("options")
 var headless := DisplayServer.get_name() == "headless"
 const EDITS := {"volume": 0.4, "music_gain": 0.25, "effects_gain": 0.5, "voice_gain": 0.0, "narrator_gain": 1.0,
 	"cleaner_gain": 0.5, "subtitles": false, "render_scale": 0.7, "fov": 95.0, "vsync": false, "max_fps": 120, "text_size": 1.3,
-	"low_graphics": true, "reduce_motion": true, "sensitivity": 1.5}
+	"low_graphics": true, "reduce_motion": true, "sensitivity": 1.5, "invert_y": true}
 
 
 func _initialize() -> void:
@@ -40,6 +41,9 @@ func _bus(name: StringName) -> float:
 
 
 func _live(where: String, camera: Camera3D, fov: float) -> void:
+	var push := InputEventMouseMotion.new()
+	push.relative = Vector2(3, 5)
+	t.check(Look.pixels(push) == Vector2(3, -5), where + ": up and down turned round")
 	t.check(is_equal_approx(_bus(&"Music"), 0.25) and is_equal_approx(_bus(&"World"), 0.5) and is_equal_approx(_bus(&"UI"), 0.5)
 			and is_equal_approx(_bus(&"Ambience"), 0.5) and _bus(&"Voice") == 0.0, where + ": each kind of sound has its own level")
 	t.check(absf(camera.fov - fov) < 0.2, "%s: field of view %.1f" % [where, camera.fov])
@@ -113,7 +117,7 @@ func _run() -> void:
 	# The Works and the fight.
 	for mode in ["valley", "boss"]:
 		set_meta("factory_launch", {"mode": mode, "confetti": 0 if mode == "valley" else 1000000000, "low": true, "save_dir": "", "campaign_return": false,
-			"music_gain": 0.25, "effects_gain": 0.5, "voice_gain": 0.0, "render_scale": 0.7, "fov": 95.0, "vsync": false, "max_fps": 120})
+			"music_gain": 0.25, "effects_gain": 0.5, "voice_gain": 0.0, "render_scale": 0.7, "fov": 95.0, "vsync": false, "max_fps": 120, "invert_y": true})
 		var host := await _open("res://game/factory/factory_host.tscn")
 		if mode == "valley":
 			_live("Works", host._active.camera, 95.0)

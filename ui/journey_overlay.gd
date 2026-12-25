@@ -61,7 +61,7 @@ func setup(j: Journey, h: ShiftHUD, callback: Callable) -> void:
 	plate.content_margin_left = 14
 	plate.content_margin_right = 14
 	error.set_meta("plate",plate)
-	arrow.plates = [hud.notice_panel,hud.gate_panel,error,subtitles.plate]
+	arrow.plates = [hud.notice_panel,hud.gate_panel,hud.prompt_panel,hud.unload_panel,error,subtitles.plate]
 	build_strip()
 	if DisplayServer.get_name() != "headless":
 		# Let the title or first playable frame reach the screen first.

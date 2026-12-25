@@ -7,6 +7,7 @@ extends RefCounted
 const Batch = preload("res://game/scale/maps/tidal/brasswork.gd")
 const PEARL_CABINET := preload("res://assets/props/rebuild/tidal_pearl_console.glb")
 const SHELLS := preload("res://assets/props/rebuild/tidal_activity_console.glb")
+const PHOTOS := preload("res://assets/scale/tidal-photos.png")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
@@ -65,16 +66,33 @@ func _camera(eye: Vector3, low: bool) -> void:
 	var screen := eye+X*0.242
 	_body.beam(screen-Z*0.32+X*0.024,screen+Z*0.32+X*0.024,0.022,0.375,INK)
 	_lit.beam(screen-Z*0.29+X*0.042,screen+Z*0.29+X*0.042,0.019,0.33,Color("106484"))
+	_print(screen+X*0.064,Vector2(0.58,0.33),0)
 	if low:
 		return
-	var fish := screen+X*0.059
-	_lit.pearl(fish,Vector3(0.009,0.051,0.163),Color("8efaff"))
-	_lit.triangle(fish+Z*0.13,fish+Z*0.23+Y*0.074,fish+Z*0.23-Y*0.06,EDGE)
 	for j in 2:
 		var corner := eye+X*0.345+Y*(-0.49+0.07*j)+Z*(j*0.20-0.12)
 		_body.beam(corner-Z*0.097,corner+Z*0.097,0.016,0.246,WHITE)
-		_lit.beam(corner-Z*0.081+X*0.011,corner+Z*0.081+X*0.011,0.008,0.172,SEA if j else RED)
+		_print(corner+X*0.0205,Vector2(0.162,0.172),3 if j else 2)
 		_trim.post(corner+Y*0.12,corner+Y*0.23-X*0.12,0.013,GOLD,6)
+
+## One of the animals in the tank, as the camera takes it: whale, calf, manta, turtle.
+func _print(at: Vector3, area: Vector2, which: int) -> void:
+	var sheet := QuadMesh.new()
+	sheet.size = area
+	var ink := StandardMaterial3D.new()
+	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ink.albedo_texture = PHOTOS
+	# Four pictures side by side. A narrower print shows the middle of its picture.
+	var share := minf(1.0,area.x/area.y/1.6)
+	ink.uv1_scale = Vector3(0.25*share,1,1)
+	ink.uv1_offset = Vector3(0.25*(which+0.5*(1.0-share)),0,0)
+	sheet.material = ink
+	var shown := MeshInstance3D.new()
+	shown.name = "Print"
+	shown.mesh = sheet
+	shown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shown.transform = Transform3D(Basis(Y,PI*0.5),at)
+	_host.add_child(shown)
 
 func _current(focus: Vector3, low: bool) -> void:
 	# The Pearl-Bubble Showcase: bowed brass-and-ink plinth, nautilus

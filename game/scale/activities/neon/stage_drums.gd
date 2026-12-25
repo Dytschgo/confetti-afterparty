@@ -13,7 +13,7 @@ const Trials = preload("res://game/scale/activities/neon/trials.gd")
 # Node names are relative to the same authored rig on both stages.
 const HEADS := ["KickShell", "SnareShell", "FloorTomShell", "CrashCymbal"]
 const STICKS := ["KickBeater", "SnareStick", "TomStick", "CrashStick"]
-const TAGS := [Vector3(-2.57, 1.34, 1.28), Vector3(1.03, 1.12, 1.85),
+const TAGS := [Vector3(-1.62, 0.78, 1.6), Vector3(1.03, 1.12, 1.85),
 	Vector3(2.54, 1.54, 1.02), Vector3(2.09, 3.12, 0.32)]
 const DEPTHS := [1.47, 0.42, 1.09]
 const RAIL_Z := 2.39

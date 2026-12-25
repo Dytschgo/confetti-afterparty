@@ -260,6 +260,7 @@ func finish(wave: int) -> void:
 	if not trains:
 		return
 	_wave = -1
+	_tell()
 	_signal(false)
 	trains.lure(-1,0.0)
 	if wave == 0:
@@ -354,7 +355,7 @@ func _process(delta: float) -> void:
 	_spill(delta)
 	if _wave == MAIL:
 		var next := waiting_wagon()
-		trains.lure(3-next if next >= 0 else -1,_waited,_pull/PULL)
+		trains.lure(3-next if next >= 0 else -1,_waited,_pull/PULL,next >= 0 and _at_door())
 	_time = lerpf(_time,_due(),1.0-exp(-delta*2.2))
 	if absf(_time-_shown) > 0.04:
 		_shown = _time
@@ -476,6 +477,12 @@ func riding_goal() -> String:
 	var job := _arrival_goal()
 	return "" if job == COLLECT else job
 
+## Near enough to pull the lit door open, and looking at it.
+func _at_door() -> bool:
+	var way := _door(_opened)-Vector2(host.eye.global_position.x,host.eye.global_position.z)
+	var ahead: Vector3 = -host.eye.global_basis.z
+	return way.length() < 5.0 and way.normalized().dot(Vector2(ahead.x,ahead.z).normalized()) > 0.8
+
 ## Where the goal line points, or infinity when it has no single place.
 func waypoint() -> Vector2:
 	if not trains or _clean:
@@ -485,7 +492,7 @@ func waypoint() -> Vector2:
 			var here := Vector2(host.eye.global_position.x,host.eye.global_position.z)
 			return SIGHTS[_wave] if _in_line(_wave,here) else WEST_SPOT if _wave == 1 else Vector2(0,-6)
 		if waiting_wagon() >= 0:
-			return _door(_opened)
+			return Vector2.INF if _at_door() else _door(_opened)
 		if _wave == 1 and _elapsed >= WARNING[1]-1.0 and not host.ride.mounted:
 			return host.ride.pos
 	elif _velvet_call > 0.0:

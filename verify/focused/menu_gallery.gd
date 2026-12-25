@@ -200,7 +200,7 @@ func _run() -> void:
 	j.kit.cash = 90000
 	game.back()
 	await _shot("pause")
-	game.pages.menus._open_rooms(j, [2, 3, 4, 5, 8, 6, 9, 10, 7])
+	game.pages.menus.open_places(j)
 	await _shot("rooms")
 	game.pages.show_page("settings")
 	await _settings("settings", game.pages.menus)

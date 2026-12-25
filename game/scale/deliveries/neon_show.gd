@@ -592,7 +592,7 @@ func _fire(index: int, guns: Array[Vector2i], first: bool, last: bool) -> void:
 		if index == parts.size()-1:
 			_board("LAST SHOT!",Color("ff9ac2"),"CLEAN THE LIGHT")
 		else:
-			_board("CLEAN THE LIGHT",HUES[index%HUES.size()],"%d OF %d" % [index+1,parts.size()])
+			_board("CLEAN THE LIGHT",HUES[index%HUES.size()],"DROP %d OF %d" % [index+1,parts.size()])
 		if not low and not calm and host.view:
 			var at := Recipe.middle_of(figure,index)
 			var ring: bool = Recipe.FIGURES[figure][index][0] == Recipe.Kind.RING

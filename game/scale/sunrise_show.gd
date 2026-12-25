@@ -241,6 +241,8 @@ func _slide(delta: float) -> void:
 	if cells.is_empty():
 		return
 	g.view.arrive(cells)
+	if g.updraft:
+		g.updraft.refresh()
 	g.dirty = true
 	if slide.moved > 260 and _rustle_wait <= 0.0 and g.volume > 0.0001:
 		_rustle_wait = 0.9

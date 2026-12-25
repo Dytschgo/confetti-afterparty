@@ -445,7 +445,7 @@ func _dress_party() -> void:
 		_part("Curl" if i % 2 else "CurlTeal", curls[i], i * 1.3, _paper_party)
 	var inks := [Color("cf5746"), Color("e8b34f"), Color("2f7674"), Color("f1dfbd")]
 	var clusters := [Vector3(2.62, 1.92, 1.28), Vector3(3.22, 2.02, 1.52), Vector3(2.98, 2.20, 1.24),
-		Vector3(-6.50, 1.98, -8.00), Vector3(-6.90, 2.26, -8.16), Vector3(-2.90, 1.96, -8.00), Vector3(-2.50, 2.24, -8.16),
+		Vector3(-6.66, 1.98, -8.00), Vector3(-7.04, 2.26, -8.16), Vector3(-2.74, 1.96, -8.00), Vector3(-2.36, 2.24, -8.16),
 		Vector3(6.4, 5.03, 1.0), Vector3(-2.72, 5.03, -1.32), Vector3(-3.2, 5.03, -1.08)]
 	for i in clusters.size():
 		var hung := Node3D.new()

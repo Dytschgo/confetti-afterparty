@@ -764,6 +764,7 @@ func shutdown() -> void:
 		for player in find_children("*",player_type,true,false):
 			player.stop()
 	process_mode = Node.PROCESS_MODE_DISABLED
+	Card.rest(tree)
 	await Sounds.drain(tree)
 	tree.quit()
 
@@ -1620,6 +1621,8 @@ func _enter_confetti_works() -> void:
 func _on_story_line(id: StringName) -> void:
 	_audio.on_story_line(id)
 
+var _platform_heading := Basis()
+
 func _cross_service() -> void:
 	if annex_retired:
 		return
@@ -1673,8 +1676,12 @@ func _cross_service() -> void:
 		service_beacon.hide()
 		service.enter(eye,low)
 		_message(service.title+"   ·   "+_service_hint())
+	# Inside, the carriage says where to look. On the way out the platform is as he left it.
 	if journey:
-		eye.basis = heading
+		if service.inside:
+			_platform_heading = heading
+		elif _platform_heading != Basis():
+			eye.basis = _platform_heading
 	sound.play_door(&"door_open",1)
 	hud_key = ""
 	_update_hud()
@@ -2854,7 +2861,11 @@ func _gather_scraps(delta: float, held: bool) -> void:
 		link.refresh()
 	_after_skill_pickup()
 	if field.live_count == 0 and not aurora_show:
-		_message("Room clean")
+		_message(_all_clean())
+
+## The Ballroom's door also asks for its three portraits.
+func _all_clean() -> String:
+	return "Room clean" if journey.can_leave() or journey.current != 2 else "Floor clean   ·   Hang all 3 portraits to leave"
 
 func _advance_bays(delta: float) -> void:
 	foundry_bays.advance(delta)
@@ -3658,7 +3669,7 @@ func _sweep(alt: bool, burst := false) -> int:
 			if journey and aurora_show:
 				return count
 			if journey:
-				_message("Room clean")
+				_message(_all_clean())
 				return count
 			if not express_playtest:
 				gate.refresh(true,tour.full_clear_only())

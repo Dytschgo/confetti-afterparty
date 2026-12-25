@@ -25,6 +25,7 @@ varying vec2 flight_trim;
 // has. Fresh paper glows as it lands and cools to its own dye.
 uniform float pour_age = -1.0;
 uniform float pour_seconds = 10.0;
+uniform float pour_back = 0.0; // 1: from the far end of the channel
 varying float pour_heat;
 
 // foundry_recipe.gd, front() and bare(): when the load reaches this spot, and
@@ -32,7 +33,7 @@ varying float pour_heat;
 float fresh_heat(vec2 p) {
 	float along = clamp(p.y,-7.0,3.4);
 	vec2 off = vec2(p.x-1.3-1.3*cos((along+7.0)*0.302077),p.y-along);
-	float way = 0.8*(along+7.0)+sqrt(dot(off,off)+5.76)-2.4;
+	float way = mix(0.8*(along+7.0),3.0+0.8*(3.4-along),pour_back)+sqrt(dot(off,off)+5.76)-2.4;
 	float tongue = 1.15*sin(0.62*p.x+1.3*sin(0.45*p.y))+0.55*sin(1.15*p.y-0.85*p.x);
 	float since = pour_age-pour_seconds*clamp((way+tongue*smoothstep(0.5,5.0,way))/37.0,0.0,1.0);
 	float free = smoothstep(1.35,1.9,distance(p,vec2(7.05,1.85)))*smoothstep(1.35,1.9,distance(p,vec2(-5.95,-1.85)))

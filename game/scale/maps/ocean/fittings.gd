@@ -408,7 +408,7 @@ func console(host: Node3D, location: Vector2, site: int) -> void:
 	var variant: String = ["Sorter","Freight","Helm"][site]
 	art_instance(host,CONSOLE_SHELL,variant+"Shell",frame,variant)
 	label(host,tasks[site],Vector3(0,0.61,-0.024),1.05,WHITE,Basis.IDENTITY,0.137)
-	label(host,titles[site],Vector3(0,1.53,-0.569),1.55,WHITE,Basis.IDENTITY,0.157)
+	label(host,titles[site],Vector3(0,1.53,-0.569),0.98,WHITE,Basis.IDENTITY,0.157)
 	for s: int in SIDES:
 		for i in 2:
 			var p := Vector3(s*(0.57+0.15*i),1.103,-0.18)

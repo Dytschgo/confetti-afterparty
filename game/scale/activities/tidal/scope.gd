@@ -6,6 +6,7 @@ extends "res://ui/deco_scope.gd"
 ## dimmed under reduced motion. Every plate stays inside deco_safe().
 
 const Trials = preload("res://game/scale/activities/tidal/trials.gd")
+const PHOTOS := preload("res://assets/scale/tidal-photos.png")
 const Whales = preload("res://game/scale/activities/tidal/whale_gallery.gd")
 const Wreck = preload("res://game/scale/activities/tidal/sunken_grand.gd")
 const Metal = preload("res://ui/ui_theme.gd")
@@ -256,10 +257,14 @@ func _draw_viewfinder(g) -> void:
 		var card := Rect2(Vector2(jx + 12.0, jy + 160.0), Vector2(140.0, 78.0))
 		draw_rect(card.grow(2.0), INK)
 		draw_rect(card, PEARL)
-		draw_rect(Rect2(card.position + Vector2(8.0, 8.0), Vector2(124.0, 40.0)), Color("1f6f8b"))
 		var who: int = last["subject"]
+		var area := Rect2(card.position + Vector2(8.0, 8.0), Vector2(124.0, 40.0))
+		draw_rect(area, Color("1f6f8b"))
+		if who >= 0:
+			draw_texture_rect_region(PHOTOS, area, Rect2(256.0 * who, 36.0, 256.0, 82.6))
+			draw_rect(Rect2(area.position + Vector2(0.0, 25.0), Vector2(area.size.x, 15.0)), Color(INK, 0.6))
 		var label := "Open water" if who < 0 else Whales.SUBJECTS[who]
-		_left(card.position + Vector2(14.0, 34.0), label, _caption_font, 14, PEARL)
+		_left(card.position + Vector2(14.0, 45.0 if who >= 0 else 34.0), label, _caption_font, 13, PEARL)
 		var got_stars: int = last["stars"]
 		for k in 3:
 			_star(card.position + Vector2(20.0 + float(k) * 20.0, 63.0), 7.0, BRASS if k < got_stars else Color("b9b2a0"))

@@ -74,12 +74,14 @@ func run() -> void:
 	menu.open_pause(j)
 	await fit("fresh pause","ResumeButton")
 	t.check(not "ON DISPLAY" in " ".join(labels(menu)) and not "COLLECTIBLES" in " ".join(labels(menu)), "no empty display count")
-	for name in ["PhotosButton","ReturnAwayButton","LobbyButton","TravelButton"]:
+	for name in ["ReturnAwayButton","LobbyButton","TravelButton"]:
 		t.check(not menu.get_button(name), "fresh hides " + name)
 	var card := menu.find_child("CampaignCard",true,false) as Control
 	t.check(card.get_global_rect().position==Vector2.ZERO and is_equal_approx(card.size.y,menu.size.y) and card.size.x<menu.size.x*0.4,
 			"pause stands on the left edge at full height and leaves the game in view: "+str(card.get_global_rect()))
 	t.check(menu.get_button("SettingsButton").global_position.y > menu.get_button("ResumeButton").global_position.y, "one column of choices")
+	await press(KEY_DOWN)
+	t.check(root.gui_get_focus_owner() == menu.get_button("PhotosButton"), "the hotel keeps its photos in the menu")
 	await press(KEY_DOWN)
 	t.check(root.gui_get_focus_owner() == menu.get_button("SettingsButton"), "keyboard advances to Settings")
 	await press(KEY_ENTER)

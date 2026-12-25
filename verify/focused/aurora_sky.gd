@@ -83,7 +83,7 @@ func _light(hall) -> void:
 		hall.deliveries.tick(0.1)
 		if i == 150:
 			t.check(show.suction() == 3 and hall.link.goal().begins_with("Follow the light"),"in the light: "+hall.link.goal())
-	t.check(not hall.deliveries.active() and hall.link.goal().begins_with("Clear 65"),"then the next step is back: "+hall.link.goal())
+	t.check(not hall.deliveries.active() and hall.link.goal().ends_with("three columns of light"),"then the next step is back: "+hall.link.goal())
 	hall.deliveries.start()
 	for i in recipe.COLUMNS.size():
 		var spot: Vector2 = recipe.COLUMNS[i]

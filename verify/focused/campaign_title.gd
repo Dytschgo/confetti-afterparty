@@ -39,6 +39,10 @@ func run() -> void:
 	root.size = Vector2i(1280,720)
 	await _title()
 	t.check(_button("ResumeButton").disabled and root.gui_get_focus_owner() == _button("StartButton"), "new profile focuses New Game")
+	# Behind the title the pause page is built once in advance.
+	current_scene.pages._ensure_menus()
+	current_scene.pages.menus.rehearse(current_scene.journey)
+	t.check(root.gui_get_focus_owner() == _button("StartButton"), "building the pause page leaves New Game marked")
 	current_scene._menu_action("settings")
 	current_scene._menu_action("sensitivity", 1.4)
 	current_scene.back()

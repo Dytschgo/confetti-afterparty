@@ -129,8 +129,8 @@ func _maintenance() -> bool:
 		return false
 	var pose: Transform3D = g.eye.transform
 	await _tap(KEY_E)
-	if not t.check(s.inside and g.eye.basis.is_equal_approx(pose.basis)
-			and j.kit.count==n and j.kit.cash==cash and j.kit.pending()==bin_due,"no camera turn or sale when boarding") or not await _inactive():
+	if not t.check(s.inside
+			and j.kit.count==n and j.kit.cash==cash and j.kit.pending()==bin_due,"no sale when boarding") or not await _inactive():
 		return false
 	var entry: Vector3 = g.eye.position
 	for i in 60:
@@ -172,10 +172,9 @@ func _maintenance() -> bool:
 	await _tap(KEY_ESCAPE)
 	g.eye.position = entry
 	g.eye.rotation = Vector3(-0.35,1.8,0)
-	var heading: Basis = g.eye.basis
 	await _tap(KEY_E)
-	if not t.check(not s.inside and g.eye.position.is_equal_approx(pose.origin) and g.eye.basis.is_equal_approx(heading)
-			and j.kit.count==n and j.milestone.lifetime==lifetime+3*s.SIZE and not g.save_failed,"return without steering and credit exactly the maintenance work"):
+	if not t.check(not s.inside and g.eye.position.is_equal_approx(pose.origin) and g.eye.basis.is_equal_approx(pose.basis)
+			and j.kit.count==n and j.milestone.lifetime==lifetime+3*s.SIZE and not g.save_failed,"the platform is as he left it, and credit exactly the maintenance work"):
 		return false
 	g.eye.look_at(g.station.slot)
 	await _tap(KEY_E)

@@ -279,7 +279,9 @@ func prompt() -> String:
 		return _lock_text()
 	var action := "E  Replay " if _mask & (1<<site) else "E  Play "
 	var shortcut := "   ·   G  Station" if _shortcut_room() and (_mask & 2) else ""
-	return action + NAMES[_room][site] + shortcut
+	# What the first win gives stands beside the key, not only in the goal line.
+	var prize := "   ·   Win "+_prize_for(site) if PRIZES.has(_room) and not _mask & (1<<site) else ""
+	return action + NAMES[_room][site] + prize + shortcut
 
 func passage_goal() -> String:
 	var service = _hall.service
@@ -444,6 +446,12 @@ func try_enter() -> bool:
 	# The race keeps its lap plate and its drift scale there.
 	if _room == Record.NEON and _site == 1:
 		_hall.pages.subtitles.set_activity(true,236,90)
+	# The Ice Belt has its speed at the left edge.
+	elif _room == Record.ORBIT and _site == 0:
+		_hall.pages.subtitles.set_activity(true,96,132)
+	# The Glassworks' board begins a little further left than the others.
+	elif _room == Record.EMBER and _site == 0:
+		_hall.pages.subtitles.set_activity(true,96,0,190.0)
 	else:
 		_hall.pages.subtitles.set_activity(true)
 	_hall.music.set_ducked(_hall._audio.speaking())

@@ -4,13 +4,14 @@ extends RefCounted
 ## sound buses. All four hosts (hotel, halls, Works, boss) call `apply` once and
 ## `change` on each edit, so a setting works the same way everywhere.
 const Controls = preload("res://game/controls.gd")
+const Look = preload("res://game/look_motion.gd")
 const Vfx = preload("res://game/campaign/skills/volumetric_vfx.gd")
 const DEFAULTS := {
 	"volume": 0.75, "music_gain": 1.0, "effects_gain": 1.0, "voice_gain": 1.0,
 	"narrator_gain": 1.5, "cleaner_gain": 1.2, "subtitles": true,
 	"window": "window", "render_scale": 1.0, "fov": 77.0, "vsync": true, "max_fps": 0, "text_size": 1.0,
 	"low_graphics": false, "reduce_motion": false, "sensitivity": 1.0,
-	"stick_speed": 1.0, "keys": {}, "learned": [],
+	"stick_speed": 1.0, "invert_y": false, "keys": {}, "learned": [],
 }
 const RANGES := {
 	"music_gain": Vector2(0, 1), "effects_gain": Vector2(0, 1), "voice_gain": Vector2(0, 1),
@@ -44,7 +45,7 @@ static var text := 1.0
 
 
 static func handles(id: String) -> bool:
-	return id in ["window", "vsync", "max_fps", "keys"] or RANGES.has(id)
+	return id in ["window", "vsync", "max_fps", "keys", "invert_y"] or RANGES.has(id)
 
 
 ## A saved value of the wrong type or outside its range becomes a valid one.
@@ -138,6 +139,9 @@ static func _put(tree: SceneTree, id: String, value: Variant) -> void:
 	match id:
 		"keys":
 			Controls.use(value)
+			return
+		"invert_y":
+			Look.invert_y = value
 			return
 		"stick_speed":
 			Controls.stick_speed = value

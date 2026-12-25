@@ -16,6 +16,8 @@ const ThemeKit = preload("res://ui/ui_theme.gd")
 ## Full bonus of one job, in the price of this many scraps. All three together
 ## are under two hundredths of what the hall pays.
 const BONUS := 400000
+## Each tide's job pays more than the one before.
+const SHARE := {Front.EAST_TIDE: 1, Front.SPRING: 2, Front.EBB: 4}
 ## The strip of floor each bottle keeps to. All pass clear of the rails.
 const LANES := [5.2,-6.7,7.0]
 const HOLD := 0.45
@@ -437,7 +439,8 @@ func settle(now := false) -> void:
 	host._update_hud()
 
 func worth() -> int:
-	return BONUS*host.journey.kit.cents_per_piece()/100 if host.journey else BONUS/1000
+	var full: int = BONUS*SHARE[wave]
+	return full*host.journey.kit.cents_per_piece()/100 if host.journey else full/1000
 
 static func money(amount: int) -> String:
 	var text := ThemeKit.short_count(amount)

@@ -84,6 +84,7 @@ func _init(include_reduce_motion := true) -> void:
 	var play := _page("Controls")
 	_slider(play, "SensitivitySlider", "Mouse sensitivity", "sensitivity", 0.25, 2.0)
 	_slider(play, "StickSlider", "Stick speed", "stick_speed", 0.25, 2.0)
+	_toggle(play, "InvertToggle", "Invert up and down", "invert_y")
 	_key_list(play)
 	_word = _label(self, "", "MutedDark")
 	_word.name = "KeyWord"
@@ -332,7 +333,54 @@ func _slider(grid: GridContainer, id: String, caption: String, key: String, lo: 
 		mark.offset_bottom = 17
 		mark.add_theme_color_override("font_color", Kit.STEEL_LIGHT)
 	slider.value_changed.connect(_changed.bind(key))
+	if SAMPLES.has(key):
+		slider.value_changed.connect(_let_hear.bind(key))
 	return slider
+
+
+## What a sound slider lets the player hear: file, bus, seconds in, how long.
+const SAMPLES := {
+	"volume": ["foley/cash_commit.wav", &"UI", 0.0, 2.0],
+	"music_gain": ["room_music/dance.ogg", &"Music", 16.0, 3.0],
+	"effects_gain": ["foley/vac_loaded.wav", &"World", 0.0, 1.4],
+	"voice_gain": ["night_shift/bark_foil.mp3", &"Voice", 0.0, 6.0],
+	"narrator_gain": ["narrator/hand_pickup.mp3", &"Voice", 0.0, 6.0],
+	"cleaner_gain": ["night_shift/bark_foil.mp3", &"Voice", 0.0, 6.0],
+}
+const SAMPLE_LEVEL := 0.5
+var _sample: AudioStreamPlayer
+var _sample_end: Tween
+var _sample_wait: Tween
+
+## A short sample at the new level, once the slider rests.
+func _let_hear(value: float, key: String) -> void:
+	if _sample_wait:
+		_sample_wait.kill()
+	if DisplayServer.get_name() == "headless" and AudioServer.get_driver_name() == "Dummy" or not is_inside_tree():
+		return
+	_sample_wait = create_tween()
+	_sample_wait.tween_interval(0.18)
+	_sample_wait.tween_callback(_play_sample.bind(value, key))
+
+func _play_sample(value: float, key: String) -> void:
+	var what: Array = SAMPLES[key]
+	if _sample == null:
+		_sample = AudioStreamPlayer.new()
+		_sample.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(_sample)
+	if _sample_end:
+		_sample_end.kill()
+	_sample.stop()
+	_sample.stream = load("res://assets/audio/" + what[0])
+	_sample.bus = what[1]
+	# The buses carry the group sliders. The other three live in the sources.
+	var level: float = volume.value * SAMPLE_LEVEL * (value if key in ["narrator_gain", "cleaner_gain"] else 1.0)
+	_sample.volume_db = linear_to_db(maxf(0.0001, level))
+	_sample.play(what[2])
+	_sample_end = create_tween()
+	_sample_end.tween_interval(what[3])
+	_sample_end.tween_property(_sample, "volume_db", -60.0, 0.35)
+	_sample_end.tween_callback(_sample.stop)
 
 
 func _toggle(grid: GridContainer, id: String, caption: String, key: String) -> void:

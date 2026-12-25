@@ -89,7 +89,7 @@ func pose(i: int) -> Transform3D:
 	var lift := sin(PI*t)
 	var angle := i*2.4+t*TAU
 	var radius := 0.10+0.26*lift
-	var y := lift*(0.76+0.12*(i%4))-0.055
+	var y := lift*(0.42+0.08*(i%4))-0.055
 	var offset := Vector3(radius*cos(angle),y,radius*sin(angle))
 	var twist := Basis(Vector3.UP,angle)*Basis(Vector3.RIGHT,TAU*t+0.38*sin(angle*2.0))
 	return Transform3D(twist,offset)

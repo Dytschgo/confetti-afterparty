@@ -790,7 +790,7 @@ func _floor_job() -> Array:
 		text = "Chain 24 pulls: light show   ·   %d/%d" % [g.arena_show.hits,g.arena_show.TARGET]
 	elif g.orbital_clock and not g.orbital_clock.awake:
 		var star: Vector3 = g.orbital_clock.live_star(g.field,g.eye.position)
-		return _to("Sweep the gold stars: wake the clock",Vector2(star.x,star.z))
+		return _to("Dig out the gold stars: wake the clock",Vector2(star.x,star.z))
 	elif g.aurora_show and g.aurora_show.tier<g.aurora_show.STEPS.size():
 		text = g.aurora_show.goal(g.field.waves > 0)
 	elif g.forge and g.forge.mask != 7:

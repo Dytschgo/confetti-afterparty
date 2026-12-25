@@ -28,7 +28,7 @@ void fragment() {
 	float broad = grain(face * .6 + grain(face * .35) * 1.6);
 	float fine = grain(vec2(bearing * 170.0 + broad * 5.0, world.y * .9));
 	float slope = 1.0 - n.y;
-	float sun = clamp(dot(n, normalize(vec3(.56, .7, -.2))) + (broad - .5) * .75 + (fine - .5) * .22, 0.0, 1.0);
+	float sun = clamp(dot(n, normalize(vec3(.56, .7, -.2))) + (broad - .5) * 1.15 + (fine - .5) * .5, 0.0, 1.0);
 
 	vec3 rock = mix(vec3(.094, .172, .355), vec3(.125, .222, .420), smoothstep(.0, .5, sun));
 	rock = mix(rock, vec3(.325, .431, .682), smoothstep(.45, 1.0, sun) * .8);
@@ -38,7 +38,7 @@ void fragment() {
 	float line = snowline + slope * 7.0 + (broad - .5) * 5.0 + (fine - .5) * .9;
 	float cover = smoothstep(-4.2, 3.4, world.y - line);
 	vec3 colour = mix(rock, snow, cover);
-	float air = haze * (1.0 - .55 * smoothstep(2.0, 30.0, world.y));
+	float air = haze * (.8 - .45 * smoothstep(2.0, 30.0, world.y));
 	colour = mix(colour, vec3(.188, .267, .54), clamp(air + .25 * (1.0 - smoothstep(-12.0, 6.0, world.y)), 0.0, 1.0));
 	ALBEDO = OUTPUT_IS_SRGB ? colour : pow(colour, vec3(2.2));
 }

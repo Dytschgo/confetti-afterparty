@@ -154,9 +154,9 @@ func _arm(site: Mill, way: String, count: int) -> void:
 func _leaving() -> void:
 	v.player_pos = Valley.Layout.SQUARE + Vector3(0, 0, 2.2)
 	v._update_hud()
-	t.check(v.shots() == 20 and v.hud.prompt.ends_with("20 / 200 shots"), "the blasts alone give 20 shots: " + v.hud.prompt)
+	t.check(v.shots() == 20 and v.hud.prompt.ends_with("Slam Master Detonator"), "the blasts alone give 20 shots: " + v.hud.prompt)
 	v._interact()
-	t.check(v.phase == "explore" and v._notice.begins_with("Only 20 of 200 shots"), "leaving empty is said first: " + v._notice)
+	t.check(v.phase == "explore" and v._notice.begins_with("Your load is not full"), "leaving empty is said first: " + v._notice)
 	v.player_pos = Valley.Layout.STAND
 	v._update_hud()
 	v.player_pos = Valley.Layout.SQUARE + Vector3(0, 0, 2.2)

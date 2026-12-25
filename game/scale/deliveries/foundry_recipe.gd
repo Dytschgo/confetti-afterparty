@@ -77,11 +77,19 @@ func share(wave: int, p: Vector2) -> float:
 	return h[wave+1]/(h.x+h.y+h.z)
 
 ## The load swells out in tongues, round at the nose and never along a line.
-## The same sum stands in ridge.gdshader, where the fresh paper glows.
-func front(_wave: int, p: Vector2) -> float:
+## The second load finds the channel full and runs over at its far end first, by
+## the sun, and then back towards the crucible.
+## The same sums stand in ridge.gdshader, where the fresh paper glows.
+const BACKWARD := 3.0       # metres the metal runs before the first paper
+
+func front(wave: int, p: Vector2) -> float:
+	return reached(wave,p)
+
+static func reached(wave: int, p: Vector2) -> float:
 	var along := clampf(p.y,HEAD.y,TAIL_Z)
 	var off := Vector2(p.x-channel_x(along),p.y-along).length()
-	var way := PITCH_DOWN*(along-HEAD.y)+PITCH_OUT*(sqrt(off*off+NOSE*NOSE)-NOSE)
+	var down := along-HEAD.y if wave == 0 else TAIL_Z-along
+	var way := (0.0 if wave == 0 else BACKWARD)+PITCH_DOWN*down+PITCH_OUT*(sqrt(off*off+NOSE*NOSE)-NOSE)
 	var tongue := 1.15*sin(0.62*p.x+1.3*sin(0.45*p.y))+0.55*sin(1.15*p.y-0.85*p.x)
 	return clampf((way+tongue*smoothstep(0.5,5.0,way))/REACH,0.0,1.0)
 

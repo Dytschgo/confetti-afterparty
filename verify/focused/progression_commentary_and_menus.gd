@@ -24,7 +24,7 @@ const SETTINGS := {
 		"NarratorSlider": "narrator_gain", "CleanerSlider": "cleaner_gain", "SubtitlesToggle": "subtitles"},
 	"Picture": {"WindowChoice": "window", "TextChoice": "text_size", "ScaleSlider": "render_scale", "FovSlider": "fov", "VSyncToggle": "vsync",
 		"LimitChoice": "max_fps", "LowGraphicsToggle": "low_graphics", "ReduceMotionToggle": "reduce_motion"},
-	"Controls": {"SensitivitySlider": "sensitivity", "StickSlider": "stick_speed"},
+	"Controls": {"SensitivitySlider": "sensitivity", "StickSlider": "stick_speed", "InvertToggle": "invert_y"},
 }
 
 const ORIGINAL_FOLEY_SHA256 := {

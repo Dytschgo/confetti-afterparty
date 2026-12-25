@@ -62,6 +62,7 @@ const SUBJECTS := [
 var _lane := VBoxContainer.new()
 var _report := false
 var _indent := 0
+var _width := SIDE_WIDTH
 var _activity := false
 var _aside := false
 var _clearance := HUD_CLEARANCE
@@ -158,11 +159,13 @@ func lift(clearance: int) -> void:
 # controls below. Only the space under its name plate at the left is free.
 ## `top` is where the space under the name plate begins, `indent` what a game
 ## keeps for itself at the left edge.
-func set_activity(enabled: bool, top := 96, indent := 0) -> void:
+## `width` is the longest line there.
+func set_activity(enabled: bool, top := 96, indent := 0, width := SIDE_WIDTH) -> void:
 	if enabled==_activity:
 		return
 	_activity = enabled
 	_indent = indent if enabled else 0
+	_width = width if enabled else SIDE_WIDTH
 	clear()
 	_lane.alignment = BoxContainer.ALIGNMENT_BEGIN if enabled else BoxContainer.ALIGNMENT_END
 	_lane.offset_top = top if enabled else 0
@@ -181,8 +184,18 @@ func _side() -> void:
 	var left := _activity or _aside
 	plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if _report else Control.SIZE_SHRINK_BEGIN if left else Control.SIZE_SHRINK_END
 	_lane.anchor_right = 1.0 if _report else 0.5
-	_lane.offset_left = 0 if _report else EDGE+_indent
+	_lane.offset_left = 0 if _report else EDGE+_indent+_beside()
 	_lane.offset_right = 0 if _report else -TOOL_GAP
+
+# On a very wide screen the left edge is far from what the player looks at.
+func _beside() -> float:
+	if _activity or not _aside:
+		return 0.0
+	return maxf(0.0,(size.x-size.y*16.0/9.0)*0.5)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED:
+		_side()
 
 # On a room report, use the clear strip below the live travel buttons.
 # Keep the current sentence on one line when the extra width allows it.
@@ -246,7 +259,7 @@ func _show_line(who: String, words: String, clip: AudioStream = null, painting_i
 	for label: Label in [speaker,line]:
 		label.add_theme_font_size_override("font_size",px)
 	var width := line.get_theme_font("font").get_string_size(words,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x
-	var most := 1040.0 if _report else SIDE_WIDTH if _activity or _aside else BODY_WIDTH*Options.text
+	var most := 1040.0 if _report else _width if _activity or _aside else BODY_WIDTH*Options.text
 	if not _report:
 		# Name, margins and picture share the lane with the words.
 		var beside := speaker.get_minimum_size().x+9+22+(PICTURE+13 if picture.visible else 0)

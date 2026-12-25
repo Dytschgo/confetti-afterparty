@@ -206,6 +206,19 @@ static func prepare(tree: SceneTree, room: int) -> void:
 		tree.process_frame.connect(_read_on)
 
 
+## Before the game closes: nothing more is asked for, and the file being read
+## is taken in. Left open, the engine reports it as lost.
+static func rest(tree: SceneTree) -> void:
+	_ahead.clear()
+	if tree.process_frame.is_connected(_read_on):
+		tree.process_frame.disconnect(_read_on)
+	if not _reading.is_empty():
+		ResourceLoader.load_threaded_get(_reading)
+		_reading = ""
+	_kept.clear()
+	_ahead_room = -1
+
+
 static func _read_on() -> void:
 	if not _reading.is_empty():
 		if ResourceLoader.load_threaded_get_status(_reading) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
@@ -441,12 +454,14 @@ class Face extends Control:
 				draw_set_transform(Vector2(x, y) * size, s.w + time * 0.5 * s.z)
 				draw_rect(Rect2(-half, half * 2.0), Color(light if s.w < 3.6 else Kit.IVORY, 0.16 + 0.34 * s.z))
 			draw_set_transform(Vector2.ZERO)
+		# The words come once the door behind the card is dark.
+		var ink := smoothstep(0.55, 1.0, modulate.a)
 		var px := 62
 		var title := String(words[0]).to_upper()
 		while px > 30 and _name.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > size.x - 160:
 			px -= 2
 		var wide := _name.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-		draw_string(_name, Vector2(mid.x - wide * 0.5, mid.y + px * 0.34).round(), title, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Kit.IVORY)
+		draw_string(_name, Vector2(mid.x - wide * 0.5, mid.y + px * 0.34).round(), title, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(Kit.IVORY, ink))
 		var rail := clampf(wide, 420.0, 760.0)
 		var y := mid.y + px * 0.34 + 34.0
 		# The rail fills with real progress. Its light keeps moving along it.
@@ -460,4 +475,4 @@ class Face extends Control:
 			var tip := Vector2(mid.x + side * (rail * 0.5 + 16.0), y + 1.5)
 			draw_colored_polygon(PackedVector2Array([tip + Vector2(0, -6), tip + Vector2(6, 0), tip + Vector2(0, 6), tip + Vector2(-6, 0)]), light)
 		var line_wide := _line.get_string_size(words[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
-		draw_string(_line, Vector2(mid.x - line_wide * 0.5, y + 48.0).round(), words[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(Kit.IVORY, 0.86))
+		draw_string(_line, Vector2(mid.x - line_wide * 0.5, y + 48.0).round(), words[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(Kit.IVORY, 0.86 * ink))

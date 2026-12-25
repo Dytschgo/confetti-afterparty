@@ -24,6 +24,8 @@ const ZOOM_NOTCH := 4.5
 ## Radians of pan per mouse pixel at the widest zoom (finer when zoomed in).
 const AIM_SENSITIVITY := 0.0021
 
+## The shape of the player's picture. The stage keeps it up to date.
+var aspect := ASPECT
 var yaw := 0.0
 var pitch := 0.0
 var fov := WIDE
@@ -162,14 +164,14 @@ func shutter_ready() -> bool:
 func judge(i: int) -> Dictionary:
 	var rel := subject_pos(i)
 	var dist := maxf(0.5, rel.length())
-	var s_yaw := atan2(rel.x, -rel.z)
-	var s_pitch := asin(clampf(rel.y / dist, -1.0, 1.0))
 	var half_v := deg_to_rad(fov) * 0.5
-	var half_h := atan(tan(half_v) * ASPECT)
-	var nx := wrapf(s_yaw - yaw, -PI, PI) / half_h
-	var ny := (s_pitch - pitch) / half_v
+	# Where the lens itself shows it, at the shape the picture really has.
+	var seen := Basis.from_euler(Vector3(pitch, -yaw, 0.0)).inverse() * rel
+	var ahead := maxf(0.001, -seen.z)
+	var ny := seen.y / ahead / tan(half_v)
+	var nx := seen.x / ahead / (tan(half_v) * aspect)
 	var fill := atan(SIZES[i] / dist) / half_v
-	var inside := absf(nx) < 0.9 and absf(ny) < 0.9 and rel.z < 0.0
+	var inside := absf(nx) < 0.9 and absf(ny) < 0.9 and seen.z < 0.0
 	var stars := 0
 	var note := "Out of frame"
 	if inside:
@@ -180,7 +182,8 @@ func judge(i: int) -> Dictionary:
 		elif fill >= FILL_LOW:
 			stars += 1
 			note = "Good size"
-		var off := Vector2(nx, ny).length()
+		# The drawn circle is round on every screen.
+		var off := Vector2(nx * aspect / ASPECT, ny).length()
 		if off < CENTRE:
 			stars += 1
 			if stars == 3:

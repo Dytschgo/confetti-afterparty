@@ -301,7 +301,7 @@ func _pull_and_rhythm() -> void:
 
 
 func _easy_empty() -> void:
-	var j := _journey(true,18000000)
+	var j := _journey(true,37000000)
 	var k := j.kit
 	k.levels.vacuum = 1
 	shop.open_shop(j)

@@ -10,7 +10,8 @@ const HITS := [
 	preload("res://assets/audio/encore/shockwave.ogg"),
 	preload("res://assets/audio/encore/rebuild.ogg")
 ]
-const FOUNDRY_BED := 0.45
+## The recordings differ in loudness. These bring the rooms level.
+const TRIMS := {1: 1.6, 3: 1.45, 6: 0.45}
 var ambience := AudioStreamPlayer.new()
 var hardware := AudioStreamPlayer.new()
 var spots: Array[SpotLight3D] = []
@@ -189,7 +190,7 @@ func tick(delta: float, speaking: bool) -> void:
 	if ambience.stream and level>0.0001:
 		# Report the actual room gain before the master slider. Scale the slew
 		# with the target so every room keeps the same speech fade time.
-		var trim := FOUNDRY_BED if stage == 6 else 1.0
+		var trim := float(TRIMS.get(stage, 1.0))
 		gain = move_toward(gain, (0.20 if speaking else 0.78) * trim, delta * 1.9 * trim)
 		ambience.volume_db = linear_to_db(maxf(0.0001,_bed_volume()))
 		if not ambience.playing:

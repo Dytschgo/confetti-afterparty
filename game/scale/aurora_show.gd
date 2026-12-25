@@ -1,4 +1,5 @@
 extends Node3D
+const ThemeKit = preload("res://ui/ui_theme.gd")
 ## Each new band draws power from the room's existing removal counter.
 ## All three pleated light curtains share one surface and one local clock.
 const STEPS := [1000000,15000000,35000000,65000000,100000000]
@@ -58,6 +59,7 @@ void fragment() {
 
 var tier := 0
 var phase := 0.0
+var _cleared := 0
 var curtain := MeshInstance3D.new()
 var echo := MeshInstance3D.new()
 var _silk := ShaderMaterial.new()
@@ -79,11 +81,16 @@ func goal(curtains := true) -> String:
 	if rank() == OneTask.Rank.EVENT:
 		return farewell.words()
 	match tier:
-		0: return "Clear 1 million: light the sky"
-		1: return "Clear 15 million: raise the lights"
-		2: return "Clear 35 million: bring the sky down" if curtains else "Clear 35 million: a brighter sky"
-		3: return "Clear 65 million: three columns of light" if curtains else "Clear 65 million: gold in the sky"
+		0: return "Clear %s: light the sky" % _left()
+		1: return "Clear %s: raise the lights" % _left()
+		2: return "Clear %s: %s" % [_left(),"bring the sky down" if curtains else "a brighter sky"]
+		3: return "Clear %s: %s" % [_left(),"three columns of light" if curtains else "gold in the sky"]
 	return "Clear the floor: open the Works"
+
+## What is still to go, as in the other halls.
+func _left() -> String:
+	var left := maxi(1,STEPS[tier]-_cleared)
+	return "%dM" % ceili(left/1e6) if left > 1000000 else ThemeKit.short_count(left)
 
 func rank() -> int:
 	return OneTask.Rank.EVENT if farewell and farewell.calling() else OneTask.Rank.JOB
@@ -100,6 +107,7 @@ func news() -> String:
 	return ""
 
 func _tier(removed: int) -> int:
+	_cleared = removed
 	var result := 0
 	for threshold in STEPS:
 		if removed >= threshold:

@@ -25,7 +25,7 @@ const LIP := Vector3(-1.36,0.96,0)
 const RUN_DRY := 7.4         # the last of the load leaves the lip
 const COOLING := 9.0         # seconds the paper stays warm after the pour
 const SUN_AT := Vector3(-3.3,4.72,-6.95)
-const CALL_SECONDS := 50.0
+const CALL_SECONDS := 15.0
 const SPARKLES := 2200
 ## Where the second load comes down the deepest: the lifting bay.
 const EAST := Vector2(8.6,-1.6)
@@ -91,6 +91,21 @@ func _name_the_door() -> void:
 	if host.forge_show and not host.forge_show.plaque and host.doors:
 		host.forge_show.plaque = host.doors.forward.get_node_or_null("SlidingLeaf/Destination")
 
+## The last load is worth a hurry: glowing paper lifts more easily.
+const HOT_PULL := 3
+const HOT_SECONDS := 4.0     # after it has landed
+const SPILL := Vector2(0.8,3.4)
+
+func suction() -> int:
+	if _released != 2 or _elapsed < 0.0 or not host.field.last_hit.is_finite():
+		return 1
+	var at: Vector3 = host.field.last_hit
+	var since := _elapsed-SECONDS*Recipe.reached(1,Vector2(at.x,at.z))
+	return HOT_PULL if since > -0.3 and since < HOT_SECONDS else 1
+
+func brush() -> float:
+	return 0.0
+
 func seconds(_which: int) -> float:
 	return SECONDS
 
@@ -98,7 +113,7 @@ func warning(_which: int) -> float:
 	return WARNING
 
 func line(wave: int) -> String:
-	return ["The crucible tips   ·   Pour 1 of 2","The last load comes down   ·   Pour 2 of 2"][wave]
+	return ["The crucible tips   ·   Pour 1 of 2","The channel runs over   ·   Hot paper flies %dx as well" % HOT_PULL][wave]
 
 ## The receipt when a seal opens. The third one keeps the Night Key's own.
 func seal_line(lit: int) -> String:
@@ -468,7 +483,7 @@ func _present(delta: float) -> void:
 	if _hop.visible:
 		_hop.material_override.set_shader_parameter("clock",_elapsed)
 	# The metal runs down the channel ahead of the paper that wells up from it.
-	var pace := 1.9*Recipe.REACH/Recipe.PITCH_DOWN/SECONDS
+	var pace := (1.9 if _released < 2 else 4.4)*Recipe.REACH/Recipe.PITCH_DOWN/SECONDS
 	_runner.set_shader_parameter("clock",_clock*(0.4 if calm else 1.0))
 	_runner.set_shader_parameter("ready",_opened*(0.0 if _wave >= 0 else 1.0))
 	_runner.set_shader_parameter("flow",_elapsed*pace+0.4 if _elapsed >= 0.0 and _elapsed < SECONDS+3.0 else -1.0)
@@ -477,6 +492,7 @@ func _present(delta: float) -> void:
 	if host.view and host.view.ground_material:
 		host.view.ground_material.set_shader_parameter("pour_age",_elapsed)
 		host.view.ground_material.set_shader_parameter("pour_seconds",SECONDS)
+		host.view.ground_material.set_shader_parameter("pour_back",1.0 if _released == 2 else 0.0)
 	if _lamp:
 		var hot := smoothstep(-0.5,0.6,now)*(1.0-smoothstep(RUN_DRY,SECONDS,now)) if _wave >= 0 else 0.0
 		_lamp.visible = _burn > 0.02
@@ -538,7 +554,7 @@ func goal() -> String:
 	if _clean:
 		return ""
 	if _wave >= 0:
-		return "Watch the pour: a new load of confetti" if _wave == 0 else "Go east: the last load lands there"
+		return "Watch the pour: a new load of confetti" if _wave == 0 else "Sweep the paper while it glows: %dx suction" % HOT_PULL
 	if host.forge and host.forge.mask != 7 and _released == 0:
 		return ["Clear a seal: light the crucible","Clear a seal: roll the crucible in",
 			"Clear the last seal: Shockwave +1 m"][host.forge.count_lit()]
@@ -557,7 +573,9 @@ func waypoint() -> Vector2:
 		return Recipe.HEAD
 	var here := Vector2(host.eye.position.x,host.eye.position.z)
 	if _wave > 0:
-		return EAST if here.distance_to(EAST) > 3.0 else Vector2.INF
+		# It wells up at the sun first and lies deepest by the lifting bay.
+		var spot := SPILL if _elapsed < 5.5 else EAST
+		return spot if here.distance_to(spot) > 3.0 else Vector2.INF
 	if host.forge and host.forge.mask != 7 and _released == 0:
 		var best := Vector2.INF
 		for i in 3:

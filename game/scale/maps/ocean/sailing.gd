@@ -135,7 +135,7 @@ var _pause := 0.0
 var _clock := 0.0
 var _puff := 0.0
 var _quarter := 0
-var _report := 12.0
+var _report := 5.0
 var _told := 0
 var _done := 0
 var _dress := 0.0
@@ -194,7 +194,7 @@ func fraction() -> float:
 func goal() -> String:
 	if rank() == OneTask.Rank.EVENT:
 		return "Look out to sea: your liner sails"
-	return "" if away or _after >= 0.0 else "Clean up: the liner sails when full  %d%%" % int(fraction()*100.0)
+	return "" if away or _after >= 0.0 else "Clean up: the liner sails when full"
 
 
 ## On arrival and at each quarter aboard she tells what the cleaning is for,

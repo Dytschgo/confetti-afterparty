@@ -592,7 +592,8 @@ func set_mode(next: String) -> void:
 		gallery_voice.set_active(mode=="play")
 	cleaner_voice.set_active(not bench and mode in ["play", "ending", "door"])
 	narrator_voice.set_active(not bench and mode in ["play", "ending", "door"])
-	room_music.set_active(keep_room)
+	# The title has the room's music as well, so the first menu is not silent.
+	room_music.set_active(keep_room or (not bench and (mode in ["title","confirm_new"] or mode == "settings" and back_mode == "title")))
 	if not walkthrough and not bench and not native_proof and LookMotion.can_capture():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if mode == "play" else Input.MOUSE_MODE_VISIBLE
 	draw_ui()
@@ -894,9 +895,9 @@ func _input(event: InputEvent) -> void:
 	# A short click can begin and end before the next physics tick. Keep one
 	# edge for that tick only. The usual aim and cooldown checks still apply.
 	if journey and mode=="play" and event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT \
-			and event.pressed and not photo_busy and fan_time<=0.0 and ledger.unload_elapsed<0.0 and not ledger.bag_full():
+			and event.pressed and fan_time<=0.0 and ledger.unload_elapsed<0.0 and not ledger.bag_full():
 		_pickup_pressed = true
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_I and mode == "play" and not photo_busy and fan_time <= 0.0 and ledger.unload_elapsed < 0.0:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_I and mode == "play" and fan_time <= 0.0 and ledger.unload_elapsed < 0.0:
 		if ledger.relic:
 			_inspect(&"skate", true)
 			if ledger.remote:
@@ -904,12 +905,11 @@ func _input(event: InputEvent) -> void:
 		elif ledger.remote:
 			_inspect(&"remote", true)
 		else:
-			message("No finds yet · Look under the dance floor piles")
+			message("No finds yet" + (" · Look under the dance floor piles" if ledger.room else ""))
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if journey and mode == "play" and event.keycode in [KEY_Q,KEY_C,KEY_X,KEY_F,KEY_P]:
-			if event.keycode != KEY_P:
-				_use_ability(event.keycode)
+		if journey and mode == "play" and event.keycode in [KEY_Q,KEY_C,KEY_X,KEY_F]:
+			_use_ability(event.keycode)
 			get_viewport().set_input_as_handled()
 			return
 		match event.keycode:
@@ -932,13 +932,13 @@ func _input(event: InputEvent) -> void:
 				if mode == "play":
 					_menu_action("photos")
 			KEY_F:
-				if not journey and mode == "play" and not photo_busy and ledger.room == 1 and ledger.ending and near_door():
+				if not journey and mode == "play" and ledger.room == 1 and ledger.ending and near_door():
 					change_room(0)
 			KEY_TAB:
 				if mode == "play" and (narrator_voice.is_speaking() or narrator_voice.story_busy()):
 					narrator_voice.skip()
 					get_viewport().set_input_as_handled()
-	if event is InputEventMouseMotion and mode == "play" and not photo_busy:
+	if event is InputEventMouseMotion and mode == "play":
 		var turn := LookMotion.angles(event, ledger.settings.sensitivity)
 		ledger.yaw = wrapf(ledger.yaw - turn.x, -PI, PI)
 		ledger.pitch = clampf(ledger.pitch - turn.y, -1.51, 0.84)
@@ -947,7 +947,7 @@ func _input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	var clicked := _pickup_pressed
 	_pickup_pressed = false
-	if mode != "play" or photo_busy or finds.current or not finds.pending.is_empty():
+	if mode != "play" or finds.current or not finds.pending.is_empty():
 		collecting_last_tick = false
 		_dry_seconds = 0.0
 		return
@@ -1099,7 +1099,7 @@ func _on_boost_started(id: StringName) -> void:
 		_voice_director.call("on_boost_picked")
 
 func _process(delta: float) -> void:
-	if not finds.current and not finds.pending.is_empty() and mode == "play" and not photo_busy:
+	if not finds.current and not finds.pending.is_empty() and mode == "play":
 		var item: StringName = finds.pending.pop_front()
 		var replay := item == &"replay_remote"
 		if near_door() and not replay:
@@ -1107,7 +1107,7 @@ func _process(delta: float) -> void:
 			message("Disco Skate   ·   +10% speed, +15 bag" if item == &"skate" else "Stage Remote   ·   Stage fan unlocked")
 		else:
 			_inspect(&"remote" if replay else item, replay)
-	var active_play := mode == "play" and not photo_busy and not finds.current
+	var active_play := mode == "play" and not finds.current
 	if journey:
 		var reduced := bool(ledger.settings.get("reduce_motion", false))
 		ui.hud.boost_hud.reduced_motion = reduced
@@ -1124,7 +1124,7 @@ func _process(delta: float) -> void:
 			pages.hand_aim.update_aim(by_hand and aim_indicator.visible, progress, reduced)
 	var report := mode == "door"
 	var voice_talking := _voice_director.update(delta, (active_play or report) and ledger.settings.get("subtitles", true),
-		photo_busy, fan_time > 0.0, report)
+		false, fan_time > 0.0, report)
 	var low_graphics := bool(ledger.settings.low_graphics)
 	if active_play:
 		elapsed += delta
@@ -1556,7 +1556,7 @@ func collect(aimed: Vector2, bank_face: CampaignBank.Hit = null, packed_face: Pa
 			update_signs()
 		else:
 			message("Room clear   ·   +%s   ·   P for photos" % Metal.money(bonus))
-			capture_photo(ledger.room,"after")
+		capture_photo(ledger.room,"after")
 	var finished_club := bool(journey and bonus and ledger.room == 1 and not bench)
 	if finished_club:
 		cleaner_voice.queue_line(&"ending",1.0)
@@ -1624,8 +1624,6 @@ func _advance_unload(delta: float) -> void:
 	checkpoint()
 
 func interact() -> void:
-	if photo_busy:
-		return
 	if journey:
 		if _inspect_wall():
 			return
@@ -1859,6 +1857,7 @@ func shutdown(exit_code := 0) -> void:
 		for child in controller.get_children():
 			if child is AudioStreamPlayer:
 				child.stop()
+	Card.rest(get_tree())
 	await Sounds.drain(get_tree())
 	get_tree().quit(exit_code)
 
@@ -1937,7 +1936,7 @@ func objective_text() -> String:
 			return "Clear the runway: start the fan  ·  %d" % left
 		return "Use the remote at the fan: a big sweep"
 	if not ledger.relic:
-		return "Sweep by the booths: a skate, more speed"
+		return "Sweep by the booths: a skate, +15 bag"
 	return "Find the remote by the steps: big fan"
 
 # The Lobby posts and After Hours steel columns are much closer than
@@ -2095,8 +2094,6 @@ func get_photo(name: String) -> Texture2D:
 	return portraits.get(file)
 
 func ensure_room_photos() -> void:
-	if journey:
-		return
 	if bench:
 		return
 	if ledger.cleared[ledger.room]:
@@ -2109,45 +2106,54 @@ func capture_photo(index: int, name: String) -> void:
 	if bench or native_proof or photo_busy or DisplayServer.get_name() == "headless":
 		return
 	photo_busy = true
-	sound.set_vacuum_intent(false)
-	capture_photo_deferred.call_deferred(index, name)
+	_take_photo.call_deferred(index, name)
 
-func capture_photo_deferred(index: int, name: String) -> void:
-	if bank_view != null:
-		# Let both batches of the initial bank body settle before a dance-floor photo.
-		for batch in 2:
-			await get_tree().process_frame
+## A camera of its own takes the picture, so play goes on and nothing blinks.
+const NOT_IN_PHOTOS := 1 << 18
+
+func _take_photo(index: int, name: String) -> void:
+	# The first paper settles in two frames.
+	for batch in 3:
+		await get_tree().process_frame
+	var kept := {}
+	for held: Node in [camera, aim_indicator]:
+		for part: VisualInstance3D in held.find_children("*", "VisualInstance3D", true, false) + ([held] if held is MeshInstance3D else []):
+			kept[part] = part.layers
+			part.layers = NOT_IN_PHOTOS
+	var studio := SubViewport.new()
+	studio.size = Vector2i(960, 540)
+	studio.world_3d = get_world_3d()
+	studio.msaa_3d = Viewport.MSAA_4X
+	studio.render_target_update_mode = SubViewport.UPDATE_ONCE
 	var postcard := Camera3D.new()
-	add_child(postcard)
+	postcard.cull_mask &= ~NOT_IN_PHOTOS
+	studio.add_child(postcard)
+	add_child(studio)
 	postcard.fov = 77.0
-	postcard.position = Vector3(4.7, 3.1, 7.4)
-	postcard.look_at(Vector3(-0.8, 0.0, -3.6))
+	postcard.look_at_from_position(Vector3(4.7, 3.1, 7.4), Vector3(-0.8, 0.0, -3.6))
 	postcard.make_current()
-	ui.hide()
-	hand.hide()
-	vacuum.hide()
-	aim_indicator.hide()
 	await RenderingServer.frame_post_draw
-	var image := get_viewport().get_texture().get_image()
-	var saved := false
+	for part in kept:
+		if is_instance_valid(part):
+			part.layers = kept[part]
+	var image := studio.get_texture().get_image()
+	studio.queue_free()
+	var saved := [false]
 	if image and not image.is_empty():
-		var fit := minf(image.get_width() / 16.0, image.get_height() / 9.0)
-		var crop := Vector2i(roundi(fit * 16), roundi(fit * 9))
-		image = image.get_region(Rect2i((image.get_size() - crop) / 2, crop))
-		image.resize(960, 540, Image.INTERPOLATE_LANCZOS)
 		var destination := photo_path(index, name)
 		var staging := destination + ".writing"
-		saved = image.save_png(staging) == OK and DirAccess.rename_absolute(staging, destination) == OK
-		if saved:
-			portraits.erase(destination)
-	camera.make_current()
-	postcard.queue_free()
-	ui.show()
+		# Packing a picture takes longer than a frame.
+		var work := WorkerThreadPool.add_task(func() -> void:
+			saved[0] = image.save_png(staging) == OK and DirAccess.rename_absolute(staging, destination) == OK)
+		while not WorkerThreadPool.is_task_completed(work):
+			await get_tree().process_frame
+		WorkerThreadPool.wait_for_task_completion(work)
+		portraits.erase(destination)
 	photo_busy = false
-	if saved and name == "after":
+	if saved[0] and name == "after":
 		sound.play_effect("photo_complete")
-	elif not saved:
-		message("Photo failed — re-enter to retry")
+	elif not saved[0]:
+		message("Photo failed: come back in to try again")
 
 func _attach_journey() -> void:
 	if get_tree().has_meta("journey_session"):
@@ -2409,7 +2415,7 @@ func _deploy_swarm_hotel(key: Key, id: String, tier: int) -> void:
 	var bag_provider := func() -> Vector3:
 		return _skill_bag_origin_hotel() if is_inside_tree() else Vector3.INF
 	var can_advance := func() -> bool:
-		return mode == "play" and not photo_busy and not finds.current and finds.pending.is_empty()
+		return mode == "play" and not finds.current and finds.pending.is_empty()
 	if not SkillCast.deploy(self, id, tier, kit.skill_radius(id), spawn_pos, _calm_effects(), sound,
 			pulse_cb, target_finder, bag_provider, can_advance):
 		_ability_hint(key, "%s   ·   Unavailable" % SkillRegistry.display_name(id))
@@ -2424,7 +2430,7 @@ func _swarm_pulse_hotel(id: String, _tier: int, room: int, beh: Script, point: V
 	var halt := {"taken": 0, "ids": PackedInt32Array(), "stop": true}
 	if not is_inside_tree() or journey == null or bench or ledger.room != room:
 		return halt
-	if mode != "play" or finds.current or not finds.pending.is_empty() or photo_busy or ledger.unload_elapsed >= 0.0 or fan_time > 0.0:
+	if mode != "play" or finds.current or not finds.pending.is_empty() or ledger.unload_elapsed >= 0.0 or fan_time > 0.0:
 		return {"taken": 0, "ids": PackedInt32Array(), "stop": false}
 	var kit := journey.kit
 	var field = ledger.fields[room]

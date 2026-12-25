@@ -318,6 +318,8 @@ var _subtitles := true
 
 var _built := false
 var staged := false
+## Metres. The Proprietor is over four metres tall.
+const SHADOW_FROM := 0.35
 var _build_jobs: Array[Callable] = []
 var _exited := false
 var _rng := RandomNumberGenerator.new()
@@ -931,6 +933,7 @@ func _build_weapon() -> void:
 	_curtain.paper_sealed.connect(_on_paper_sealed)
 	_curtain.sequence_ended.connect(_on_sequence_ended)
 	_tag_hero_layer(_cleaner)
+	_large_shadows(_cleaner)
 	_build_hero_lights()
 
 func _build_audio() -> void:
@@ -999,7 +1002,16 @@ func _spawn_rig() -> Rig:
 	r.reduced_motion = _reduced
 	add_child(r)
 	r.on_step = _on_boss_step
+	_large_shadows(r)
 	return r
+
+## Every part that casts a shadow is drawn twice more. Buttons, bolts and brass
+## trim lie inside the shadow of the coat anyway: only the large parts cast.
+func _large_shadows(model: Node3D) -> void:
+	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		var extent := (part.global_transform * part.get_aabb()).size
+		if maxf(extent.x, maxf(extent.y, extent.z)) < SHADOW_FROM:
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## A boot of his comes down: felt more than heard, and more so up close.
 func _on_boss_step(at: Vector3, weight: float) -> void:
@@ -1858,6 +1870,7 @@ func _hud_view() -> Dictionary:
 		view["riposte_ready"] = _can_riposte()
 		view["riposte_known"] = _riposte_known
 	view["spare"] = mini(_spare, _reserve / TICKET_PIECES - _magazine)
+	view["shots_left"] = _reserve / TICKET_PIECES
 	view["reserve_empty"] = _spare <= 0 or _reserve < TICKET_PIECES
 	# Nothing the blade could win back: the paper itself is used up.
 	view["paper_last"] = _reserve / TICKET_PIECES <= _magazine

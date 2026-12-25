@@ -37,12 +37,17 @@ func _ready() -> void:
 	if page.is_empty():
 		hide()
 
+## The title keeps its own marked button meanwhile.
+var _rehearsing := false
+
 ## Builds the pause page once and puts it away, before anybody asks for it.
 func rehearse(j: Journey) -> void:
+	_rehearsing = true
 	set_block_signals(true)
 	open_pause(j)
 	close_menu()
 	set_block_signals(false)
+	_rehearsing = false
 
 func close_menu() -> void:
 	hide()
@@ -149,7 +154,8 @@ func _focus(preferred := "") -> void:
 		node.focus_next = node.focus_neighbor_bottom
 		if node.name == preferred:
 			first = node
-	first.grab_focus()
+	if not _rehearsing:
+		first.grab_focus()
 
 func get_button(id: String) -> Button:
 	return find_child(id, true, false) as Button
@@ -202,6 +208,8 @@ func open_pause(j: Journey) -> void:
 		rooms.accessibility_description = "Choose any place reached so far and see its progress."
 	elif j.can_enter_factory():
 		_choice(list, "FactoryButton", "Replay Confetti Works" if j.boss_defeated else "Confetti Works", _send.bind("factory"))
+	if j.current < 2:
+		_choice(list, "PhotosButton", "Room photos", _send.bind("photos"))
 	_choice(list, "SettingsButton", "Settings", _send.bind("settings"))
 	_choice(list, "TitleButton", "Main menu", _send.bind("title"))
 	_choice(list, "QuitButton", "Quit game", _send.bind("quit"))
