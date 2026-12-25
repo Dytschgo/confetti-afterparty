@@ -25,6 +25,8 @@ const FLAG_SHADER = preload("res://game/factory/valley/flag.gdshader")
 ## Seconds until a finished workshop has gone quiet and its canal runs clear.
 const QUIET_TIME := 6.0
 const TRUNK := Vector3(-5, 0, 2)
+const TRUNK_TURN := 0.43
+const TRUNK_HALF := Vector3(1.80, 0, 1.18)
 const CORE := Vector3(5, 0, -4)
 ## Where the flag poles stand on each roof.
 const FLAG_FEET := [Vector3(10.6, 10.2, 7.6), Vector3(10.6, 10.2, 7.6), Vector3(10.6, 10.2, 7.6), Vector3(10.6, 10.2, 7.6)]
@@ -310,7 +312,7 @@ func _treasure() -> void:
 	var paint: Color = PAINT[index]
 	_dye(chest.find_child("TreasureChest", true, false) as MeshInstance3D,
 		{"Oxblood lacquer": paint.darkened(0.12), "Tufted velvet": paint.darkened(0.45)})
-	chest.rotation.y = 0.43
+	chest.rotation.y = TRUNK_TURN
 	chest.scale = Vector3.ONE * 1.15
 	chest.position.y = 0.06
 	var pickup := chest.find_child("Pickup", true, false) as Node3D
@@ -510,7 +512,7 @@ func advance(dt: float, clock: float) -> void:
 			else:
 				var direction := 1.0 if part.name == &"BrassGear1" else -1.0
 				part.rotation.z += direction * speed * dt * (0.36 if part.name == &"Waterwheel" else 1.0)
-		star.position.y = (3.95 if ring.visible else 2.34) + sin(clock * 3) * (0.02 if reduced else 0.15)
+		star.position.y = (3.95 if ring.visible else 1.86) + sin(clock * 3) * (0.02 if reduced else 0.15)
 		ring.scale = Vector3.ONE * (1.0 + sin(clock * 15) * 0.07)
 		return
 	age += dt

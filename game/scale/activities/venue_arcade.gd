@@ -149,7 +149,13 @@ func clear_route() -> void:
 # Direction only. The player chooses a game and still has to walk to it
 # and use the normal E prompt. Nothing here changes the room's save data.
 func find_game(first := false) -> void:
-	if not _mapped() or active() or _hall._inside_service():
+	if active():
+		return
+	if _hall._inside_service():
+		# One car, one aisle: the arrow already leads to the next one.
+		_hall._message("Follow the arrow   ·   "+passage_goal())
+		return
+	if not _mapped():
 		return
 	if _hall.ride.mounted:
 		_hall._message("Step off to find a game")
@@ -219,7 +225,7 @@ func _goal_for(site: int) -> String:
 		return "Play %s: %s" % [NAMES[_room][site],_prize_for(site)]
 	# The part takes three different games. The 30 second boost of a single win
 	# is a different thing and has its own name on the result.
-	return "%s: win %d of 3 for %s" % [NAMES[_room][site],Record.count_done(_mask)+1,_prize_for(site)]
+	return "%s: 3 wins for %s   ·   %d/3" % [NAMES[_room][site],_prize_for(site),Record.count_done(_mask)]
 
 ## The part all three games have earned, until it is taken or put off with J.
 func prize_goal() -> String:
@@ -568,11 +574,14 @@ func advance(delta: float) -> void:
 				_hall.upgrades.star_finish(true)
 				_result = "Gold Star finish fitted"
 			elif _room==Record.NEON and _site==0:
-				_result = "Encore complete"
+				_result = "Double pay for 30 s on return"
 		if _room==Record.EMBER and _mask==Record.ALL:
 			_hall.tour.temper = Tour.Temper.FITTED
 			_hall.iris.mat.set_shader_parameter("tempered",true)
 			_result = "Sunfire fitted   ·   Gold rings on Shockwave"
+		elif _room==Record.OCEAN:
+			# The hall answers when the player is back in it.
+			_result = "Return to the hall: "+["the belt clears the clock hall","the crane clears the yard","the tide flushes the pier"][_site]
 		elif Record.PARTS.has(_room) and _mask==Record.ALL:
 			if _hall.get("annex_retired") == true:
 				_result = _hall.service.prize+" unlocked   ·   "+_hall.service.reward

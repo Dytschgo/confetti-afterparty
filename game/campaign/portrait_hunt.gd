@@ -189,7 +189,7 @@ func objective(eye: Camera3D) -> String:
 	if placed != ALL and found == placed and eye.global_position.x > RUNNER_X:
 		if last_print:
 			return "Last portrait · Ballroom floor"
-		return "Find the floor portraits: the next hall"
+		return "Back to the Ballroom floor: %d portrait%s left" % [3-_count(found),"" if _count(found)==2 else "s"]
 	# In the narrow opening the compass has already chosen the gallery.
 	# Pickup and vacuum contact still belong to the tile until RUNNER_X.
 	if found != placed and eye.global_position.x < GALLERY_ENTRY:
@@ -200,7 +200,7 @@ func objective(eye: Camera3D) -> String:
 		if _above_print(eye):
 			return "Look down at the portrait"
 		if last_print:
-			return "Pick up the last portrait: the next hall"
+			return "Pick up the last portrait: Winter Garden"
 		return "Pick up a portrait · %d/3 found" % _count(found)
 	if ballroom and not _exposed and eye.global_position.x <= RUNNER_X:
 		var strike := ballroom.pile_goal()
@@ -210,12 +210,12 @@ func objective(eye: Camera3D) -> String:
 
 func progress() -> String:
 	if not found:
-		return "Sweep for 3 buried portraits: the next hall"
+		return "Find 3 portraits: they open Winter Garden"
 	if placed == ALL:
 		return "Portraits · 3/3 hung"
 	if found == placed:
-		return "Find portraits: open the next hall · %d/3" % _count(found)
-	return "Hang portraits: open the next hall · %d/3" % hung_count()
+		return "Find portraits: open Winter Garden · %d/3" % _count(found)
+	return "Hang portraits: open Winter Garden · %d/3" % hung_count()
 
 ## The carried work whose stand is nearest: the same one the compass picks.
 func prize(eye: Camera3D) -> String:

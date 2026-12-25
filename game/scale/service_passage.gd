@@ -29,6 +29,9 @@ var stage: int
 var previous: Transform3D
 var last_site := -1
 var instruments := false
+var _far := 0.0
+## The three games of the carriage, from the arcade.
+var game_names := ["Game 1","Game 2","Game 3"]
 var solved := 0
 var _inherited := 0
 var _old_service := []
@@ -80,6 +83,8 @@ func enter(camera: Camera3D, low: bool) -> void:
 		sites = space.piles()
 		bounds = space.areas(false)
 		if instruments:
+			if stage==8:
+				space.hang_labels(game_names)
 			for i in 3:
 				_show_result(i,true)
 		else:
@@ -90,12 +95,17 @@ func enter(camera: Camera3D, low: bool) -> void:
 			_open()
 	show()
 	inside = true
+	# The hall is more than sixty metres away: the camera need not see so far.
+	_far = camera.far
+	camera.far = 48.0
 	camera.position = OFFSET+Vector3.UP*1.64
 	camera.rotation = Vector3(-0.12,0,0)
 
 func leave(camera: Camera3D) -> void:
 	_finish_flights()
 	camera.transform = previous
+	if _far > 0.0:
+		camera.far = _far
 	inside = false
 	hide()
 
@@ -174,7 +184,9 @@ func game_at(pos: Vector3) -> int:
 
 func _show_result(i: int, restored: bool) -> void:
 	var progress := 1.0 if solved & (1<<i) else 0.0
-	if stage==4:
+	if stage==8:
+		space.show_won(i,progress>0.0)
+	elif stage==4:
 		space.lab_progress(i,progress,restored)
 	elif stage==7:
 		space.intake_progress(i,progress,restored)

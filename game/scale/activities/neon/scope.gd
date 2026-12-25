@@ -21,7 +21,7 @@ const KART_COLORS: Array[Color] = [WHITE, CYAN, MAGENTA, GOLD, MINT, Color("b98b
 const PLACE_SUFFIXES: Array[String] = ["st", "nd", "rd", "th"]
 
 const OBJECTIVES: Array[String] = [
-	"Repeat 3 drum patterns to ignite the light show",
+	"Repeat 3 drum patterns: double pay for 30 s",
 	"Race 2 laps over the arena roof",
 	"Light all 5 stars and sink the Golden Star Cup",
 ]
@@ -31,7 +31,7 @@ const CONTROLS: Array[String] = [
 	"A / Click  Left flipper   ·   D / R-Click  Right flipper   ·   Space / M-Click  Launch   ·   W  Nudge",
 ]
 const WIN_LINES: Array[String] = [
-	"Stage light show ignited!",
+	"Three patterns played!",
 	"Rooftop shortcut unlocked!",
 	"Golden Star captured!",
 ]

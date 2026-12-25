@@ -20,6 +20,7 @@ const Art := preload("ui_art.gd")
 const Hud := preload("hud.gd")
 const SettingsPanel := preload("settings_panel.gd")
 const Quiet := preload("res://ui/quiet_list.gd")
+const CloseButton := preload("res://ui/close_button.gd")
 
 const GAME_MODES := ["play", "pause", "shop"]
 const SUB_MODES := ["settings", "photos"]
@@ -45,6 +46,7 @@ var _campaign_resume: Button
 var _campaign_error: Label
 var _cancel_new: Button
 var _album_title: Label
+var _albums: Array[Button] = []
 var _start_button: Button
 # Pause
 var _pause_room: Label
@@ -354,7 +356,17 @@ func _build_pause() -> void:
 func _build_settings() -> void:
 	var s := _screen("settings")
 	var v := Quiet.dock(s, 560)
-	_label(v, "Heading", "Settings")
+	var top := HBoxContainer.new()
+	v.add_child(top)
+	_label(top, "Heading", "Settings").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# For the pointer, as in the pause menu. The keyboard has Esc.
+	var cross := CloseButton.new()
+	cross.name = "CloseMenu"
+	cross.on_metal()
+	cross.focus_mode = Control.FOCUS_NONE
+	cross.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	cross.pressed.connect(_emit.bind("back", null))
+	top.add_child(cross)
 	_settings_panel = SettingsPanel.new()
 	v.add_child(_settings_panel)
 	_settings_panel.action.connect(_emit)
@@ -510,9 +522,11 @@ func _build_photos() -> void:
 	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
 	tabs.add_theme_constant_override("separation", 12)
 	v.add_child(tabs)
-	_button(tabs, "LobbyAlbum", "Hotel Lobby", "DarkGhostButton", "album", 0).custom_minimum_size.x = 230
-	_button(tabs, "DanceAlbum", "The After Hours", "DarkGhostButton", "album", 1).custom_minimum_size.x = 230
-	var back := _button(tabs, "BackButton", "Back", "DarkPrimaryButton", "back")
+	_albums = [_button(tabs, "LobbyAlbum", "Hotel Lobby", "DarkGhostButton", "album", 0),
+			_button(tabs, "DanceAlbum", "The After Hours", "DarkGhostButton", "album", 1)]
+	for tab in _albums:
+		tab.custom_minimum_size.x = 230
+	var back := _button(tabs, "BackButton", "Back", "DarkGhostButton", "back")
 	back.custom_minimum_size.x = 220
 	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 
@@ -739,6 +753,9 @@ func _link_shop_focus(rows: Array[Button]) -> void:
 
 func _update_photos(s: Dictionary) -> void:
 	_album_title.text = str(s.get("album_room", "Room photos"))
+	# The room on show is the lit one.
+	for i in _albums.size():
+		_albums[i].theme_type_variation = &"DarkPrimaryButton" if i == int(s.get("album_index", 0)) else &"DarkGhostButton"
 	for key in ["before", "after"]:
 		var tex: Variant = s.get(key + "_photo", null)
 		var p: Dictionary = _prints[key]

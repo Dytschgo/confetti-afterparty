@@ -154,7 +154,7 @@ func _collection(wall: Wall,camera: Camera3D) -> void:
 		var copy := wall.inspection_model(id)
 		var good := model.is_visible_in_tree() and copy!=null and copy.get_parent()==null and copy.transform==Transform3D.IDENTITY
 		var label_size := tag.font.get_string_size(tag.text,HORIZONTAL_ALIGNMENT_CENTER,-1,tag.font_size)*tag.pixel_size
-		good = good and label_size.x <= (0.461 if Wall.IDS.find(id)<5 else 0.161) and label_size.y<0.084
+		good = good and label_size.x <= (0.461 if Wall.IDS.find(id)<5 else 0.161) and label_size.y<0.1
 		if id.begins_with("key"):
 			good = good and tag.text==id.trim_prefix("key") and item.benefit.contains("+1 bag slot") and item.benefit.contains("Free Store Upgrade")
 		if copy:

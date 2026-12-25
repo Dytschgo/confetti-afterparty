@@ -148,6 +148,7 @@ func advance(wave: int, t: float, _delta: float) -> void:
 		return
 	var now := _held(wave,t*SECONDS[wave],_delta)
 	_elapsed = now+WARNING[wave]
+	_tell()
 	if _rung < 4 and _elapsed > 0.15+_rung*0.62:
 		_rung += 1
 		foley.cue("bell",Vector3(CLOCK_X,7.9,-10.4),0.46)
@@ -249,6 +250,11 @@ func _pulling() -> bool:
 ## The mail wagon that waits for the vacuum now, or -1.
 func waiting_wagon() -> int:
 	return _opened if _wave == MAIL and _seen and _opened > 0 and _opened < 4 and _elapsed-WARNING[MAIL] >= _opened*BEAT[MAIL]-0.05 else -1
+
+## The wagon the goal line names, for the board: 1 to 3.
+func _wagon() -> int:
+	var next := waiting_wagon()
+	return clampi(next if next > 0 else _opened-1,1,3)
 
 func _door_sound(train: Train, index: int) -> void:
 	var x: float = train.engine_x()-train.heading*train.offsets[index+1]*train.size
@@ -426,7 +432,12 @@ func _tell() -> void:
 	if _clean:
 		words = "LAST TRAIN   ·   DEPARTED"
 	elif _wave >= 0:
+		var stopped: bool = _elapsed >= WARNING[_wave]-1.0
 		words = "PLATFORM %d   ·   ARRIVING" % PLATFORM[_wave]
+		if stopped and _wave == MAIL:
+			words = "PLATFORM %d   ·   WAGON %d OF 3" % [PLATFORM[_wave],_wagon()]
+		elif stopped:
+			words = "PLATFORM %d   ·   UNLOADING" % PLATFORM[_wave]
 	else:
 		words = ["PLATFORM 1   ·   DEPARTS 12:00","PLATFORM 2   ·   DEPARTS 12:20",
 			"PLATFORM 1   ·   DEPARTS 12:40","LAST TRAIN   ·   DEPARTS 1:00"][_released]
@@ -454,7 +465,8 @@ func _arrival_goal() -> String:
 	if not _seen:
 		return "Go and look at Platform 2: train coming" if _wave == 1 else "Turn to Platform 1: train coming"
 	if _elapsed < WARNING[_wave]-1.0:
-		return ["The midnight train is coming in","The goods train is coming in","The mail train is coming in"][_wave]
+		return ["Get ready to sweep: the midnight train","Goods train: be ready for the Rail Collector",
+			"Mail train: vacuum its 3 wagon doors"][_wave]
 	if _wave == 0:
 		return "Sweep up the midnight train's load"
 	if _wave == 1:

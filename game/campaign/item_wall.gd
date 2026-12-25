@@ -98,7 +98,7 @@ func setup(low: bool) -> void:
 		add_child(model)
 		_models[id] = model
 		var tag := _label(Vector3(x,2.25 if i<5 else 1.535,0.31),GOLD)
-		_fit(tag,_title(i).to_upper() if i<5 else str(101+i-5),0.46 if i<5 else 0.16,0.059)
+		_fit(tag,_title(i).to_upper() if i<5 else str(101+i-5),0.46 if i<5 else 0.16,0.068)
 		_tags[id] = tag
 	refresh({})
 
@@ -109,9 +109,11 @@ func _mesh(index: int) -> MeshInstance3D:
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return node
 
+static var _lettering: Font = preload("res://ui/ui_theme.gd").font(700,false,1)
+
 func _label(at: Vector3, color: Color) -> Label3D:
 	var tag := Label3D.new()
-	tag.font = ThemeDB.fallback_font
+	tag.font = _lettering
 	tag.font_size = 64
 	tag.outline_size = 0
 	tag.double_sided = false

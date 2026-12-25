@@ -87,6 +87,7 @@ var _captions: Array[Label] = []
 var _note: Label
 var _buy: Button
 var _equip: Array[Button] = []
+var _bind_note: Label
 # Plug-in rows built so far; a skill unregistered later hides its row.
 var _plugin_rows: Array[String] = []
 var _preparing: Array[Skills.CastPreparation] = []
@@ -159,12 +160,14 @@ func _build_details() -> void:
 		_stats.append(value)
 		_captions.append(_label(_shell,"Caption%d"%i,"Muted",Rect2(36+i*175,450,172,22),15,HORIZONTAL_ALIGNMENT_LEFT))
 	_note = _label(_shell,"Note","MutedDark",Rect2(36,482,520,24),15,HORIZONTAL_ALIGNMENT_LEFT)
-	_receipt = _label(_shell,"Receipt","HudBody",Rect2(236,522,320,26),16,HORIZONTAL_ALIGNMENT_RIGHT)
+	_receipt = _label(_shell,"Receipt","HudBody",Rect2(36,522,520,26),16,HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in 3:
 		var key := _chip(_shell,"Equip"+SOCKETS[i],Rect2(36+i*58,554,50,50))
 		key.size = Vector2(50,50)
 		key.pressed.connect(func(): _bind(i,_picked))
 		_equip.append(key)
+	_bind_note = _label(_shell,"BindNote","MutedDark",Rect2(36,528,170,22),14,HORIZONTAL_ALIGNMENT_LEFT)
+	_bind_note.text = "Put on a key"
 	_name_keys()
 	add_to_group(Controls.PROMPTS)
 	_buy = _button(_shell,"BuyButton","Button",Rect2(236,552,320,54))
@@ -595,6 +598,9 @@ func _say(text: String, color: Color) -> void:
 	_color(_receipt,text,color)
 	_receipt.accessibility_name = text
 	_receipt.visible = not text.is_empty()
+	# The first vacuum's line needs the whole width; a skill leaves room for its keys.
+	_receipt.position.x = 236 if _equip[0].visible else 36
+	_receipt.size.x = 556-_receipt.position.x
 	_fit(_receipt,16)
 
 
@@ -672,7 +678,7 @@ func _say_status() -> void:
 	elif item.gated:
 		status = "Opens at "+status
 	elif status.begins_with("Short "):
-		status = status.trim_prefix("Short ")+" short after selling your bag"
+		status = status.trim_prefix("Short ")+(" short" if _picked=="vacuum" and first_tool_help.is_valid() else " short after selling your bag")
 	if _picked=="vacuum" and first_tool_help.is_valid() and item.status.get_slice(" ",0) in ["Need","Short"]:
 		status += "  ·  "+first_tool_help.call(item.cost-_journey.kit.cash-_journey.kit.pending())
 	_say(status,_tone(item.status))
@@ -809,6 +815,7 @@ func _show_item() -> void:
 		var on := held and _journey.kit.belt.slot_for(id)==i
 		_chip_look(_equip[i],on)
 		_equip[i].accessibility_name = "Put %s on %s%s"%[item.title,SOCKETS[i],", in use" if on else ""]
+	_bind_note.visible = held
 	var cost: int = item.cost
 	var ready: bool = item.status=="Ready"
 	if cost<0:
@@ -1096,8 +1103,10 @@ func _figures(id: String, k: Kit, v: Kit) -> Array:
 			var seals := float(_shot_context.get("seals",0.0))
 			return [_stat(_big(k.shock_power(_shot_context)) if a else "",_big(v.shock_power(_shot_context)),"","Pieces"),
 					_stat("%.2f"%k.shock_reach(seals) if a else "","%.2f"%v.shock_reach(seals)," m","Radius"),
-					_stat(_secs(_period(k,id,a)) if a else "",_secs(_period(v,id,b))," s","Ready every") if draft else
+					_stat(_secs(_period(k,id,a)) if a else "",_secs(_period(v,id,b))," s","Rest  ·  %d pulls"%v.belt.charge_cost()) if draft else
 					_stat(str(k.belt.charge_cost()) if a else "",str(v.belt.charge_cost()),"","Pulls to charge")]
+		"find":
+			return [_stat("",str(int(FIND_SECONDS))," s","Marks scraps for"),_stat("","Free","","Each use")]
 		"overdrive", "magnet":
 			var power := func(n: int) -> String:
 				if id=="overdrive":

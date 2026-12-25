@@ -24,7 +24,7 @@ const OBJECTIVES: Array[String] = [
 ]
 const CONTROLS: Array[String] = [
 	"1 / 2 / 3  Switches   ·   Space / Click  Dispatch & steam",
-	"WASD  Slide   ·   Scroll / Tab  Trunk   ·   Click / Space  Blocker   ·   R-Click / Z  Undo",
+	"WASD  Slide   ·   1-8 / Scroll  Trunk   ·   Click / Space  Blocker   ·   R-Click / Z  Undo",
 	"W / S  Drive   ·   A / D  Steer   ·   Space / Click  Air brake",
 ]
 const WIN_LINES: Array[String] = [

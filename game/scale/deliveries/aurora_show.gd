@@ -138,6 +138,7 @@ func begin(wave: int) -> void:
 	_last_power = 0.0
 	_last = Vector2.INF
 	_last_goal = Vector2.INF
+	_meeting = Vector2.INF
 	_wave = wave
 	_bell = 0
 	_column = 0
@@ -368,11 +369,39 @@ func waypoint() -> Vector2:
 	if _wave == 0:
 		if _glow > 0.0:
 			return Vector2.INF
-		var side: Vector2 = Recipe.ACROSS.orthogonal()
-		var ends := _chord(_at)
-		var u := clampf(_here().dot(side),minf(0.0,ends.x+3.0),maxf(0.0,ends.y-3.0))
-		return Recipe.ACROSS*(_at+Recipe.hem(u)-1.0)+side*u
+		return _meet()
 	return Recipe.COLUMNS[_column] if _waiting() else Vector2.INF
+
+# Where the player and the walking light come together first, on floor he can
+# walk to. Held until the light has gone past it, so the arrow does not wander.
+const STRIDE := 5.0
+const HEM_PACE := 2.8
+var _meeting := Vector2.INF
+
+func _meet() -> Vector2:
+	var paths = host.field.paths
+	if not paths:
+		return Vector2.INF
+	if not _meeting.is_finite() or Recipe.run(_meeting)-_at < -BEHIND*0.6:
+		_meeting = Vector2.INF
+		var best := INF
+		var here := _here()
+		var area: Rect2 = paths.bounds()
+		var p := area.position
+		while p.y < area.end.y:
+			p.x = area.position.x
+			while p.x < area.end.x:
+				var ahead := Recipe.run(p)-_at
+				if ahead > -BEHIND*0.4 and paths.walkable(p):
+					# Walked ways are longer than straight ones.
+					var walk := here.distance_to(p)*1.25/STRIDE
+					var when := maxf(walk,(ahead-BEFORE)/HEM_PACE)
+					if walk < (ahead+BEHIND*0.8)/HEM_PACE and when+walk*0.1 < best:
+						best = when+walk*0.1
+						_meeting = p
+				p.x += 1.6
+			p.y += 1.6
+	return paths.next_landmark(_here(),_meeting) if _meeting.is_finite() else Vector2.INF
 
 func finish(wave: int) -> void:
 	if wave == 1 or _caught:
@@ -383,10 +412,13 @@ func finish(wave: int) -> void:
 func _sing(gain: float, step: int) -> void:
 	if host and host.sound:
 		var duck := 0.55 if host._audio and host._audio.speaking() else 1.0
-		host.sound._play_world(&"sky_curtain",FROST,gain*0.93*duck,NOTES[step])
+		host.sound._play_world(&"sky_curtain",FROST,gain*1.45*duck,NOTES[step])
+		# Under the first crack and each column, the weight of the thing.
+		if step != 1 and step != 3:
+			host.sound._play_world(&"sky_weight",CASCADE,0.8*duck,0.5)
 		# Two long sweeps under the five short cracks. Leave the last tail clear.
 		if step == 1 or step == 3:
-			host.sound._play_world(&"sky_paper",CASCADE,0.54*duck,0.85 if step == 1 else 1.04)
+			host.sound._play_world(&"sky_paper",CASCADE,0.85*duck,0.85 if step == 1 else 1.04)
 
 ## The stretch of the hem that lies over the hall, with room to fade.
 func _chord(s: float) -> Vector2:

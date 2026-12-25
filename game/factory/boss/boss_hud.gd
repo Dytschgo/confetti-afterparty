@@ -800,12 +800,12 @@ func _paint_weapon(c: Control, size: Vector2) -> void:
 		_say(c, plate, x, mid, "Out of paper" if out else "Blade hits refill", 18 if out else 16, HEALTH.lightened(0.2) if out else ThemeKit.AMBER)
 	else:
 		x += _say(c, plate, x, mid, str(mag), 30, HEALTH.lightened(0.2) if few else ThemeKit.IVORY) + 8.0
-		# Loaded, ready to reload, and all the paper he brought.
+		# Loaded, what the pistol holds, and all the paper he brought.
 		if not dry and not _view.get("paper_last", false):
-			x += _say(c, plate, x, mid + 3.0, "/ %d" % maxi(0, int(_view.get("spare", 18))), 16, ThemeKit.STEEL_LIGHT) + 10.0
+			x += _say(c, plate, x, mid + 3.0, "/ %d" % most, 16, ThemeKit.STEEL_LIGHT) + 10.0
 		if few and not dry and not _view.get("paper_last", false):
 			_key(c, Vector2(x, mid - 12.0), "R", true)
-		var left := "Last" if _view.get("paper_last", false) else "Empty" if dry else "%d left" % int(_view.get("shots_left", 36))
+		var left := "Last" if _view.get("paper_last", false) else "Empty" if dry else "%d total" % int(_view.get("shots_left", 36))
 		_say(c, plate, plate.end.x - 14.0 - _wide(_bold, left, 16), mid + 3.0, left, 16,
 				HEALTH.lightened(0.2) if dry else ThemeKit.STEEL_LIGHT)
 	# One mark for each ticket in the magazine.

@@ -453,6 +453,8 @@ func _dress_party() -> void:
 		hung.position = clusters[i] - Vector3(0, 0.86, 0)
 		var balloon := _part("Balloon", Vector3(0, 0.86, 0), i * 0.7, _balloon_ink(inks[i % 4]), hung)
 		balloon.scale = Vector3.ONE * (0.92 + 0.05 * (i % 3))
+		# Its own thread ends 0.86 m below it, at the point it sways round.
+		balloon.position.y = 0.86 * balloon.scale.y
 		_balloons.append(hung)
 		if i < 7:
 			_tie(hung.position, CART_KNOT if i < 3 else Vector3(hung.position.x, 0.05, hung.position.z), inks[(i + 1) % 4], i > 2)
@@ -464,10 +466,10 @@ const CART_KNOT := Vector3(2.93, 0.74, 1.4)
 ## The thread below a balloon, down to the luggage or to a small weight on the floor.
 func _tie(from: Vector3, to: Vector3, tint: Color, weight: bool) -> void:
 	var thread := CylinderMesh.new()
-	thread.top_radius = 0.004
-	thread.bottom_radius = 0.004
+	thread.top_radius = 0.007
+	thread.bottom_radius = 0.007
 	thread.height = from.distance_to(to)
-	thread.radial_segments = 4
+	thread.radial_segments = 6
 	thread.rings = 1
 	var cotton := StandardMaterial3D.new()
 	cotton.albedo_color = Color("e9dcc2")

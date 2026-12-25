@@ -286,12 +286,13 @@ func _draw() -> void:
 		return
 	var text := "DRAG TO ROTATE"
 	var w2 := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-	var base := Vector2((size.x - w2) * 0.5, size.y - 6.0)
+	# On the left: the next motor's button stands at the bottom right.
+	var base := Vector2(36.0, size.y - 8.0)
 	draw_rect(Rect2(base.x - 10.0, base.y - 12.0, w2 + 20.0, 16.0), Color(0.06, 0.11, 0.13, 0.55 * fade))
 	draw_string(_font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(0.94, 0.89, 0.83, 0.85 * fade))
 	# Two small arcs either side read as "turn".
 	var mid := base.y - 4.0
 	for side in [-1.0, 1.0]:
-		var c := Vector2(size.x * 0.5 + side * (w2 * 0.5 + 16.0), mid)
+		var c := Vector2(base.x + w2 * 0.5 + side * (w2 * 0.5 + 16.0), mid)
 		draw_arc(c, 4.0, 0.3 if side > 0 else PI + 0.3, (0.3 if side > 0 else PI + 0.3) + PI * 1.3, 10,
 			Color(0.26, 0.82, 0.76, 0.85 * fade), 1.4, true)

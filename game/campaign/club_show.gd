@@ -415,6 +415,8 @@ func _mark_aim() -> void:
 
 ## One thing to do and what it gives.
 func goal(blowing: bool, facing := false) -> String:
+	if _field.left == 0 and not gusting:
+		return ""
 	if gusting:
 		return "Wait for the wind: the paper is coming down"
 	if blowing:
@@ -446,6 +448,16 @@ func goal(blowing: bool, facing := false) -> String:
 	return ""
 
 
+## The middle of the tiles that still carry paper.
+func _covered_tile() -> Vector2:
+	var sum := Vector2.ZERO
+	var n := _bare.count(false)
+	for i in _bare.size():
+		if not _bare[i]:
+			sum += tile_at(i)
+	return sum / n if n else TILES_AT
+
+
 func waypoint() -> Vector2:
 	if aiming():
 		return _thick
@@ -462,7 +474,9 @@ func waypoint() -> Vector2:
 		return Vector2(6.8, -8.3)
 	if not _ledger.relic:
 		return Field.RELIC
-	return Field.REMOTE if tiles_done and not _ledger.remote else Vector2.INF
+	if not tiles_done:
+		return _covered_tile()
+	return Field.REMOTE if not _ledger.remote else Vector2.INF
 
 
 func blow() -> void:
@@ -501,7 +515,7 @@ func _count(ids: PackedInt32Array) -> int:
 
 
 func _ready_to_blow() -> bool:
-	return _ledger.remote and not _ledger.fan and _field.lane_obstructions() == 0
+	return _ledger.remote and not _ledger.fan and _field.left > 0 and _field.lane_obstructions() == 0
 
 
 func _sort_paper() -> void:

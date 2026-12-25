@@ -210,10 +210,10 @@ func _gallery_cue(live: bool) -> void:
 		cue.indicate(bearing,true)
 		t.check(bearing.is_equal_approx(Vector2.DOWN) and hunt.guidance(eye,false).is_equal_approx(bearing) and cue.visible
 			and cue._heading().is_equal_approx(Vector2.RIGHT) and hunt.prompt(eye).is_empty()
-			and hunt.objective(eye)=="Find the floor portraits: the next hall"
+			and hunt.objective(eye).begins_with("Back to the Ballroom floor: ")
 			and not hunt.interact(eye) and before==eye.transform,"turn from far pier without false E or camera changes")
 		eye.position.x = 11.45
-		var floor_text := "Sweep for 3 buried portraits: the next hall" if live else "Pick up a portrait · 0/3 found"
+		var floor_text := "Find 3 portraits: they open Winter Garden" if live else "Pick up a portrait · 0/3 found"
 		t.check(hunt.objective(eye)==floor_text,"Ballroom threshold distinguishes hidden and uncovered portraits")
 	for mask in [1,5,7]:
 		var hung: int = mask & (mask-1)
@@ -227,7 +227,7 @@ func _gallery_cue(live: bool) -> void:
 		elif toward_gallery:
 			label = hunt.prize(eye)
 		elif mask==5 and not live:
-			label = "Pick up the last portrait: the next hall"
+			label = "Pick up the last portrait: Winter Garden"
 		var target: Vector2 = Vector2(9.0,8.85) if toward_gallery else hunt.sites[hunt._nearest(Vector2(0,8),7^mask,false)]
 		t.check(hunt.arrival_hint().is_empty() and hunt.objective(eye)==label
 			and hunt.guidance(eye).is_equal_approx(hunt.Door.bearing(eye,target)),
@@ -253,7 +253,7 @@ func _gallery_cue(live: bool) -> void:
 			"placement remains the only action at the matching stand")
 		hunt.restore({"gallery_found":mask,"gallery_mask":mask})
 		t.check(hunt.arrival_hint().is_empty(),"already hung works never restart the introduction")
-		var expected := hunt.progress() if mask==7 else "Find the floor portraits: the next hall"
+		var expected := hunt.progress() if mask==7 else "Back to the Ballroom floor: %d portrait%s left" % [3-hunt._count(mask),"" if hunt._count(mask)==2 else "s"]
 		if mask==5 and not live:
 			expected = "Last portrait · Ballroom floor"
 		t.check(hunt.objective(eye)==expected,"return to the floor only if more portraits remain")
@@ -291,7 +291,7 @@ func _restore_cases() -> void:
 			and hunt.found == 7 and hunt.placed == 7,"reject malformed masks without changing the scene")
 	t.check(not hunt.restore({"gallery_found":1,"gallery_mask":2}),"cannot place uncollected work")
 	t.check(hunt.restore({"gallery_found":5,"gallery_mask":1}) and hunt.snapshot() == {"gallery_found":5,"gallery_mask":1}
-		and hunt.progress()=="Hang portraits: open the next hall · 1/3" and hunt.hung_count()==1,"mixed save names the job and the hung count")
+		and hunt.progress()=="Hang portraits: open Winter Garden · 1/3" and hunt.hung_count()==1,"mixed save names the job and the hung count")
 	_stand(0)
 	t.check(not hunt.interact(eye) and calls.is_empty(),"restored placements never repay")
 

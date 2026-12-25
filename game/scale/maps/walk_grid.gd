@@ -82,6 +82,14 @@ func _flood(start: int) -> PackedInt32Array:
 				queue.append(next)
 	return parent
 
+## A point on the floor that can be reached from the station.
+func walkable(p: Vector2) -> bool:
+	var i := _cell(p)
+	return i>=0 and _station[i]>=0
+
+func bounds() -> Rect2:
+	return _area.floor_bounds
+
 # Underfoot points need no cone search. At a protected edge, require an
 # actual unobstructed ray back to a reachable stance within two metres.
 func stance(p: Vector2) -> int:

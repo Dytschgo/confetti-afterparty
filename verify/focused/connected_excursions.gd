@@ -62,6 +62,7 @@ func _ice() -> bool:
 	g.eye.position = Vector3(3.71,1.64,8.45)
 	g.eye.look_at(Vector3(4,1.87,10.2))
 	var basis: Basis = g.eye.basis
+	var terrace := basis
 	var seconds := j.pace().seconds
 	g._update_hud()
 	if not t.check(g.link.prompt()=="E  Arctic Shelf" and not p.entry_label.visible
@@ -76,7 +77,7 @@ func _ice() -> bool:
 	if not t.check(not p.entry_label.visible,"approach hides lettering again"):
 		return false
 	await _tap(KEY_E)
-	if not t.check(p.outside and g.eye.basis.is_equal_approx(basis),"shelf entry leaves aim alone"):
+	if not t.check(p.outside and g.eye.basis.is_equal_approx(Basis()),"shelf entry faces the wind mast"):
 		return false
 	g.eye.position = p.ORIGIN + Vector3(0,1.64,8)
 	await _tap(KEY_E)
@@ -99,7 +100,7 @@ func _ice() -> bool:
 			and is_equal_approx(j.pace().seconds,seconds),"automatic crossing is disabled and the main clock pauses"):
 		return false
 	await _tap(KEY_E)
-	if not t.check(not p.outside and p.seconds>59 and g.eye.basis.is_equal_approx(basis),"E returns with wind and preserves look direction"):
+	if not t.check(not p.outside and p.seconds>59 and g.eye.basis.is_equal_approx(terrace),"E returns with wind and the terrace as it was left"):
 		return false
 	g._physics_process(1.0/60)
 	return t.check(j.pace().seconds>seconds and p.seconds<60 and p.entry_label.visible,"clocks and distant passage sign resume in the hall")

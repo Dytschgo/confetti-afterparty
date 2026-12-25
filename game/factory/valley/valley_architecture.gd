@@ -312,7 +312,11 @@ func passable(p: Vector3, radius: float) -> bool:
 		if absf(q.x + 7) < 3.8 + radius and absf(q.z + 3) < 1.55 + radius:
 			return false
 		var flat := Vector3(q.x,0,q.z)
-		if flat.distance_to(Mill.CORE) < 1.31+radius or flat.distance_to(Mill.TRUNK) < 0.94+radius:
+		if flat.distance_to(Mill.CORE) < 1.31+radius:
+			return false
+		# The trunk is as large as it looks, and stands at an angle.
+		var chest := (flat-Mill.TRUNK).rotated(Vector3.UP,-Mill.TRUNK_TURN).abs()-Mill.TRUNK_HALF
+		if Vector2(maxf(chest.x,0.0),maxf(chest.z,0.0)).length() < radius:
 			return false
 	return true
 

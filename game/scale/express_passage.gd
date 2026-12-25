@@ -166,6 +166,7 @@ func setup(low: bool) -> void:
 	_cam = _place("Discovery","DriveCam")
 	_cam.position = Vector3(discovery().x,1.0,discovery().y)
 	_cam.hide()
+	_plinth()
 	for z: float in [-1.6,-7.4,-12.6,-16.4]:
 		_lamp(Vector3(0,2.85,z))
 
@@ -300,6 +301,96 @@ func _lamp(at: Vector3) -> void:
 	light.light_specular = 0.6
 	light.shadow_enabled = false
 	add_child(light)
+
+## Three games are played in the mail car. A luggage label hangs over each one,
+## with a lamp that turns green once it is won, and a ring on the floor marks
+## where to stand.
+const WAITING := Color("ffa51f")
+var _lamps: Array[StandardMaterial3D] = []
+
+func hang_labels(names: Array) -> void:
+	var board := BoxMesh.new()
+	board.size = Vector3(1.16,0.36,0.05)
+	board.material = _solid(INK,0.1,0.5)
+	var rim := BoxMesh.new()
+	rim.size = Vector3(1.22,0.42,0.036)
+	rim.material = _solid(Color("c98d3f"),0.7,0.3)
+	var rod := CylinderMesh.new()
+	rod.top_radius = 0.011
+	rod.bottom_radius = 0.011
+	rod.height = 0.62
+	rod.radial_segments = 8
+	rod.material = rim.material
+	for i in 3:
+		var tag := Node3D.new()
+		tag.name = "GameLabel%d" % i
+		var at := piles()[i]
+		tag.position = Vector3(at.x,2.12,at.y-0.35)
+		add_child(tag)
+		for piece: Array in [[rim,Vector3.ZERO],[board,Vector3.ZERO],[rod,Vector3(-0.48,0.50,0)],[rod,Vector3(0.48,0.50,0)]]:
+			_solid_part(tag,piece[0],piece[1])
+		var glow := StandardMaterial3D.new()
+		glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		glow.albedo_color = WAITING
+		_lamps.append(glow)
+		var bulb := SphereMesh.new()
+		bulb.radius = 0.052
+		bulb.height = 0.104
+		bulb.radial_segments = 16
+		bulb.rings = 8
+		bulb.material = glow
+		_solid_part(tag,bulb,Vector3(-0.47,0,0))
+		var hoop := TorusMesh.new()
+		hoop.inner_radius = 0.50
+		hoop.outer_radius = 0.55
+		hoop.rings = 40
+		hoop.ring_segments = 6
+		hoop.material = glow
+		_solid_part(self,hoop,Vector3(at.x,0.02,at.y))
+		for side: float in [0.0,PI]:
+			var words := Label3D.new()
+			words.text = str(names[i]).to_upper()
+			words.font = preload("res://ui/ui_theme.gd").font(700,false,2)
+			words.font_size = 60
+			words.pixel_size = minf(0.0026,0.84/words.font.get_string_size(words.text,HORIZONTAL_ALIGNMENT_LEFT,-1,60).x)
+			words.modulate = LETTERS
+			words.outline_size = 0
+			words.double_sided = false
+			words.position = Vector3(0.07,0,0.030 if side==0.0 else -0.030)
+			words.rotation.y = side
+			tag.add_child(words)
+
+func show_won(i: int, won: bool) -> void:
+	if i < _lamps.size():
+		_lamps[i].albedo_color = MINT if won else WAITING
+
+## The velvet stand the conductor's cam is shown on.
+func _plinth() -> void:
+	var foot := discovery()
+	for step: Array in [[0.30,0.33,0.10,0.05,"4c1d35"],[0.20,0.23,0.42,0.31,"4c1d35"],[0.27,0.24,0.05,0.545,"c98d3f"]]:
+		var drum := CylinderMesh.new()
+		drum.top_radius = step[0]
+		drum.bottom_radius = step[1]
+		drum.height = step[2]
+		drum.radial_segments = 32
+		drum.rings = 1
+		var brass: bool = step[4]=="c98d3f"
+		drum.material = _solid(Color(step[4]),0.7 if brass else 0.0,0.3 if brass else 0.8)
+		_solid_part(self,drum,Vector3(foot.x,step[3],foot.y))
+
+func _solid(dye: Color, metal: float, rough: float) -> StandardMaterial3D:
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = dye
+	paint.metallic = metal
+	paint.roughness = rough
+	return paint
+
+func _solid_part(parent: Node3D, mesh: Mesh, at: Vector3) -> void:
+	var part := MeshInstance3D.new()
+	part.mesh = mesh
+	part.position = at
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(part)
 
 func _sign(parent: Node3D, text: String, at: Vector3, scale_px: float, angle := 0.0) -> void:
 	var label := Label3D.new()

@@ -250,21 +250,22 @@ func open_places(j: Journey) -> void:
 		column.size_flags_stretch_ratio = 1.0
 		columns.append(column)
 	var per := ceili(known.size() / float(columns.size()))
+	var doors: Array[Button] = []
 	for i in known.size():
-		_place(columns[i / per], j, known[i], known[i] == last)
+		doors.append(_place(columns[i / per], j, known[i], known[i] == last))
 	_choice(_list(), "BackButton", "Back" if _places_from == "pause" else "Stay in the Lobby", back).custom_minimum_size.y = 42
 	_focus("Visit%d" % last)
 	if pair:
 		# Left and right go across, up and down follow the tour.
 		for i in known.size():
 			var over := i + per if i < per else i - per
-			var side := _controls[mini(over, known.size() - 1)]
-			_controls[i].focus_neighbor_left = _controls[i].get_path_to(side)
-			_controls[i].focus_neighbor_right = _controls[i].focus_neighbor_left
+			var side := doors[mini(over, known.size() - 1)]
+			doors[i].focus_neighbor_left = doors[i].get_path_to(side)
+			doors[i].focus_neighbor_right = doors[i].focus_neighbor_left
 	for control in _controls:
 		control.focus_entered.connect(func(): menu_cue.emit(&"ui_focus"))
 
-func _place(list: Control, j: Journey, place: int, last: bool) -> void:
+func _place(list: Control, j: Journey, place: int, last: bool) -> Button:
 	var number := "%02d" % ((Journey.Identity.position(place) if place < Journey.WORKS else place) + 1)
 	var title := j.place_title(place)
 	var state := _place_state(j, place)
@@ -297,6 +298,7 @@ func _place(list: Control, j: Journey, place: int, last: bool) -> void:
 		choice.accessibility_name += ", last visit"
 		inks.append(mark)
 	Quiet.ink_with_focus(choice, inks)
+	return choice
 
 func _place_state(j: Journey, place: int) -> PackedStringArray:
 	if place == Journey.WORKS:

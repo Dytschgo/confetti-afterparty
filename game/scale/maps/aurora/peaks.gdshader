@@ -40,5 +40,8 @@ void fragment() {
 	vec3 colour = mix(rock, snow, cover);
 	float air = haze * (.8 - .45 * smoothstep(2.0, 30.0, world.y));
 	colour = mix(colour, vec3(.188, .267, .54), clamp(air + .25 * (1.0 - smoothstep(-12.0, 6.0, world.y)), 0.0, 1.0));
+	// Moonlit mist lies at the foot of the range. Without it the bare rock there
+	// made a dark band behind the bright hills in front.
+	colour = mix(colour, vec3(.40, .52, .79), clamp(haze * 2.2, 0.0, .72) * (1.0 - smoothstep(-2.0, 15.0, world.y + (broad - .5) * 5.0)));
 	ALBEDO = OUTPUT_IS_SRGB ? colour : pow(colour, vec3(2.2));
 }

@@ -46,7 +46,7 @@ static func _paintings(h, pilot, read_key := false) -> bool:
 		if not h.expect(g.hunt.found == (before | (1<<id)) and g.hunt.placed == 0,
 				"E lifts exposed portrait %d" % id):
 			return false
-		if id==1 and not h.expect(g.link.goal()=="Pick up the last portrait: the next hall"
+		if id==1 and not h.expect(g.link.goal()=="Pick up the last portrait: Winter Garden"
 				and g.link.guidance().is_normalized(),"one picture still on the floor"):
 			return false
 		if read_key and id==1:

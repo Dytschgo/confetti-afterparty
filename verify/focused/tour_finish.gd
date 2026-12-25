@@ -131,7 +131,7 @@ func _exercise() -> bool:
 	_pose(g,0,0)
 	_ticks(g,1260)
 	t.check(g.link.prompt().is_empty() and g.link.guidance().is_normalized()
-			and g.link.goal()=="Pick up the last portrait: the next hall","an exposed portrait takes priority over the last pieces")
+			and g.link.goal()=="Pick up the last portrait: Winter Garden","an exposed portrait takes priority over the last pieces")
 	var site: Vector2 = g.hunt.sites[1]
 	_pose(g,site.x,site.y-1)
 	g.eye.look_at(g.hunt.works[1].global_position)

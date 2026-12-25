@@ -68,6 +68,18 @@ func setup(tour_host, low: bool, calm: bool, claimed: bool) -> void:
 	base.position = seat
 	_lid.position = seat+Vector3.UP*0.03
 	_pearl.position = seat+Vector3(0,-0.02,0.42)
+	# Close to the lamp a pearl's own glow made it a flat white disc.
+	for part: MeshInstance3D in _pearl.find_children("*","MeshInstance3D",true,false)+([_pearl] if _pearl is MeshInstance3D else []):
+		for i in part.mesh.get_surface_count():
+			var skin := part.get_active_material(i) as BaseMaterial3D
+			if skin:
+				skin = skin.duplicate()
+				skin.emission_energy_multiplier *= 0.25
+				skin.albedo_color = skin.albedo_color*Color(0.80,0.80,0.84)
+				skin.roughness = 0.28
+				skin.rim_enabled = true
+				skin.rim = 0.5
+				part.set_surface_override_material(i,skin)
 	_pearls = [_pearl]
 	for side: float in [-1.0,1.0]:
 		var pearl := _pearl.duplicate() as Node3D
@@ -119,7 +131,7 @@ func _glaze(part: MeshInstance3D) -> void:
 ## and one in front of the west window.
 func hang_signs(destination: String) -> void:
 	_hang_sign(Vector3(0,4.62,1.12),1.0,destination,"EXIT BEHIND THE TANK",false)
-	_hang_sign(Vector3(-11.0,3.75,3.67),0.8,destination,"EXIT STRAIGHT AHEAD",true)
+	_hang_sign(Vector3(-11.0,3.75,3.67),0.8,destination,"EXIT BEHIND THE TANK",true)
 
 func _hang_sign(at: Vector3, size: float, destination: String, where: String, pendant: bool) -> void:
 	var board := MARQUEE.instantiate() as Node3D
@@ -283,7 +295,7 @@ func _pose() -> void:
 	# Ajar from the start, so the pearl shines through the gap.
 	_lid.rotation.x = -lerpf(0.13,1.12,lid)
 	if _lamp:
-		_lamp.light_energy = lerpf(1.25,1.9,lid)
+		_lamp.light_energy = lerpf(1.25,1.0,lid)
 
 ## Three different gifts: something for the machine, something for the way
 ## about, something for the skills. The same kit always finds the same three.

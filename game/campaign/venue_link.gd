@@ -455,7 +455,9 @@ func key(code: int) -> bool:
 					g._message(g.SkillCast.BAG_FULL)
 				elif j.kit.belt.activate(id):
 					g.sound.machine_cue(StringName(id), mini(j.kit.level(id), 4))
-					checkpoint()
+					# Written beside the game: a whole hall takes two frames to save.
+					g.dirty = true
+					g._save_during_play()
 				elif not j.kit.level(id):
 					g._message("%s   ·   Unlock in Supplies" % j.kit.LABELS[id])
 				elif not j.kit.belt.slot(id).active:

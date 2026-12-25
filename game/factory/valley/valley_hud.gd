@@ -490,7 +490,7 @@ func refresh(state: Dictionary, held: bool) -> void:
 	elif held:
 		objective = "Carry the dynamite to the core"
 	elif armed == 4 and destination != "station":
-		objective = "Blow up the Works" if at_plunger else "Go to the detonator on the square"
+		objective = ("Blow it all up: no way back") if at_plunger else "Go to the detonator on the square"
 	if state.timed_unload:
 		objective = ""
 	state.merge({"room": "Confetti Works", "room_index": 11, "objective": objective, "prompt": prompt})
@@ -498,6 +498,12 @@ func refresh(state: Dictionary, held: bool) -> void:
 	panel.gate_panel.hide()
 	panel.pending_panel.visible = int(state.pending) > 0
 	ShiftCounts.apply(panel, int(state.cleaned), int(state.total), int(state.bag), int(state.capacity))
+	# At the detonator the load counts, not the floor: it is the last chance.
+	if at_plunger and armed == 4:
+		panel.progress_caption.text = "FOR THE FIGHT"
+		panel.cleaned_value.text = "%d / %d shots" % [mini(shots, full_shots), full_shots]
+		panel.progress_pct.text = "%d%%" % (100 * mini(shots, full_shots) / full_shots)
+		panel.progress_meter.set_value(float(mini(shots, full_shots)) / full_shots)
 	panel.bag_value.accessibility_name = "%s / %s" % [ThemeKit.count(state.bag), ThemeKit.count(state.capacity)]
 	# What the paper is worth in the fight, while more can still be fetched.
 	panel.tool_label.text = "Full load: %d shots for the fight" % full_shots if shots >= full_shots \

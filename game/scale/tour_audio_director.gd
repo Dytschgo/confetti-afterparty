@@ -277,6 +277,10 @@ func pause_tools() -> void:
 	void_synth.pause()
 	collector_audio.pause()
 
+func leave_hall() -> void:
+	_arrival_line = &""
+	commentator.stop()
+
 func skip_narration() -> void:
 	commentator.stop()
 	story.clear()

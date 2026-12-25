@@ -1674,7 +1674,11 @@ func _cross_service() -> void:
 		_checkpoint()
 	else:
 		service_beacon.hide()
+		if arcade and service.instruments:
+			service.game_names = arcade.NAMES[tour.stage+2]
 		service.enter(eye,low)
+		# The greeting belongs to the hall. It does not follow into the carriage.
+		_audio.leave_hall()
 		_message(service.title+"   ·   "+_service_hint())
 	# Inside, the carriage says where to look. On the way out the platform is as he left it.
 	if journey:
@@ -1825,10 +1829,13 @@ func _polar_crossing() -> void:
 			_sync_parked()
 		_message("Polar wind   ·   +50% suction for 60s" if stored else "Aurora Grand Finale")
 	else:
+		_platform_heading = heading
 		polar.enter(eye)
 		_message("Arctic shelf   ·   Look for the wind mast" if journey else "Arctic shelf   ·   F to face the wind station")
-	if journey:
-		eye.basis = heading
+	# On the way in the shelf turns him to the wind mast. On the way out the
+	# terrace is as he left it.
+	if journey and not polar.outside and _platform_heading != Basis():
+		eye.basis = _platform_heading
 	sound.play_door(&"door_open",1)
 	_update_hud()
 

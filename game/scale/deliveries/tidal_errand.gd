@@ -14,8 +14,8 @@ const TRAIL = preload("res://game/scale/maps/tidal/trail.gdshader")
 const BEACON = preload("res://game/scale/maps/tidal/beacon.gdshader")
 const ThemeKit = preload("res://ui/ui_theme.gd")
 ## Full bonus of one job, in the price of this many scraps. All three together
-## are under two hundredths of what the hall pays.
-const BONUS := 400000
+## are under four hundredths of what the hall pays.
+const BONUS := 800000
 ## Each tide's job pays more than the one before.
 const SHARE := {Front.EAST_TIDE: 1, Front.SPRING: 2, Front.EBB: 4}
 ## The strip of floor each bottle keeps to. All pass clear of the rails.
@@ -424,9 +424,7 @@ func settle(now := false) -> void:
 	_due = false
 	if caught == 0:
 		return
-	var sum := worth()
-	if caught < total:
-		sum = sum/2*caught/total
+	var sum := earned()
 	host.tour.cash += sum
 	get_parent().tips += sum
 	host.dirty = true
@@ -437,6 +435,10 @@ func settle(now := false) -> void:
 	host._message("%s   ·   Bonus $%s" % [words,money(sum)])
 	host.hud_key = ""
 	host._update_hud()
+
+## What the catch pays now: all of it, or half rate for a part of the set.
+func earned() -> int:
+	return worth() if caught >= total else worth()/2*caught/total
 
 func worth() -> int:
 	var full: int = BONUS*SHARE[wave]
@@ -453,12 +455,20 @@ func goal() -> String:
 		return ""
 	match wave:
 		Front.EAST_TIDE:
-			return "Vacuum the bottles: $%s   ·   %d/%d" % [money(worth()),caught,total]
+			if caught == 0 and not items.any(func(item: Item) -> bool: return item.state == 0 and item.node.visible):
+				return "Bottles come in from the east: $%s" % money(worth())
+			return _set_goal("Vacuum the bottles","Bottles")
 		Front.SPRING:
-			return "Collect the shells: $%s   ·   %d/%d" % [money(worth()),caught,total]
+			return _set_goal("Collect the shells","Shells")
 		Front.EBB:
 			return "Vacuum the gold trail: $%s   ·   %d%%" % [money(worth()),100*caught/total]
 	return ""
+
+## A part of a set pays half as much a piece, so the line says both sums.
+func _set_goal(job: String, what: String) -> String:
+	if caught == 0:
+		return "%s: $%s   ·   0/%d" % [job,money(worth()),total]
+	return "%s: $%s, all %d pay $%s   ·   %d/%d" % [what,money(earned()),total,money(worth()),caught,total]
 
 ## The piece after the last one swept, and at the end whatever was missed.
 func next_piece() -> int:
@@ -480,7 +490,8 @@ func waypoint() -> Vector2:
 			best = _path[i]
 	else:
 		for item in items:
-			if item.state != 0:
+			# Behind the window it is nothing to go to yet.
+			if item.state != 0 or not item.node.visible:
 				continue
 			var p := Vector2(item.node.position.x,item.node.position.z)
 			if wave == Front.SPRING:

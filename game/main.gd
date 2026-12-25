@@ -1419,7 +1419,7 @@ func _hotel_bearing() -> Vector2:
 			return PassageDoor.bearing(camera, venue.station())
 	elif ledger.fields[ledger.room].left == 0:
 		return PassageDoor.bearing(camera, venue.door())
-	elif lobby and not ledger.level("vacuum") and journey.removed() > 0:
+	elif lobby and journey.removed() > 0 and not lobby.goal().is_empty():
 		var find := lobby.waypoint()
 		if find.is_finite() and find.distance_to(flat(ledger.position)) > 2.6:
 			return PassageDoor.bearing(camera, find)
@@ -2385,6 +2385,7 @@ func _after_plugin_pickup_hotel(field, gate_before: bool) -> void:
 	var bonus := ledger.reward_clear()
 	if bonus:
 		message("Room clear   ·   +%s   ·   %s open" % [Metal.money(bonus), journey.title(ledger.room + 1)])
+		capture_photo(ledger.room, "after")
 		update_signs()
 		if ledger.room == 1 and not bench:
 			cleaner_voice.queue_line(&"ending", 1.0)

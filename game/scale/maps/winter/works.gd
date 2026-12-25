@@ -7,6 +7,7 @@ extends Node3D
 ## the juice lasts and spring spreads through the hall. With all four running
 ## and most of the floor clear, the cherry blooms.
 const Controls = preload("res://game/controls.gd")
+const OneTask = preload("res://game/campaign/one_task.gd")
 const Lettering = preload("res://game/lettering.gd")
 const Layout = preload("res://game/scale/maps/winter/layout.gd")
 const Registry = preload("res://game/campaign/boost_registry.gd")
@@ -677,6 +678,10 @@ func _aim(p: Vector2) -> void:
 				best = d
 				_target = i
 
+## The tree in flower is worth a look before the way out.
+func rank() -> int:
+	return OneTask.Rank.EVENT if _thaw and bloomed and _thaw.crown < 1.0 else OneTask.Rank.JOB
+
 ## The one thing to do now. It only asks for what the garden takes this moment.
 func goal() -> String:
 	if _thaw and bloomed and _thaw.crown < 1.0:
@@ -997,7 +1002,8 @@ func _lay_beads(i: int) -> void:
 	for k in BEADS+1:
 		var way := Vector2.from_angle(k*TAU/BEADS)
 		var p := at+way*RADIUS
-		var y: float = _field.height(p)+0.06
+		# The higher of the drift under either edge, so that it never cuts in.
+		var y: float = maxf(_field.height(p),maxf(_field.height(p+way*0.085),_field.height(p-way*0.085)))+0.09
 		for s in 2:
 			var q := p+way*(s*2-1)*0.085
 			points.append(Vector3(q.x,y,q.y))

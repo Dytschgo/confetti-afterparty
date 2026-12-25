@@ -32,6 +32,10 @@ func setup(stage: int, title: String, low: bool, key := "G") -> void:
 	var enamel: Color = {4:Color("20294c"),7:Color("083749"),8:Color("4c1d35")}[stage]
 	_metal = SurfaceTool.new()
 	_metal.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# A sign with a body: the enamel is only its face.
+	_slab(0,-1.0,0.030,2.0,-0.030,-0.001,BLACK)
+	_slab(0,-1.985,0.168,0.080,-0.080,0.018,BLACK)
+	_slab(0,0,0.910,0.240,-0.030,0.021,BLACK)
 	# Turned posts, foot collars and stepped shoulders. A single batch
 	# keeps all ornament off the draw-call budget of the train.
 	_trim(0,-1.0,0.025,2.0,BLACK,0.0)
@@ -161,6 +165,19 @@ func _trim(x: float,y: float,w: float,h: float,dye: Color,z: float,angle := 0.0)
 	_metal.set_color(dye)
 	for p: Vector2 in [-u-v,u+v,u-v,-u-v,-u+v,u+v]:
 		_metal.add_vertex(Vector3(x+p.x,y+p.y,z))
+
+# Back and sides of a box from z0 to z1. The flat work above covers its front.
+func _slab(x: float,y: float,w: float,h: float,z0: float,z1: float,dye: Color) -> void:
+	_metal.set_color(dye)
+	var a := Vector2(w,h)*0.5
+	var loop: Array[Vector2] = [Vector2(-a.x,-a.y),Vector2(a.x,-a.y),Vector2(a.x,a.y),Vector2(-a.x,a.y)]
+	for i in 4:
+		var p := loop[i]
+		var q := loop[(i+1)%4]
+		for v: Vector3 in [Vector3(p.x,p.y,z0),Vector3(q.x,q.y,z0),Vector3(q.x,q.y,z1),Vector3(p.x,p.y,z0),Vector3(q.x,q.y,z1),Vector3(p.x,p.y,z1)]:
+			_metal.add_vertex(v+Vector3(x,y,0))
+	for v: Vector2 in [loop[0],loop[1],loop[2],loop[0],loop[2],loop[3]]:
+		_metal.add_vertex(Vector3(x+v.x,y+v.y,z0))
 
 func _plate(x: float,y: float,w: float,h: float,r: float,dye: Color,z: float) -> void:
 	var a := w*0.5
