@@ -137,7 +137,7 @@ func refresh() -> void:
 	elif g.won:
 		_accent = MINT
 		reading = _result if not _result.is_empty() else (("Replay complete   ·   " + WIN_LINES[g.site]) if _replay else WIN_LINES[g.site])
-		_action = "E / Enter  Return to Neon Arena   ·   Esc  Leave"
+		_action = "E / Enter  Return to Neon Arena"
 	if _status != reading:
 		_status = reading
 		var mode := "Replay. " if _replay else ""
@@ -153,7 +153,7 @@ func _draw() -> void:
 		_draw_kart()
 		return
 	var badge := deco_badge(idx, Trials.NAMES[idx].to_upper(), CYAN, _replay, MAGENTA)
-	var exits := deco_exits("E  Return   ·   Esc  Leave" if _game.won else "R  Retry   ·   Esc  Leave", _accent)
+	var exits := deco_exits("Esc  Leave" if _game.won else "R  Retry   ·   Esc  Leave", _accent)
 	var bar := MINT if _game.won else (GOLD if idx == Trials.Site.PINBALL and _fill >= 5.0 / 6.0 else CYAN)
 	deco_header(badge.end.x, exits.position.x, OBJECTIVES[idx], _segments, _fill, bar,
 		_detail, GOLD if _game.won else WHITE, Color(MINT if _game.won else CYAN, 0.8), SLOT_BG)
@@ -194,7 +194,7 @@ func _draw_kart() -> void:
 
 	# Leave room for the shared plates' outer strokes and side studs.
 	draw_set_transform(Vector2(-6, 0))
-	var exits := deco_exits("E  Return   ·   Esc  Leave" if _game.won else "R  Retry   ·   Esc  Leave", _accent)
+	var exits := deco_exits("Esc  Leave" if _game.won else "R  Retry   ·   Esc  Leave", _accent)
 	draw_set_transform(Vector2(0, -2))
 	var strip := deco_controls(_action, _accent)
 	draw_set_transform(Vector2.ZERO)
@@ -315,7 +315,7 @@ func _draw_kart_header(safe: Rect2, inset: float) -> void:
 	deco_text(at.x + 53, at.y + 17, "LAP", _title_font, 12, CYAN)
 	deco_text(at.x + 53, at.y + 41, "%d/%d" % [_game.race.lap(), _game.race.LAPS], _readout_font, 24, WHITE)
 	deco_text(at.x + 156, at.y + 17, "TIME", _title_font, 12, CYAN)
-	deco_text(at.x + 156, at.y + 41, "%.1fs" % maxf(0.0, _game.race.clock), _readout_font, 23, WHITE, 96.0)
+	deco_text(at.x + 156, at.y + 41, "%.1fs" % _game.race.time(), _readout_font, 23, WHITE, 96.0)
 
 	var race := _game.race
 	var per_lap: int = race.track.SECTORS

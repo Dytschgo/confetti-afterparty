@@ -20,10 +20,11 @@ const DESK_SCALE := 0.82
 const SERVICE := Vector2(-1.14,6.40)
 const PARK := Vector2(1.16,6.66)
 # The Express keeps both beside the station, clear of the first view north.
-const EXPRESS_PARK := Vector2(3.55,8.0)
+# The boarding sign stands east, on the side of the Velvet Limited's arch.
+const EXPRESS_PARK := Vector2(-3.55,8.0)
 # The finale parks lengthwise at the south wall, beside the first view.
 const AURORA_PARK := Vector2(-3.45,8.78)
-const EXPRESS_SERVICE := Vector2(-2.62,7.30)
+const EXPRESS_SERVICE := Vector2(2.62,7.30)
 const HOTEL_DOOR := Vector3(7.43,0,10.60)
 const BACK_DOOR := Vector3(-7.43,0,10.60)
 const GARDEN_ARCHES := [Vector2(-7.43,-10.52),Vector2(-3.71,10.52)]

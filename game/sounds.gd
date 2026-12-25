@@ -209,7 +209,7 @@ func play_effect(id: String, gain := 1.0) -> void:
 			return
 		_fan_mix = 1.0
 		_fan_fading = false
-		_fan = _play_world(cue, PROGRESS_FOLEY[cue], 0.72 * clampf(gain, 0.32, 1.0))
+		_fan = _play_world(cue, PROGRESS_FOLEY[cue], 1.35 * clampf(gain, 0.32, 1.0))
 		_update_loop_gains()
 	else:
 		var stream: AudioStream = PROGRESS_FOLEY.get(cue, clips.get(id))

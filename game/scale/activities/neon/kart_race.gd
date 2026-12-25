@@ -139,6 +139,8 @@ var _lens_slope := 0.0
 var _lens_back := 0.0
 var _finishers := 0
 var _early := false
+## The clock as the player crossed the line. The others still drive on.
+var _time := -1.0
 
 
 func _init(reduced := false, luck_seed := 5) -> void:
@@ -158,6 +160,7 @@ func restart() -> void:
 	_left_over = 0.0
 	_finishers = 0
 	_early = false
+	_time = -1.0
 	pad_glow.fill(0.0)
 	can_wait.fill(0.0)
 	for i in karts.size():
@@ -623,6 +626,7 @@ func _rank() -> void:
 	if mine.finished:
 		if phase == Phase.RACE:
 			phase = Phase.DONE
+			_time = clock
 			place = mine.finished
 		return
 	var ahead := 1
@@ -631,6 +635,11 @@ func _rank() -> void:
 	if ahead < place:
 		overtakes += 1
 	place = ahead
+
+
+## What the player reads: it stands still from the finish line on.
+func time() -> float:
+	return _time if _time >= 0.0 else maxf(0.0, clock)
 
 
 func lap() -> int:

@@ -95,6 +95,10 @@ var _home_wait := 0.0
 ## 0..1 while it fades in, below 0 when it is not playing.
 var _home := -1.0
 var _ultra: AudioStreamPlayer
+## The old boilers under the storm, felt in the pauses between two attacks.
+const BED := preload("res://assets/audio/encore/foundry.ogg")
+const BED_DB := -11.0
+var _bed: AudioStreamPlayer
 var _ultra_cache := {}
 var _music_level := 1.0
 var _speech_level := 1.0
@@ -127,6 +131,9 @@ func _ready() -> void:
 	_stinger = _player("BossStinger", MUSIC_BUS)
 	_speech = _player("BossCommentary", VOICE_BUS)
 	_ultra = _player("BossUltraSfx", SFX_BUS)
+	_bed = _player("BossBed", &"Ambience")
+	_bed.stream = BED
+	_bed.volume_db = -80.0
 	set_levels(effects_volume, _music_level, _speech_level)
 	# Keep first-use synthesis out of dodge, impact and victory frames.
 	if effects_volume > 0.0:
@@ -233,6 +240,7 @@ func set_paused(paused: bool) -> void:
 	_speech.stream_paused = paused
 	if _ultra != null:
 		_ultra.stream_paused = paused
+		_bed.stream_paused = paused
 
 func prepare_music() -> void:
 	# Prepare both arrangements before combat, including offline builds.
@@ -386,6 +394,9 @@ func step(delta: float) -> void:
 		_mix_effects()
 	_step_home(delta)
 	_mix_music()
+	_bed.volume_db = linear_to_db(maxf(effects_volume, 0.00001)) + BED_DB - _duck
+	if (_phase > 0 and effects_volume > 0.0) != _bed.playing:
+		_bed.playing = not _bed.playing
 
 ## Play a cue once the fight has run on for `wait` seconds.
 func later(wait: float, cue: StringName, gain_db := 0.0, pitch := 1.0) -> void:
@@ -453,16 +464,17 @@ func _free(pool: Array, from: int) -> int:
 			return candidate
 	return from
 
+## Reads the sound of an Ultra ahead of its first cast.
+func prepare_ultra(id: String) -> AudioStream:
+	var path := "res://assets/audio/skills/ultra_%s.wav" % id
+	if not _ultra_cache.has(id) and ResourceLoader.exists(path):
+		_ultra_cache[id] = ResourceLoader.load(path)
+	return _ultra_cache.get(id)
+
 func play_ultra_sfx(id: String) -> void:
 	if effects_volume <= 0.0 or _ultra == null:
 		return
-	var stream: AudioStream = _ultra_cache.get(id)
-	if stream == null:
-		var path := "res://assets/audio/skills/ultra_%s.wav" % id
-		if ResourceLoader.exists(path):
-			stream = ResourceLoader.load(path)
-			if stream != null:
-				_ultra_cache[id] = stream
+	var stream := prepare_ultra(id)
 	if stream == null:
 		return
 	_ultra.stop()
@@ -483,6 +495,7 @@ func stop_all() -> void:
 		v.stop()
 	if _ultra != null:
 		_ultra.stop()
+		_bed.stop()
 	_phase = 0
 	_duck = 0.0
 	_speech_mix = 0.0

@@ -14,7 +14,7 @@ const CABINET := Vector2(2.30,1.0)
 const BELL_CART := Vector2(2.9,1.4)
 const BELL_CART_SIZE := Vector2(1.17,0.65)
 ## The vacuum the Lobby lends stands beside it until the player takes it along.
-const DEMO_VAC := Vector2(2.0,2.15)
+const DEMO_VAC := Vector2(1.72,2.5)
 const DEMO_VAC_SIZE := Vector2(0.62,0.62)
 
 static func station_at(room: int, layout: int) -> Vector2:
@@ -72,7 +72,7 @@ func _init(room: int, layout := 0) -> void:
 		# Low enough to clean across: the deck and the luggage, not the thin hoops.
 		_box(BELL_CART, BELL_CART_SIZE, 0.84)
 		# Nothing to clean lies under the machine. It does not block the way or the view.
-		keep_out.append(Rect2(DEMO_VAC-DEMO_VAC_SIZE*0.5,DEMO_VAC_SIZE).grow(0.12))
+		keep_out.append(Rect2(DEMO_VAC-DEMO_VAC_SIZE*0.5,DEMO_VAC_SIZE).grow(0.2))
 
 func _box(at: Vector2, size: Vector2, height: float, margin := MARGIN) -> void:
 	# The hotel registers solid props at build time. This layer also

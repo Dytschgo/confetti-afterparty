@@ -190,7 +190,7 @@ func tick(delta: float, speaking: bool) -> void:
 		# Report the actual room gain before the master slider. Scale the slew
 		# with the target so every room keeps the same speech fade time.
 		var trim := FOUNDRY_BED if stage == 6 else 1.0
-		gain = move_toward(gain, (0.11 if speaking else 0.40) * trim, delta * 0.95 * trim)
+		gain = move_toward(gain, (0.20 if speaking else 0.78) * trim, delta * 1.9 * trim)
 		ambience.volume_db = linear_to_db(maxf(0.0001,_bed_volume()))
 		if not ambience.playing:
 			ambience.play()

@@ -631,6 +631,8 @@ func _start_new_game(clean_slate := false) -> void:
 			if journey.begin():
 				# The title preview preceded the fresh campaign's paper recipe.
 				rebuild_paper()
+				if lobby:
+					lobby.bind(ledger.fields[0])
 				dirty = false
 				_menu_action("start")
 				return
@@ -817,10 +819,13 @@ func _menu_action(name: String, value: Variant = null) -> void:
 				gallery_voice.set_level(ledger.settings.volume,ledger.settings.cleaner_gain,ledger.settings.narrator_gain)
 			room_music.set_level(ledger.settings.volume)
 			dirty = true
-		"sensitivity":
-			ledger.settings.sensitivity = clampf(float(value), 0.25, 2.0)
+		"sensitivity", "reduce_motion":
+			# The same way as in the halls: at once, also for the open room.
+			Options.change(get_tree(), ledger.settings, name, value)
+			if name == "reduce_motion":
+				apply_graphics()
 			dirty = true
-		"subtitles", "reduce_motion":
+		"subtitles":
 			ledger.settings[name] = bool(value)
 			dirty = true
 		"low_graphics":
@@ -1099,7 +1104,7 @@ func _process(delta: float) -> void:
 		var replay := item == &"replay_remote"
 		if near_door() and not replay:
 			# The next E belongs to the door. The card stays under I.
-			message("Disco Skate   ·   +15 bag slots" if item == &"skate" else "Stage Remote   ·   Stage fan unlocked")
+			message("Disco Skate   ·   +10% speed, +15 bag" if item == &"skate" else "Stage Remote   ·   Stage fan unlocked")
 		else:
 			_inspect(&"remote" if replay else item, replay)
 	var active_play := mode == "play" and not photo_busy and not finds.current
@@ -1523,7 +1528,7 @@ func collect(aimed: Vector2, bank_face: CampaignBank.Hit = null, packed_face: Pa
 		if journey:
 			journey.earn("skate")
 		venue.relic_display.show()
-		message("Disco Skate found · 10% faster on foot")
+		message("Disco Skate   ·   +10% speed, +15 bag")
 		_award_discovery(&"skate")
 		cleaner_voice.queue_line(&"skate", 0.45)
 	if ledger.bag_full():
@@ -1918,7 +1923,7 @@ func objective_text() -> String:
 			return "One way   ·   Hotel cash stays"
 		return "Grand Tour at the rear doors"
 	if club:
-		return club.goal(fan_time > 0.0)
+		return club.goal(fan_time > 0.0, _hotel_bearing() == Vector2.ZERO)
 	if ledger.fan:
 		return "Sweep the marked fan lane"
 	if fan_time > 0.0:
@@ -2358,7 +2363,7 @@ func _after_plugin_pickup_hotel(field, gate_before: bool) -> void:
 		ledger.relic = true
 		journey.earn("skate")
 		venue.relic_display.show()
-		message("Disco Skate found · 10% faster on foot")
+		message("Disco Skate   ·   +10% speed, +15 bag")
 		_award_discovery(&"skate")
 		cleaner_voice.queue_line(&"skate", 0.45)
 	if not gate_before and ledger.gate_open():

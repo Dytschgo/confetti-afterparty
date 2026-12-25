@@ -58,7 +58,7 @@ func refresh() -> void:
 		_action = g.controls_prompt() if g.has_method("controls_prompt") else "Mouse / WASD  Moon   ·   Scroll / Q E  Rotate ring"
 		if g.won:
 			_status = _result
-			_action = "E / Enter  Return   ·   Esc  Leave"
+			_action = "E / Enter  Return"
 		elif g.feedback_left > 0.0 and g.feedback != _action:
 			_status = g.feedback
 	accessibility_name = "%s. %s. %s. Escape to leave." % [Trial.NAMES[g.site],_status,_action]

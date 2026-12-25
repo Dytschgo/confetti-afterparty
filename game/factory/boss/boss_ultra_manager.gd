@@ -175,6 +175,8 @@ var active_id := ""
 var elapsed := 0.0
 var duration := 0.0
 var active_vfx: Node3D = null
+## Built once and kept: the first cast must not stop the fight.
+var _pool := {}
 var protect_floor := false
 ## He is winding up or swinging: nothing of the Ultra may stand in front of that.
 var threat := false
@@ -269,6 +271,36 @@ func _sync_impact_overlay() -> void:
 		mat.set_shader_parameter(&"u_time", maxf(0.0, elapsed - _climax_at))
 
 
+## Builds the effect of an Ultra ahead of its first cast.
+func prepare(id: String, reduced_motion := false) -> bool:
+	if _pool.has(id) and is_instance_valid(_pool[id]):
+		return true
+	var vfx_script := _load_script(str(spec(id).get("script", "")))
+	var spawned = vfx_script.call("spawn", self, Vector3.ZERO, Vector3.ZERO, reduced_motion) if vfx_script else null
+	if not spawned is Node3D:
+		return false
+	spawned.set("auto_free", false)
+	spawned.set_process(false)
+	spawned.hide()
+	_pool[id] = spawned
+	return true
+
+
+## Shows everything built so far at one point of its run, wherever the camera
+## looks, so that it is drawn once behind the loading card. Below 0 puts it away.
+func rehearse(share: float) -> void:
+	for id: String in _pool:
+		var vfx: Node3D = _pool[id]
+		vfx.call("step_visual", maxf(0.0, share) * float(spec(id).duration))
+		vfx.visible = share >= 0.0
+		for part: GeometryInstance3D in vfx.find_children("*", "GeometryInstance3D", true, false):
+			if share < 0.0:
+				part.extra_cull_margin = part.get_meta(&"margin", 0.0)
+			elif not part.has_meta(&"margin"):
+				part.set_meta(&"margin", part.extra_cull_margin)
+				part.extra_cull_margin = 400.0
+
+
 func launch(id: String, boss_pos: Vector3, arena_center: Vector3 = Vector3.ZERO,
 		reduced_motion := false) -> bool:
 	var cfg: Dictionary = ULTRAS.get(id, {})
@@ -276,15 +308,11 @@ func launch(id: String, boss_pos: Vector3, arena_center: Vector3 = Vector3.ZERO,
 		return false
 	cancel()
 	impact_reduced_motion = reduced_motion
-	var vfx_script := _load_script(str(cfg.get("script", "")))
-	if vfx_script != null:
-		var spawned = vfx_script.call("spawn", self, boss_pos, arena_center, reduced_motion)
-		if spawned is Node3D:
-			active_vfx = spawned as Node3D
-			active_vfx.set("auto_free", false)
-			active_vfx.set_process(false)
-			if active_vfx.has_method("step_visual"):
-				active_vfx.call("step_visual", 0.0)
+	if prepare(id, reduced_motion):
+		active_vfx = _pool[id]
+		if active_vfx:
+			active_vfx.call("setup", boss_pos, arena_center, reduced_motion)
+			active_vfx.show()
 			_geometry = active_vfx.find_children("*", "GeometryInstance3D", true, false)
 			_lights = active_vfx.find_children("*", "Light3D", true, false)
 			_glare = _geometry.filter(_adds_light)
@@ -413,6 +441,15 @@ func fade_out(progress: float) -> void:
 
 
 func cancel() -> void:
+	# Back to how it was built, for the next cast.
+	for light: Node in _dimmed:
+		if is_instance_valid(light):
+			light.light_energy = _dimmed[light][0]
+	for part: Node in _geometry:
+		if is_instance_valid(part):
+			part.transparency = 0.0
+			part.set_instance_shader_parameter(&"seen", 1.0)
+			RenderingServer.instance_set_visible(part.get_instance(), true)
 	_geometry.clear()
 	_glare.clear()
 	_lights.clear()
@@ -422,7 +459,9 @@ func cancel() -> void:
 	threat = false
 	protect_floor = false
 	if active_vfx != null and is_instance_valid(active_vfx):
-		active_vfx.queue_free()
+		if "hush" in active_vfx:
+			active_vfx.set("hush", 1.0)
+		active_vfx.hide()
 	active_vfx = null
 	active = false
 	active_id = ""

@@ -106,7 +106,7 @@ func _ready() -> void:
 		# Coming back to the fight brings the paper that was taken along.
 		if _confetti <= 0 and _campaign_journey and not _campaign_journey.boss_defeated:
 			_confetti = _campaign_journey.fight_paper
-		_start_boss(_confetti if _confetti > 0 else Valley.LIMIT)
+		await _start_boss(_confetti if _confetti > 0 else Valley.LIMIT)
 		Card.loaded(self)
 	else:
 		await Card.beat("settings", true)
@@ -353,7 +353,13 @@ func _start_boss(confetti_ammo: int) -> void:
 		_active.start_encounter()
 	else:
 		_active = _make_boss(confetti_ammo)
+		_active.staged = true
 		add_child(_active)
+		# One part per picture while the loading card shows.
+		while not _active.prepared():
+			_active.prepare_next()
+			await Card.beat("fight", true)
+		_active.start_encounter()
 	_avatar = null
 
 

@@ -292,7 +292,10 @@ func _ends(root: Node3D) -> void:
 	for at: Vector3 in SIGNALS:
 		_signal(root,Transform3D(Basis.IDENTITY,at))
 	for x: float in [-0.72,6.42]:
-		box(Vector3(x,7.32,-0.6),Vector3(0.064,1.58,0.075),BRASS,METAL)
+		# The rods reach the end arch of the roof and hold on to it from outside.
+		var top := ROOF+RISE*sqrt(1.0-x*x/(SPAN*SPAN))-0.1
+		box(Vector3(x,(6.53+top)*0.5,-0.6),Vector3(0.064,top-6.53,0.075),BRASS,METAL)
+		box(Vector3(x,top,-0.3),Vector3(0.1,0.1,0.68),BRASS,METAL)
 		lantern(Vector3(x,4.65,-0.61),1.27)
 		crest(Vector3(x,5.91,-0.30),0.16)
 	frame = Transform3D(Basis(Vector3.UP,PI),Vector3(0,0,10.32))

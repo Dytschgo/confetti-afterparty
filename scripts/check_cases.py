@@ -66,6 +66,7 @@ CASES |= {
             "hall_lobby": (0, 6, 9), "orbital_works": (0, 6, 9, 13), "works_title": (0, 5, 9), "hall_title": (3, 7)}.items()
         for do, at in [("close", n) for n in steps] + [("restless", ""), ("early", "")]},
     "door_save": {"door_save": REAL},
+    "lobby_first_shift": {"lobby_first_shift": REAL},
     "delivery_saves": {f"delivery_saves_{n}": REAL + [f"--place={n}"] for n in range(2, 11)},
     # Goal line, prompt and message in every state of a hall.
     "one_instruction": {f"one_instruction_{n}": REAL + [f"--room={n}"] for n in range(2, 11)},

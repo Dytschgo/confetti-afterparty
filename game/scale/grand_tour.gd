@@ -76,7 +76,6 @@ const ForgeShow := preload("res://game/scale/forge_show.gd")
 const FoundryBays := preload("res://game/scale/foundry_bays.gd")
 const SealArc := preload("res://game/scale/seal_arc.gd")
 const GARDEN_READY := "Glasshouse Express   ·   Q charged"
-const GARDEN_RESERVED := "Q charge saved for Shockwave"
 const GARDEN_FOUND := "Glasshouse Express   ·   Garden pass found"
 const CHARGE_HINT := "Keep sweeping to charge"
 const SUNFIRE_EARNED := "Sunfire earned   ·   B to gild Q"
@@ -592,7 +591,7 @@ func _load_stage(clear_platform := false) -> void:
 	await Card.beat("stage")
 	station = Station.new()
 	room.add_child(station)
-	station.build(field.furnished)
+	station.build(field.furnished,tour.stage)
 	if field.furnished:
 		lost_key = LostKey.new()
 		room.add_child(lost_key)
@@ -1861,10 +1860,8 @@ func _garden_crossing() -> void:
 			charge = mini(_charge_cost() * (2 if tour.elite[2] >= 2 else 1),charge+_charge_cost())
 		encore.hit(1)
 		hud._flash(badges[0])
-		if not granted:
+		if not granted or journey and not journey.kit.level("shock"):
 			_message(GARDEN_FOUND)
-		elif journey and not journey.kit.level("shock"):
-			_message(GARDEN_RESERVED)
 		else:
 			_message(GARDEN_READY)
 		dirty = true
@@ -2269,7 +2266,7 @@ func _discharge() -> void:
 	var stamped := _temper_cast and tour.temper == Tour.Temper.STAMPED
 	_temper_cast = false
 	if taken > 0:
-		if notice == GARDEN_READY or notice == GARDEN_RESERVED:
+		if notice == GARDEN_READY:
 			# Don't leave "charged" above the empty Q well. A pickup or
 			# milestone just raised by the sweep keeps its own notice.
 			notice_time = 0.0
@@ -2419,7 +2416,7 @@ func _finish_unload(paid: int, side: int, automatic: bool, relay_earned: bool) -
 		# A sale already creates one exact receipt below the wallet.
 		if dispatch or automatic:
 			_message(action)
-		elif not garden_pass or notice not in [GARDEN_READY, GARDEN_RESERVED, GARDEN_FOUND]:
+		elif not garden_pass or notice not in [GARDEN_READY, GARDEN_FOUND]:
 			# An immediate E at the landing can beat the ride message's fade-in.
 			# Its original timer keeps running while the wallet shows the sale.
 			notice_time = 0.0
@@ -2474,9 +2471,6 @@ func _finish_inspection() -> void:
 	if not pick.is_empty():
 		# Never substitute a later tier if the original offer went stale.
 		if journey.kit.level(pick.id) < pick.next_level and journey.kit.grant_free_upgrade(pick.id):
-			if pick.id == "shock" and notice == GARDEN_RESERVED:
-				notice_time = 0.0
-				notice = ""
 			_refresh_kit()
 			if pages.shop:
 				pages.shop.refresh()
@@ -3380,9 +3374,8 @@ func _update_hud() -> void:
 		if order_index >= 0:
 			room_index = order_index
 	var hud_notice := notice if notice_time>0 else ""
-	if journey and hud_notice in [GARDEN_READY,GARDEN_RESERVED]:
-		var fallback := "Shockwave" if hud_notice == GARDEN_READY else "One"
-		hud_notice = hud_notice.replace("Q",journey.kit.belt.key_label("shock",fallback))
+	if journey and hud_notice == GARDEN_READY:
+		hud_notice = hud_notice.replace("Q",journey.kit.belt.key_label("shock","Shockwave"))
 	hud.update({"room_index":room_index, "room":service.title if _inside_service() else ("Arctic Shelf" if _on_ice() else Tour.NAMES[tour.stage]), "objective":goal,
 		"cleaned":cleaned, "total":total, "gate_target":0 if local_job else tour.quota(),
 		"timed_unload":_unloading(), "unload_progress":progress, "cash":tour.cash, "pending_text":("+$%s pending" % num(pending) if pending else ("Collecting" if tour.bin else "Bag is empty")),

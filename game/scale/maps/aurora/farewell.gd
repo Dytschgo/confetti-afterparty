@@ -47,6 +47,7 @@ const VIEW := 0.80
 ## Middle of the crown over the ground, before the crystals of the Works.
 const STAGE := Vector3(0,8.8,-12.0)
 const FAR := 8.5
+const DOOR := Vector2(0,-10.3)
 ## One unit of a drawing, seen from the eye. A sign is seven units wide.
 const UNIT := 0.0270
 const SMALL := 0.44
@@ -170,7 +171,7 @@ func length() -> float:
 
 ## While the halls light up one by one, the sky is all there is to do.
 func calling() -> bool:
-	return playing and age < BEAT*(SIGNS.size()-1)+1.2
+	return playing and _apart() > 0.5 and age < BEAT*(SIGNS.size()-1)+1.2
 
 ## The goal line for that time, with the count of halls shown so far.
 func words() -> String:
@@ -189,6 +190,10 @@ func skip() -> bool:
 	age = BEAT*(SIGNS.size()-1)+1.2
 	_rung = SIGNS.size()
 	return true
+
+## The crown would cover the name on the door for whoever stands before it.
+func _apart() -> float:
+	return smoothstep(5.0,7.5,Vector2(host.eye.position.x,host.eye.position.z).distance_to(DOOR))
 
 func _looks() -> bool:
 	var eye: Camera3D = host.eye
@@ -225,7 +230,7 @@ func tick(delta: float) -> void:
 			delta = 0.0
 	age = minf(length(),age+delta)
 	_phase += delta*(0.3 if _calm else 1.0)
-	var settle := 1.0-smoothstep(length()-1.8,length(),age)
+	var settle := (1.0-smoothstep(length()-1.8,length(),age))*_apart()
 	_crown.visible = settle > 0.0 and not host._on_ice() and not host._inside_service()
 	if _crown.visible:
 		_follow()

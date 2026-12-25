@@ -84,7 +84,7 @@ func refresh() -> void:
 			reading = "Replay complete   ·   %s" % Trials.REWARDS[g.site]
 		else:
 			reading = "%s   ·   %s" % [Trials.REWARDS[g.site],NEXT[g.site]]
-		_action = "E  Return to the foundry   ·   Esc  Leave"
+		_action = "E  Return to the foundry"
 		_lit = true
 	_glow = lerpf(_glow,1.0 if _lit else 0.0,0.35 if _quiet else 0.18)
 	if _status != reading:
@@ -138,7 +138,7 @@ func _draw() -> void:
 	var index := _game.site
 	var accent := EMBER.lerp(GOLD,_glow)
 	var badge := deco_badge(index,String(Trials.NAMES[index]).to_upper(),EDGE,_replay,GOLD)
-	var exits := deco_exits("E  Return   ·   Esc  Leave" if _game.won else "Esc  Leave",EDGE)
+	var exits := deco_exits("Esc  Leave" if _game.won else "Esc  Leave",EDGE)
 	var n: int = Trials.SLOTS[index]
 	var tip: String = "" if _game.won else TIPS[index]
 	deco_header(badge.end.x,exits.position.x,Trials.OBJECTIVES[index],n,_game.progress(),GOLD,

@@ -13,7 +13,7 @@ const SUPPLIES := ["vacuum","motor","wide","speed","bag","tips","empty","walk","
 const ABILITIES := ["find","shock","overdrive","magnet"]
 const HOTEL := {"width":"wide","speed":"speed","capacity":"bag","value":"tips","unload":"empty"}
 const LABELS := {"vacuum":"Lobby Vac","motor":"Motor","wide":"Big Sweep","speed":"Fast Motor",
-	"bag":"Roomy Bag","pull":"Pull power","reach":"Reach","tips":"Tip Jar","empty":"Easy Empty","walk":"Quick Step","sprint":"Second Wind",
+	"bag":"Roomy Bag","pull":"Pull Power","reach":"Reach","tips":"Tip Jar","empty":"Easy Empty","walk":"Quick Step","sprint":"Second Wind",
 	"find":"Find Paper","shock":"Shockwave","overdrive":"Overdrive","magnet":"Magnet","annihilator":"Annihilator"}
 const COSTS := {
 	"vacuum":[108], "motor":[160,340,620,1750,3900,8000,18000,36000,52000,68000,86500],

@@ -9,7 +9,7 @@ const Model = preload("res://game/campaign/mail_ship_mesh.gd")
 const GOAL := 500_000
 const ACHIEVEMENT := "Return to Confetti"
 const BERTH := Vector3(19.2,-1.2,-5.65)
-const END := Vector3(27,-1.2,-13)
+const END := Vector3(25.4,-1.2,-11.3)
 const POST := Vector3(17.2,-1.2,-2.65)
 const CAST_OFF := 0.85
 const VOYAGE := 5.2
@@ -195,7 +195,7 @@ func tick(delta: float) -> void:
 func _course(seconds: float) -> Transform3D:
 	var t := pow(clampf(seconds/VOYAGE,0,1),1.4)
 	var first := Vector3(17.95,-1.2,-9.25)
-	var second := Vector3(21.5,-1.2,-13.75)
+	var second := Vector3(20.4,-1.2,-12.9)
 	var bow := BERTH.bezier_derivative(first,second,END,t).normalized()
 	return Transform3D(Basis(bow,Vector3.UP,bow.cross(Vector3.UP)),BERTH.bezier_interpolate(first,second,END,t))
 

@@ -112,7 +112,7 @@ func setup(field: Field, low: bool) -> void:
 	add_child(trail)
 	seal.hide()
 	var star := QuadMesh.new()
-	star.size = Vector2.ONE*0.125
+	star.size = Vector2.ONE*0.21
 	var mat := ShaderMaterial.new()
 	mat.shader = Shader.new()
 	mat.shader.code = SPARK
@@ -168,7 +168,7 @@ func refresh(field: Field) -> bool:
 			continue
 		if index == floori(float(sample*live)/shown):
 			var p := field.centers[c]
-			var pos := Vector3(p.x,field.remaining[c]*field.rise+0.10,p.y)
+			var pos := Vector3(p.x,field.remaining[c]*field.rise+0.16,p.y)
 			sparks.multimesh.set_instance_transform(sample,Transform3D(Basis.IDENTITY,pos))
 			sample += 1
 		index += 1

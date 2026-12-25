@@ -13,6 +13,7 @@ signal help_closed
 const GOLD := Color("ffbc3b")
 const Lock = preload("res://game/factory/valley/lock.gd")
 const Options = preload("res://game/options.gd")
+const ShiftCounts = preload("res://ui/shift_counts.gd")
 const CloseButton = preload("res://ui/close_button.gd")
 const MainHud = preload("res://ui/hud.gd")
 const ThemeKit = preload("res://ui/ui_theme.gd")
@@ -494,6 +495,7 @@ func refresh(state: Dictionary, held: bool) -> void:
 	panel.update(state)
 	panel.gate_panel.hide()
 	panel.pending_panel.visible = int(state.pending) > 0
+	panel.bag_value.text = ShiftCounts.pair(int(state.bag), int(state.capacity), true)
 	panel.bag_value.accessibility_name = "%s / %s" % [ThemeKit.count(state.bag), ThemeKit.count(state.capacity)]
 	_socket.visible = lock == null
 

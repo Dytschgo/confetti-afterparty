@@ -266,7 +266,8 @@ func _gallery_cue(live: bool) -> void:
 			t.check(cue._heading().is_equal_approx(diagonal),"ordinary diagonal stays in place")
 			cue.indicate(Vector2(sign_x,1).normalized(),true)
 			cue.indicate(Vector2(-sign_x*0.02,1).normalized(),true)
-			var corner := Vector2(50 if sign_x<0 else bounds.x-50,bounds.y-147)
+			# On the right it stops above the machine in the hand.
+			var corner := Vector2(50,bounds.y-147) if sign_x<0 else Vector2(bounds.x-50,bounds.y*0.55)
 			t.check(cue._tip().is_equal_approx(corner) and cue._heading()==Vector2(sign_x,0),
 				"short turn remains on the same side near the rear axis")
 			cue.indicate(Vector2.DOWN)

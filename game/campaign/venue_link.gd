@@ -54,7 +54,9 @@ func arrive() -> void:
 	g._resume()
 	j.audio.arrive(g.sound)
 	g.dirty = true
-	g._checkpoint()
+	# The way here was saved before the old room went. Behind the card this
+	# second save goes to the writer: 0.12 s in one picture otherwise.
+	g._checkpoint(Card.live != null)
 	g._update_hud()
 
 func refresh() -> void:
@@ -66,6 +68,8 @@ func refresh() -> void:
 
 func placement(id: int) -> void:
 	g.voices.place(id)
+	# The stand faces the wall, and the hall answers behind the player.
+	g._message(["Behind you   ·   The curtains open","Behind you   ·   The chandeliers light up","Behind you   ·   The organ wakes"][id])
 	g.gallery_foley.play_exhibit(id,g.volume,true)
 	if g.hunt.placed==7 and j.tour.claim_ticket.stamp(j.tour.stage,7):
 		g.gallery_bonus = g.field.live_count>0
@@ -266,11 +270,6 @@ func _buy(id: String) -> void:
 				accepted = j.tour.fit_with_pumps(g.service.completed())
 		_: accepted = j.buy(id)
 	if accepted:
-		# Shopping pauses the arrival notice. It ceases to describe the
-		# reward as soon as the real tier-I purchase consumes that charge.
-		if id=="shock" and g.notice==g.GARDEN_RESERVED:
-			g.notice_time = 0.0
-			g.notice = ""
 		g._refresh_kit()
 		if not equipped and j.kit.level("vacuum"):
 			g.sound.play_ui(&"shop_vac_buy")
@@ -630,8 +629,7 @@ func _arch_goal() -> String:
 	if _has_first_ride() and (near!=1 or j.kit.count<j.kit.capacity()):
 		if j.kit.level("shock"):
 			return "First ride charges "+j.kit.belt.key_label("shock","Shockwave")
-		var key := j.kit.belt.key_label("shock")
-		return "First ride saves a %s charge"%key if not key.is_empty() else "First ride saves a charge"
+		return "Ride the arch: a shortcut home"
 	return ""
 
 # With a full bag, is the north arch clearly the shorter way to the station?
@@ -788,13 +786,16 @@ func _floor_job() -> Array:
 	if g.port_dispatch and j.donated and j.donated<Journey.Ship.GOAL:
 		text = "Load the Mail Ship: it sails at 500k   ·   %s" % g.short_count(j.donated)
 	elif g.arena_show and not g.arena_show.discovered:
-		text = "Chain clean sweeps: light show   ·   %d/%d" % [g.arena_show.hits,g.arena_show.TARGET]
+		text = "Keep onto fresh paper: light show   ·   %d/%d" % [g.arena_show.hits,g.arena_show.TARGET]
 	elif g.orbital_clock and not g.orbital_clock.awake:
-		text = "Sweep the gold stars: Shockwave +1 m"
+		var star: Vector3 = g.orbital_clock.live_star(g.field,g.eye.position)
+		return _to("Sweep the gold stars: wake the clock",Vector2(star.x,star.z))
 	elif g.aurora_show and g.aurora_show.tier<g.aurora_show.STEPS.size():
 		text = g.aurora_show.goal(g.field.waves > 0)
 	elif g.forge and g.forge.mask != 7:
 		text = "Clear the diamonds: Shockwave +1 m   ·   %d/3" % g.forge.count_lit()
+	elif g.sailing and g.sailing.reporting() and g.sailing.goal():
+		text = g.sailing.goal()
 	elif g.arcade and g.arcade.forge_goal():
 		text = g.arcade.forge_goal()
 	elif g.arcade and g.arcade.game_goal():

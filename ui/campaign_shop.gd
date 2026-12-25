@@ -682,7 +682,10 @@ func _say_status() -> void:
 func _order() -> Array:
 	if not _abilities:
 		return ["service","vacuum"]+(COLLECTION_ROWS if _collection(_journey.kit) else SUPPLY_ROWS)
-	return Array(Skills.plugin_ids())+["shock","overdrive","magnet","find","temper","riptide"]
+	# The first four are what a new cleaner can pay for. Then by price.
+	var great := Array(Skills.plugin_ids())
+	great.sort_custom(func(a: String, b: String) -> bool: return Skills.spec(a).costs[0]<Skills.spec(b).costs[0])
+	return ["find","shock","overdrive","magnet"]+great+["temper","riptide"]
 
 
 # Plug-in skills are a Collection feature: the classic shop keeps its rows.
@@ -808,7 +811,7 @@ func _show_item() -> void:
 	if cost<0:
 		_buy.text = item.price
 	elif id=="service":
-		_buy.text = "Fit for free"
+		_buy.text = "Claim "+item.price.trim_prefix("+") if item.title=="Motor refund" else "Fit for free"
 	else:
 		_buy.text = ("Upgrade   " if item.level else "Buy   ")+item.price
 	_buy.disabled = cost<0

@@ -15,6 +15,8 @@ const WHEEL_NAMES := ["WheelFL", "WheelFR", "WheelRL", "WheelRR"]
 const STEERING_AXIS := Vector3(0, 0.68, -0.276)
 const WHEEL := 0.265
 const TRAIL := 20
+## The player drives the 05 that is cast into the wing. The rivals wear plates.
+const NUMBERS := ["05", "12", "27", "33", "48", "71"]
 const SPARKS := 220
 
 const FLAME := """
@@ -58,6 +60,7 @@ var _trails: Array[PackedVector3Array] = []
 var _trail_power: Array[PackedFloat32Array] = []
 var _trail_mesh := ImmediateMesh.new()
 var _trail_wait := 0.0
+var _no_ink := StandardMaterial3D.new()
 var _seen := {}
 # Sparks and confetti: place, speed, colour, seconds left, size and weight.
 var _bits: MultiMesh
@@ -119,6 +122,9 @@ func _part(host: Node3D, title: StringName, at := Vector3.ZERO) -> MeshInstance3
 
 
 func _build_kart(node: Node3D, index: int) -> void:
+	# Takes the cast 05 off a rival: every part of it is cut away.
+	_no_ink.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	_no_ink.albedo_color = Color(0, 0, 0, 0)
 	var body := Node3D.new()
 	node.add_child(body)
 	body.scale = Vector3.ONE * Race.SIZE
@@ -138,6 +144,17 @@ func _build_kart(node: Node3D, index: int) -> void:
 				var coat := source.duplicate() as StandardMaterial3D
 				_polish(coat)
 				piece.set_surface_override_material(surface, coat)
+			if index and title == "Spoiler" and source.resource_name == "Marigold":
+				piece.set_surface_override_material(surface, _no_ink)
+				var number := Label3D.new()
+				number.text = NUMBERS[index]
+				number.font = preload("res://ui/ui_theme.gd").font(700)
+				number.font_size = 64
+				number.pixel_size = 0.0026
+				number.outline_size = 0
+				number.modulate = Color("ffc65a")
+				number.position = Vector3(0, 0.836, 1.080)
+				body.add_child(number)
 	_hands.append(_part(body, &"SteeringWheel", STEERING_AXIS))
 	for j in HUBS.size():
 		_wheels.append(_part(body, WHEEL_NAMES[j], HUBS[j] + Vector3.UP * WHEEL))

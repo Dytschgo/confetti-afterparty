@@ -61,6 +61,7 @@ const SUBJECTS := [
 
 var _lane := VBoxContainer.new()
 var _report := false
+var _indent := 0
 var _activity := false
 var _aside := false
 var _clearance := HUD_CLEARANCE
@@ -150,13 +151,16 @@ func _fit_above(cluster: Control) -> void:
 
 # A game has its goal at the top centre, its board in the middle and its
 # controls below. Only the space under its name plate at the left is free.
-func set_activity(enabled: bool) -> void:
+## `top` is where the space under the name plate begins, `indent` what a game
+## keeps for itself at the left edge.
+func set_activity(enabled: bool, top := 96, indent := 0) -> void:
 	if enabled==_activity:
 		return
 	_activity = enabled
+	_indent = indent if enabled else 0
 	clear()
 	_lane.alignment = BoxContainer.ALIGNMENT_BEGIN if enabled else BoxContainer.ALIGNMENT_END
-	_lane.offset_top = 78 if enabled else 0
+	_lane.offset_top = top if enabled else 0
 	_lane.offset_bottom = 0 if enabled else -_clearance
 	_side()
 
@@ -172,7 +176,7 @@ func _side() -> void:
 	var left := _activity or _aside
 	plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if _report else Control.SIZE_SHRINK_BEGIN if left else Control.SIZE_SHRINK_END
 	_lane.anchor_right = 1.0 if _report else 0.5
-	_lane.offset_left = 0 if _report else EDGE
+	_lane.offset_left = 0 if _report else EDGE+_indent
 	_lane.offset_right = 0 if _report else -TOOL_GAP
 
 # On a room report, use the clear strip below the live travel buttons.

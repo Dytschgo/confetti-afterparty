@@ -26,6 +26,9 @@ class Sheet extends View:
 	var _shut: Array[bool] = []
 	var shown := true
 
+	func _init() -> void:
+		grouping = 3
+
 	func place(at: Vector3) -> void:
 		origin = at
 		var pose := Transform3D(Basis.IDENTITY, at)

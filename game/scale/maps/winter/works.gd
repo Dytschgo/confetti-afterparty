@@ -16,6 +16,11 @@ const GLASS_ART := preload("res://assets/props/rebuild/winter_juice_glass.glb")
 const SPARKLE := preload("res://assets/audio/winter/bottle_sparkle.wav")
 const JAR_FULL := preload("res://assets/audio/winter/tonic_winter.wav")
 const CLIP_ON := preload("res://assets/audio/winter/tonic_citrus.wav")
+## What each juice does, by ear: the nozzle opens, the wheels run, the motor
+## winds up, the ice sings.
+const FEEL := [preload("res://assets/audio/machine/magnet_1.wav"),preload("res://assets/audio/collector/traction.wav"),
+	preload("res://assets/audio/machine/overdrive_1.wav"),preload("res://assets/audio/sweep/glass_clear.ogg")]
+const FEEL_GAIN := [0.62,0.26,0.55,0.40]
 const RATCHET := preload("res://assets/audio/arcade/ratchet.wav")
 const PUFF := preload("res://assets/audio/arcade/plunger.wav")
 const DRINK := preload("res://assets/audio/boss/flask.wav")
@@ -341,9 +346,9 @@ func setup(hall, field, low: bool, still: bool, saved: Variant = null, steps := 
 		var spring: Vector2 = Layout.SPRINGS[i]
 		source.stream = FALLS if i == 3 else RUNNING
 		source.position = Vector3(6.4,1.4,-9.8) if i == 3 else Vector3(spring.x,0.35,spring.y)
-		source.unit_size = 5.0 if i == 3 else 2.0
+		source.unit_size = 8.0 if i == 3 else 4.0
 		source.max_db = -10.0
-		source.max_distance = 26.0 if i == 3 else 12.0
+		source.max_distance = 30.0 if i == 3 else 16.0
 		source.bus = &"World"
 		add_child(source)
 		_water.append(source)
@@ -506,7 +511,8 @@ func _advance(delta: float) -> void:
 		_fly += delta/0.45
 		if _fly >= 1.0:
 			_fly = -1.0
-			_play(1,CLIP_ON,0.36)
+			_play(1,CLIP_ON,0.26)
+			_play(2,FEEL[_worn],FEEL_GAIN[_worn])
 
 # Sap runs down a clear channel and waits behind paper that lies on it.
 func _run_sap(i: int, delta: float) -> void:
@@ -697,7 +703,7 @@ func _process(delta: float) -> void:
 		var source := _water[i]
 		source.stream_paused = not heard
 		if heard and open & (1 << i):
-			var level: float = 0.23*_thaw.falls if i == 3 else 0.25*_flow[i]
+			var level: float = 0.50*_thaw.falls if i == 3 else 0.50*_flow[i]
 			source.volume_linear = _hall.volume*level*_duck
 			if not source.playing:
 				source.play(1.9*i if i != 3 else 0.0)
@@ -732,9 +738,10 @@ func _pose(delta: float) -> void:
 			steam.scale = Vector3.ONE*(0.6 if led else 1.0)
 			if tag.visible:
 				tag.text = "%d%%" % (_way_done(i) if led else floori(cleared(i)*100.0))
-				tag.position = steam.position+Vector3(0,0.85,0)
-				# As large to the eye near by as from four metres.
-				tag.pixel_size = 0.0040*clampf(Vector2(_player.x,_player.z).distance_to(at)/4.0,0.35,1.2)
+				# As large to the eye near by as from four metres, and as high.
+				var gap := clampf(Vector2(_player.x,_player.z).distance_to(at)/4.0,0.35,1.2)
+				tag.position = steam.position+Vector3(0,0.85*minf(1.0,gap+0.1),0)
+				tag.pixel_size = 0.0040*gap
 		if awake:
 			_channels[i].set_shader_parameter(&"run",_flow[i]*(_lengths[i]+0.4))
 			_channels[i].set_shader_parameter(&"now",now)

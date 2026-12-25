@@ -33,7 +33,7 @@ const TIDE_FIELDS := 19
 const BURST_RESERVE := 64
 # Logical chunks are 0.8 m. Two on a side stay inside one frustum test
 # without pulling a whole neighbourhood across a detail boundary.
-const GROUP := 2
+var grouping := 2
 # Distances where the dropped rim is about one pixel at 720p and 77°.
 # Hold past the line so a slow walk does not rebuild the same group twice.
 const DETAIL_NEAR := 8.0
@@ -216,8 +216,8 @@ func setup(model: Field, scenario: RID, low_graphics := false) -> void:
 	_batches.resize(total)
 	_chunk_data.resize(total)
 	_managed.resize(total)
-	_gnx = ceili(float(_nx)/float(GROUP))
-	_gnz = ceili(float(_nz)/float(GROUP))
+	_gnx = ceili(float(_nx)/float(grouping))
+	_gnz = ceili(float(_nz)/float(grouping))
 	_prepare_groups()
 	count = 0
 	buffer_bytes = CAP*64
@@ -400,7 +400,7 @@ func _prepare_groups() -> void:
 		_group_reach[g] = Vector2(box.size.x,box.size.z).length()*0.5
 
 func _group_of(chunk: int) -> int:
-	return int(chunk/_nx)/GROUP*_gnx+(chunk%_nx)/GROUP
+	return int(chunk/_nx)/grouping*_gnx+(chunk%_nx)/grouping
 
 func _build_floor() -> void:
 	var total := _nx*_nz
@@ -451,12 +451,12 @@ func _group_members(g: int) -> PackedInt32Array:
 	var gx := g%_gnx
 	var gz := int(g/_gnx)
 	var members := PackedInt32Array()
-	for dz in GROUP:
-		var z := gz*GROUP+dz
+	for dz in grouping:
+		var z := gz*grouping+dz
 		if z >= _nz:
 			continue
-		for dx in GROUP:
-			var x := gx*GROUP+dx
+		for dx in grouping:
+			var x := gx*grouping+dx
 			if x < _nx:
 				members.append(z*_nx+x)
 	return members

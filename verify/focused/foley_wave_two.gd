@@ -122,7 +122,7 @@ func check_fan() -> void:
 	var first: AudioStreamPlayer = sound._world.back()
 	var base := db_to_linear(first.volume_db)
 	t.check(events.count(&"fan") == 1 and streams.back().ends_with("/fan_blast.wav")
-		and is_equal_approx(base, 0.72 * sound._level), "one bounded fan start selects the original from the world pool")
+		and is_equal_approx(base, 1.35 * sound._level), "one bounded fan start selects the original from the world pool")
 	sound.set_voice_active(true)
 	sound._process(0.08)
 	t.check(is_equal_approx(db_to_linear(first.volume_db), base * 0.10), "fan reaches 10 percent under dialogue in 80 ms")

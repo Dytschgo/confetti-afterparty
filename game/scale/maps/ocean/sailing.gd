@@ -135,6 +135,8 @@ var _pause := 0.0
 var _clock := 0.0
 var _puff := 0.0
 var _quarter := 0
+var _report := 12.0
+var _told := 0
 var _done := 0
 var _dress := 0.0
 var _after := -1.0
@@ -175,6 +177,7 @@ func setup(host, low: bool, calm: bool) -> void:
 	_done = host.arcade._mask if host.arcade else 0
 	load_shown = fraction()
 	_quarter = mini(3,int(load_shown*4.0))
+	_told = int(load_shown*4.0)
 	_landed = floori(load_shown*BALES)
 	_sent = _landed
 	_dress = 1.0 if load_shown >= 0.5 else 0.0
@@ -192,6 +195,12 @@ func goal() -> String:
 	if rank() == OneTask.Rank.EVENT:
 		return "Look out to sea: your liner sails"
 	return "" if away or _after >= 0.0 else "Clean up: the liner sails when full  %d%%" % int(fraction()*100.0)
+
+
+## On arrival and at each quarter aboard she tells what the cleaning is for,
+## before the games have the goal line again.
+func reporting() -> bool:
+	return _report > 0.0
 
 
 ## Her departure has the word until she is out of sight. Then the exit has it.
@@ -311,6 +320,11 @@ func tick(delta: float) -> void:
 	if away:
 		return
 	_clock += delta
+	if _host.playing:
+		_report = maxf(0.0,_report-delta)
+	if int(fraction()*4.0) > _told:
+		_told = int(fraction()*4.0)
+		_report = 8.0
 	_puff = maxf(0.0,_puff-delta*0.35)
 	load_shown = move_toward(load_shown,fraction(),delta*0.05+absf(fraction()-load_shown)*delta*0.6)
 	if _after < 0.0:

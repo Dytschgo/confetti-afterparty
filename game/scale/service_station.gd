@@ -5,6 +5,14 @@ const CABINET := preload("res://assets/props/cleanup-station.glb")
 const VAC := preload("res://assets/props/lobby-vac.glb")
 const BOOTH := preload("res://assets/props/booth-furniture.glb")
 const CUP := preload("res://assets/props/paper-cup.glb")
+const DEBRIS := preload("res://assets/props/party-debris.glb")
+## A guest left the souvenir of the house on the table nearest to the station.
+## Model, turn and, in a kit of several, the part. By touring stage.
+const SOUVENIRS := {
+	1: ["winter_blossom_tree", 0.5], 2: ["ocean_mail_boat", 0.7], 3: ["neon_kart", 0.6], 4: ["orbital_shuttle", 0.6],
+	5: ["aurora_hamlet_kit", 0.4, "ChaletLodge"], 6: ["foundry_gondola", 0.8], 7: ["tidal_submersible", 0.8], 8: ["express_locomotive", 0.7],
+}
+const SOUVENIR_SIZE := 0.46
 const PALM := preload("res://assets/props/potted-palm.glb")
 const Plan = preload("res://game/campaign/hall_plan.gd")
 const CENTER := Plan.COUNTER
@@ -70,7 +78,62 @@ func _prop(parent: Node3D, prefab: PackedScene, at: Vector3, yaw := 0.0, factor 
 	obj.scale = Vector3.ONE*factor
 	return obj
 
-func build(has_lounges: bool) -> void:
+## What the guests left. -1 is the table of the souvenir.
+func _lay_table(seat: Node3D, stage: int, kind: int) -> void:
+	if kind == -1 and SOUVENIRS.has(stage):
+		var toy := _souvenir("res://assets/props/rebuild/%s.glb" % SOUVENIRS[stage][0],SOUVENIRS[stage][2] if SOUVENIRS[stage].size()>2 else "")
+		if toy:
+			seat.add_child(toy)
+			toy.position = Vector3(-1.27,0.91,0.0)
+			toy.rotation.y = SOUVENIRS[stage][1]
+			_prop(seat,CUP,Vector3(-1.07,0.91,0.21),0.37)
+			return
+	match absi(kind):
+		0:
+			_prop(seat,CUP,Vector3(-1.41,0.91,0.09),0.37)
+			var tipped := _prop(seat,CUP,Vector3(-1.11,0.9672,-0.13),-0.6)
+			tipped.rotation.z = atan2(0.058,0.010)
+		1:
+			for i in 3:
+				_prop(seat,CUP,Vector3(-1.30,0.91+i*0.032,0.12),i*0.8)
+			_prop(seat,CUP,Vector3(-1.13,0.91,-0.14),1.1)
+		2:
+			for at: Vector2 in [Vector2(-1.45,0.05),Vector2(-1.20,0.21),Vector2(-1.16,-0.16)]:
+				_prop(seat,CUP,Vector3(at.x,0.91,at.y),at.x*7.0)
+		3:
+			_prop(seat,DEBRIS,Vector3(-1.27,0.905,0.02),0.9)
+
+## The model of the hall itself, small enough to take home.
+static func _souvenir(path: String, only := "") -> Node3D:
+	var scene := load(path) as PackedScene
+	if scene == null:
+		return null
+	var model := scene.instantiate() as Node3D
+	var box := AABB()
+	for mesh: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
+		if only and mesh.name != only:
+			mesh.hide()
+			continue
+		var pose := mesh.transform
+		var up := mesh.get_parent()
+		while up != model and up is Node3D:
+			pose = (up as Node3D).transform*pose
+			up = up.get_parent()
+		var part := pose*mesh.get_aabb()
+		box = part if box.size == Vector3.ZERO else box.merge(part)
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if box.size == Vector3.ZERO:
+		model.free()
+		return null
+	var holder := Node3D.new()
+	holder.name = "Souvenir"
+	holder.add_child(model)
+	var small := SOUVENIR_SIZE/maxf(box.size.x,maxf(box.size.y,box.size.z))
+	model.scale = Vector3.ONE*small
+	model.position = -Vector3(box.get_center().x,box.position.y,box.get_center().z)*small
+	return holder
+
+func build(has_lounges: bool, stage := 0) -> void:
 	furnished = has_lounges
 	name = "CleanupStation"
 	# Keep old checkpoints' ID spans intact. Recess the original floor pad
@@ -88,7 +151,5 @@ func build(has_lounges: bool) -> void:
 	for side in [-1,1]:
 		for z: float in LOUNGES:
 			var seat := _prop(self, BOOTH,Vector3(side*Plan.SEAT_X,0,z),PI if side<0 else 0.0,Plan.SEAT_SCALE)
-			_prop(seat,CUP,Vector3(-1.41,0.91,0.09),0.37)
-			var tipped := _prop(seat,CUP,Vector3(-1.11,0.9672,-0.13),-0.6)
-			tipped.rotation.z = atan2(0.058,0.010)
+			_lay_table(seat,stage,(int(side>0)+2*int(z<0)+stage)%4 if z<0 or side<0 else -1)
 		_prop(self,PALM,Vector3(side*1.24,0,9.99),side*0.7,0.8)

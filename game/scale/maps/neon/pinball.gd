@@ -44,8 +44,8 @@ func assemble(parent: Node3D,simple: bool,still: bool) -> void:
 	# from the drum wing, whose camera looks away from the live playfield.
 	var east := Transform3D(Basis(Y,-0.96),Vector3(17.3,0.78,-10.85))
 	var west := Transform3D(Basis(Y,0.86),Vector3(-15.15,0.64,-12.35))
-	_showcase(parent,east,2.65,PINK,true)
-	_showcase(parent,west,1.94,CYAN,false)
+	_showcase(parent,east,2.65,PINK)
+	_showcase(parent,west,1.94,CYAN)
 	var exhibit := bake(parent,"StarPinball")
 	mount(exhibit,CABINET,east*Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*2.65),Vector3.ZERO))
 	mount(exhibit,CABINET,west*Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*1.94),Vector3.ZERO))
@@ -94,7 +94,7 @@ func _marquee(parent: Node3D) -> void:
 	place(PARTS,"Crown")
 	lettering(parent,"PINBALL ARENA",Vector3(0,2.38,0.169),0.278,ICE)
 
-func _showcase(parent: Node3D,pose: Transform3D,scale_factor: float,tint: Color,show_sign: bool) -> void:
+func _showcase(parent: Node3D,pose: Transform3D,scale_factor: float,tint: Color) -> void:
 	frame = pose*Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*scale_factor),Vector3.ZERO)
 	var apron := PackedVector2Array([Vector2(-0.79,-1.23),Vector2(0.79,-1.23),
 			Vector2(0.79,1.13),Vector2(0.61,1.31),Vector2(-0.61,1.31),Vector2(-0.79,1.13)])
@@ -109,10 +109,6 @@ func _showcase(parent: Node3D,pose: Transform3D,scale_factor: float,tint: Color,
 		for z: float in [-1.08,-0.41,0.33,1.02]:
 			post(Vector3(s*0.735,0,z),0.27,z>0.5)
 		beam(Vector3(s*0.735,0.249,-1.08),Vector3(s*0.735,0.249,1.02),0.029,GOLD)
-	if show_sign:
-		# A label uses world metres for type size and an unscaled transform.
-		frame = pose
-		lettering(parent,"STAR PINBALL",Vector3(0,0.13,1.321*scale_factor),0.23,ICE)
 	frame = Transform3D.IDENTITY
 
 func _threshold() -> void:

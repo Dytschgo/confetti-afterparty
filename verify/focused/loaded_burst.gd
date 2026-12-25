@@ -117,7 +117,7 @@ func _trial(path: String, stage: int, low: bool, control := false) -> void:
 		if before[c]>0 and g.field.remaining[c]==0:
 			bare[c] = true
 	var largest := _largest(bare.duplicate())
-	var express := 504 if apron else 507
+	var express := 540 if apron else 507
 	t.check(bare.size()==(express if stage else (82 if edge else 74)) and largest==(express if stage else (67 if edge else 57)),"connected cleared floor matches the active sweep")
 	var socket := g.flight_target()
 	var confirmed := true

@@ -37,6 +37,13 @@ func _ready() -> void:
 	if page.is_empty():
 		hide()
 
+## Builds the pause page once and puts it away, before anybody asks for it.
+func rehearse(j: Journey) -> void:
+	set_block_signals(true)
+	open_pause(j)
+	close_menu()
+	set_block_signals(false)
+
 func close_menu() -> void:
 	hide()
 	page = ""

@@ -130,6 +130,7 @@ func setup(venue: Node3D, ledger, environment: Environment, low: bool, still: bo
 	_lay_tiles()
 	_dress_stage()
 	_hang_lamps()
+	_dress_wall()
 	_mark_aim()
 	for pool in _venue.pools:
 		_fills.append(pool.light_energy)
@@ -412,18 +413,19 @@ func _mark_aim() -> void:
 
 
 ## One thing to do and what it gives.
-func goal(blowing: bool) -> String:
+func goal(blowing: bool, facing := false) -> String:
 	if gusting:
 		return "Wait for the wind: the paper is coming down"
 	if blowing:
-		return "Turn to the runway: 240 pieces land there"
+		return ("Watch the runway: 240 pieces land there" if facing
+			else "Turn to the runway: 240 pieces land there")
 	if not _ledger.ending:
 		if _ledger.fan:
 			return "Sweep the lit runway: $1 a piece  ·  %d" % _ledger.lane_left()
 		if _ready_to_blow():
 			return "Switch on the fan: 240 pieces in one line"
 		if not _ledger.relic:
-			return "Sweep the big pile left: a skate, more speed"
+			return "Sweep the big pile left: a skate, +10% speed"
 		if not tiles_done:
 			return "Uncover the glass dance tiles: $%d tip" % TIP
 		if not _ledger.remote:
@@ -659,6 +661,75 @@ func _part(kind: String, at: Vector3, ink := Color.WHITE, parent: Node3D = self)
 	node.set_instance_shader_parameter(&"ink", ink)
 	parent.add_child(node, true)
 	return node
+
+
+## The long west wall, one bay between two sconces at a time: framed records
+## and the neon over the dance tiles.
+func _dress_wall() -> void:
+	const FACE := -12.23
+	var brass := _finish(Color("b98237"), 0.85, 0.34)
+	var board := _finish(Color("10181f"), 0.0, 0.62)
+	var frames := []
+	var backs := []
+	var discs := {}
+	for bay: float in [-2.0, 6.0]:
+		for i in 3:
+			var at := Vector3(FACE, 2.62, bay + (i - 1) * 1.08)
+			frames.append(Transform3D(Basis.from_scale(Vector3(0.05, 1.20, 0.94)), at))
+			backs.append(Transform3D(Basis.from_scale(Vector3(0.05, 1.11, 0.85)), at + Vector3(0.012, 0, 0)))
+			var vinyl: Color = [Color("e2a93f"), Color("c9d2d6"), Color("e0557f")][(i + int(bay > 0.0)) % 3]
+			var face := at + Vector3(0.045, 0.10, 0)
+			var up := Basis(Vector3.BACK, -PI / 2)
+			for ring: Array in [[vinyl, 0.36, 0.0], [vinyl.darkened(0.45), 0.262, 0.004], [vinyl, 0.250, 0.006], [vinyl.darkened(0.45), 0.186, 0.008],
+					[vinyl, 0.174, 0.010], [Color("171b22"), 0.118, 0.012], [Color("f3e2bd"), 0.092, 0.014], [Color("171b22"), 0.016, 0.016]]:
+				if not discs.has(ring[0]):
+					discs[ring[0]] = []
+				discs[ring[0]].append(Transform3D(up * Basis.from_scale(Vector3(ring[1], 0.012, ring[1])), face + Vector3(ring[2], 0, 0)))
+			frames.append(Transform3D(Basis.from_scale(Vector3(0.03, 0.10, 0.34)), at + Vector3(0.035, -0.43, 0)))
+	var sign := Vector3(FACE, 2.72, 2.0)
+	frames.append(Transform3D(Basis.from_scale(Vector3(0.05, 1.36, 3.06)), sign))
+	backs.append(Transform3D(Basis.from_scale(Vector3(0.05, 1.27, 2.97)), sign + Vector3(0.012, 0, 0)))
+	var box := BoxMesh.new()
+	_hang(box, brass, frames)
+	_hang(box, board, backs)
+	var disc := CylinderMesh.new()
+	disc.top_radius = 1.0
+	disc.bottom_radius = 1.0
+	disc.height = 1.0
+	disc.radial_segments = 48
+	disc.rings = 0
+	for vinyl: Color in discs:
+		_hang(disc, _finish(vinyl, 0.55, 0.30), discs[vinyl])
+	for line: Array in [["DANCE", 0.0098, 0.16, ROSE], ["UNTIL IT IS CLEAN", 0.0030, -0.42, AQUA]]:
+		var neon: Label3D = _venue.sign_text(line[0], sign + Vector3(0.05, line[2], 0), line[3].lightened(0.35), line[1], PI / 2)
+		neon.outline_modulate = line[3].darkened(0.35)
+		neon.outline_size = 10
+
+
+static func _finish(tint: Color, metal: float, rough: float) -> StandardMaterial3D:
+	var finish := StandardMaterial3D.new()
+	finish.albedo_color = tint
+	finish.metallic = metal
+	finish.roughness = rough
+	# Dark walls light nothing. A little of its own keeps the colour readable.
+	finish.emission_enabled = true
+	finish.emission = tint
+	finish.emission_energy_multiplier = 0.16
+	return finish
+
+
+func _hang(mesh: Mesh, finish: Material, poses: Array) -> void:
+	var many := MultiMesh.new()
+	many.transform_format = MultiMesh.TRANSFORM_3D
+	many.mesh = mesh
+	many.instance_count = poses.size()
+	for i in poses.size():
+		many.set_instance_transform(i, poses[i])
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = many
+	node.material_override = finish
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
 
 
 func _lay_tiles() -> void:

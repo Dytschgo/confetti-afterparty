@@ -27,6 +27,8 @@ const COOLING := 9.0         # seconds the paper stays warm after the pour
 const SUN_AT := Vector3(-3.3,4.72,-6.95)
 const CALL_SECONDS := 50.0
 const SPARKLES := 2200
+## Where the second load comes down the deepest: the lifting bay.
+const EAST := Vector2(8.6,-1.6)
 var foley: Foley
 var _rig := Node3D.new()
 var _pot: Node3D
@@ -536,7 +538,7 @@ func goal() -> String:
 	if _clean:
 		return ""
 	if _wave >= 0:
-		return "Watch the pour: a new load of confetti"
+		return "Watch the pour: a new load of confetti" if _wave == 0 else "Go east: the last load lands there"
 	if host.forge and host.forge.mask != 7 and _released == 0:
 		return ["Clear a seal: light the crucible","Clear a seal: roll the crucible in",
 			"Clear the last seal: Shockwave +1 m"][host.forge.count_lit()]
@@ -549,9 +551,11 @@ func goal() -> String:
 
 ## Where the goal line points, or infinity when it has no single place.
 func waypoint() -> Vector2:
-	if _clean or _wave >= 0:
+	if _clean or _wave == 0:
 		return Vector2.INF
 	var here := Vector2(host.eye.position.x,host.eye.position.z)
+	if _wave > 0:
+		return EAST if here.distance_to(EAST) > 3.0 else Vector2.INF
 	if host.forge and host.forge.mask != 7 and _released == 0:
 		var best := Vector2.INF
 		for i in 3:

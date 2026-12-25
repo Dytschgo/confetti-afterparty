@@ -228,7 +228,7 @@ var _mist: MeshInstance3D
 var _bolts: Array[MeshInstance3D] = []
 var _bolt_mat: StandardMaterial3D
 var _floor_mat: ShaderMaterial
-var _brickwork: Array[MeshInstance3D] = []
+var _brickwork: Array[GeometryInstance3D] = []
 var _bolt_time := 0.0
 var _next_bolt := 5.0
 var _storm := 1.0
@@ -526,49 +526,55 @@ func _build_ruins() -> void:
 		var mat := arcade.surface_get_material(i)
 		if mat != null and mat.resource_name.begins_with("RW_Glass"):
 			glass = i
-	for i in 20:
-		if i == 13 or i == 17:
-			continue
-		var a := TAU * float(i) / 20.0
-		var bay := MeshInstance3D.new()
-		bay.mesh = arcade
-		bay.name = "BoilerBay%d" % i
-		bay.position = Vector3(cos(a) * RUIN_RADIUS, 0, sin(a) * RUIN_RADIUS)
-		bay.rotation.y = -a - PI * 0.5
-		bay.scale = Vector3(-1.0 if i % 2 else 1.0, _rng.randf_range(0.81, 1.32), 1.0)
-		bay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if glass >= 0:
-			bay.set_surface_override_material(glass, _window_mat)
-		add_child(bay)
-		var detail := MeshInstance3D.new()
-		detail.mesh = bricks
-		detail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		bay.add_child(detail)
-		_brickwork.append(detail)
+	if glass >= 0:
+		arcade = arcade.duplicate()
+		arcade.surface_set_material(glass, _window_mat)
+	# A quarter of the ring at a time, so that what is behind the camera stays
+	# undrawn. Every second bay is mirrored: those need a mirrored parent.
+	for quarter in 4:
+		for mirrored: bool in [false, true]:
+			var poses: Array[Transform3D] = []
+			for i in range(quarter * 5, quarter * 5 + 5):
+				var tall := _rng.randf_range(0.81, 1.32)
+				if i == 13 or i == 17 or (i % 2 == 1) != mirrored:
+					continue
+				var a := TAU * float(i) / 20.0
+				var turn := Basis(Vector3.UP, -a - PI * 0.5) * Basis.from_scale(Vector3(-1.0 if mirrored else 1.0, tall, 1.0))
+				poses.append(Transform3D(turn, Vector3(cos(a) * RUIN_RADIUS, 0, sin(a) * RUIN_RADIUS)))
+			var flip := Transform3D(Basis.from_scale(Vector3(-1, 1, 1)) if mirrored else Basis.IDENTITY)
+			_row(arcade, poses, flip).name = "BoilerBays%d%s" % [quarter, "Mirrored" if mirrored else ""]
+			_brickwork.append(_row(bricks, poses, flip))
 	_build_chimneys()
+
+## Draws one mesh at all these places at once.
+func _row(mesh: Mesh, poses: Array[Transform3D], flip := Transform3D.IDENTITY) -> MultiMeshInstance3D:
+	var many := MultiMesh.new()
+	many.transform_format = MultiMesh.TRANSFORM_3D
+	many.mesh = mesh
+	many.instance_count = poses.size()
+	for i in poses.size():
+		many.set_instance_transform(i, flip.affine_inverse() * poses[i])
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = many
+	node.transform = flip
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	return node
 
 func _build_chimneys() -> void:
 	var kit := CHIMNEY_SCENE.instantiate()
 	var stack := (kit.find_child("BrokenStack", true, false) as MeshInstance3D).mesh
 	var courses := (kit.find_child("ClinkerCourses", true, false) as MeshInstance3D).mesh
 	kit.free()
+	var poses: Array[Transform3D] = []
 	for deg: float in [205.0, 250.0, 318.0, 345.0, 30.0, 140.0]:
 		var a := deg_to_rad(deg)
 		var dist := _rng.randf_range(46.0, 54.0)
-		var chimney := MeshInstance3D.new()
-		chimney.mesh = stack
-		chimney.position = Vector3(cos(a) * dist, 0, sin(a) * dist)
-		chimney.rotation = Vector3(_rng.randf_range(-0.04, 0.04), -a - PI * 0.5, _rng.randf_range(-0.075, 0.075))
-		chimney.scale.y = _rng.randf_range(0.87, 1.22)
-		chimney.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(chimney)
-		var detail := MeshInstance3D.new()
-		detail.mesh = courses
-		detail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		chimney.add_child(detail)
-		_brickwork.append(detail)
+		var lean := Basis.from_euler(Vector3(_rng.randf_range(-0.04, 0.04), -a - PI * 0.5, _rng.randf_range(-0.075, 0.075)))
+		var chimney := Transform3D(lean * Basis.from_scale(Vector3(1, _rng.randf_range(0.87, 1.22), 1)), Vector3(cos(a) * dist, 0, sin(a) * dist))
+		poses.append(chimney)
 		var smoke := CPUParticles3D.new()
-		smoke.position = chimney.transform * Vector3(0, 30.4, 0)
+		smoke.position = chimney * Vector3(0, 30.4, 0)
 		smoke.amount = 26
 		smoke.lifetime = 7.0
 		smoke.direction = Vector3(0.3, 1, 0)
@@ -596,6 +602,8 @@ func _build_chimneys() -> void:
 		smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(smoke)
 		_smoke.append(smoke)
+	_row(stack, poses)
+	_brickwork.append(_row(courses, poses))
 
 func _build_clockwheel() -> void:
 	var a := deg_to_rad(300.0)

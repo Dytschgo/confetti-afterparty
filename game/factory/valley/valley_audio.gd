@@ -41,6 +41,10 @@ var _later: Array[Array] = [] # [seconds left, cue, pitch, trim]
 const AWAKEN := "res://assets/audio/boss/score_awaken.ogg"
 const AWAKEN_DIP_DB := 2.0
 var _awaken: AudioStreamPlayer
+## Wind over the mountains, in place of the hotel's room tone.
+const AIR := preload("res://assets/audio/encore/polar.wav")
+const AIR_DB := -5.0
+var _air: AudioStreamPlayer
 
 
 ## Loads the recordings, a part per picture while the loading card shows.
@@ -50,6 +54,7 @@ func build() -> void:
 			and not get_tree().has_meta("record_room_mix"):
 		return
 	campaign = Sounds.new()
+	campaign.hotel_tone = false
 	await Card.beat("sounds made", true)
 	add_child(campaign)
 	await Card.beat("sounds", true)
@@ -99,6 +104,12 @@ func build() -> void:
 	_mill.max_distance = 60.0
 	_mill.max_db = 0.0
 	add_child(_mill)
+	_air = AudioStreamPlayer.new()
+	_air.bus = &"Ambience"
+	_air.stream = AIR
+	_air.pitch_scale = 1.12
+	add_child(_air)
+	_air.play()
 	set_volume(volume)
 	campaign.set_active(true)
 
@@ -185,6 +196,8 @@ func _local_db() -> float:
 
 
 func _sync_local_volume() -> void:
+	if _air != null:
+		_air.volume_db = linear_to_db(maxf(0.0001, volume)) + AIR_DB - 8.0 * _speech_mix
 	var db := _local_db()
 	if _awaken != null:
 		_awaken.volume_db = linear_to_db(maxf(0.0001, volume)) - AWAKEN_DIP_DB * _speech_mix
@@ -396,6 +409,7 @@ func suspend(value: bool) -> void:
 		_collector.pause()
 	_rain.stream_paused = value
 	_mill.stream_paused = value
+	_air.stream_paused = value
 	if _awaken != null:
 		_awaken.stream_paused = value
 	for p in _local_voices:

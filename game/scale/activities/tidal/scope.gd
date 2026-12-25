@@ -125,7 +125,7 @@ func refresh() -> void:
 	elif g.won:
 		_accent = MINT
 		reading = _result if not _result.is_empty() else (("Replay complete   ·   " + WIN_LINES[site]) if _replay else WIN_LINES[site])
-		_action = "E / Enter  Return to the Observatory   ·   Esc  Leave"
+		_action = "E / Enter  Return to the Observatory"
 	if _status != reading:
 		_status = reading
 		var mode := "Replay. " if _replay else ""
@@ -171,7 +171,7 @@ func _draw() -> void:
 		Trials.Site.WRECK:
 			_draw_chart(g)
 	var badge := deco_badge(site, Trials.NAMES[site].to_upper(), BRASS, _replay, LILAC)
-	var exits := deco_exits("E  Return   ·   Esc  Leave" if g.won else "R  Retry   ·   Esc  Leave", _accent)
+	var exits := deco_exits("Esc  Leave" if g.won else "R  Retry   ·   Esc  Leave", _accent)
 	var fill: float = g.progress()
 	deco_header(badge.end.x, exits.position.x, OBJECTIVES[site], g.goal, fill, MINT if g.won else BRASS,
 		_detail, MINT if g.won else PEARL, BRASS, SLOT)
@@ -180,8 +180,8 @@ func _draw() -> void:
 
 
 func _draw_viewfinder(g) -> void:
-	var inset := Vector2(size.x * 0.1, size.y * 0.16)
-	var r := Rect2(inset, size - inset * 2.0)
+	# Clear of the captions under the name plate and of the photo list.
+	var r := Rect2(size * Vector2(0.25, 0.28), size * Vector2(0.5, 0.52))
 	var stars: int = _view.get("stars", 0)
 	var tone := MINT if stars >= 3 else (BRASS if stars == 2 else Color(PEARL, 0.75))
 	var arm := 34.0

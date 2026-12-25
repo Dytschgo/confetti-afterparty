@@ -63,7 +63,7 @@ def build(commit, version, tests):
         run("git", "checkout", "-q", "HEAD", "--", "default_bus_layout.tres", cwd=source)
         if tests:
             step("all tests")
-            print(run(sys.executable, "scripts/check_all.py", "--jobs", "4", cwd=source)[-400:])
+            print(run(sys.executable, "scripts/check_all.py", "--jobs", "6", cwd=source)[-400:])
         step("export")
         exe = out / "ConfettiAfterparty.exe"
         run(GODOT, "--headless", "--path", source, "--export-release", "Windows Desktop", exe)

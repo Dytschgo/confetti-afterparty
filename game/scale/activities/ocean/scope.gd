@@ -145,7 +145,7 @@ func _draw() -> void:
 		_draw_island()
 		return
 	var badge := deco_badge(index, Trials.NAMES[index].to_upper(), STEEL.lightened(0.35), _replay, GOLD)
-	var exits := deco_exits("E  Return   ·   Esc  Leave" if _game.won else "R  Retry   ·   Esc  Leave", STEEL.lightened(0.35))
+	var exits := deco_exits("Esc  Leave" if _game.won else "R  Retry   ·   Esc  Leave", STEEL.lightened(0.35))
 	var count := _game.goal()
 	var fill := 1.0 if _game.won else float(_score) / float(maxi(1, count))
 	deco_header(badge.end.x, exits.position.x, AIM[index], count, fill, GREEN,
@@ -161,7 +161,7 @@ func _draw_island() -> void:
 	_draw_wind(deck)
 	_draw_pennant(deck.position)
 	_draw_gates(deck.position.y)
-	var exits := deco_parse("E  Return   ·   Esc  Leave" if _game.won else "R  Retry   ·   Esc  Leave")
+	var exits := deco_parse("Esc  Leave" if _game.won else "R  Retry   ·   Esc  Leave")
 	var width := _deco_row_w(exits, 13, 15) + 32.0
 	var pill := Rect2(deck.end.x - width, deck.position.y, width, 38.0)
 	deco_plate(pill, DECO_BRASS)

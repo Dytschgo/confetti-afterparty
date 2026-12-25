@@ -100,6 +100,15 @@ func setup(venue: Node3D, field, environment: Environment, low: bool, still: boo
 	restore()
 
 
+## A new shift lays new paper: the finds lie under that, not under the old floor.
+func bind(field) -> void:
+	_field = field
+	for id: StringName in FINDS:
+		_ids[id] = _nearest(SPOTS[id])
+		_fit_halo(id)
+	restore()
+
+
 func set_quality(low: bool, still: bool) -> void:
 	_low = low
 	_still = still
@@ -201,7 +210,7 @@ func tick(delta: float, sound: Node) -> void:
 		if level[i] == want:
 			continue
 		if level[i] == RESTING[i] and want > level[i]:
-			sound._play_world(&"lobby_light", STEP_SOUNDS[i], 2.2 if i == 4 else 0.62)
+			sound._play_world(&"lobby_light", STEP_SOUNDS[i], 0.8 if i == 4 else 0.62)
 		level[i] = move_toward(level[i], want, delta / (2.6 if i == 4 else 1.3))
 		_ink_dirty = true
 	if _ink_dirty:
@@ -431,13 +440,13 @@ func _dress_party() -> void:
 	_part("Stub", Vector3(8.80, 4.75, -5.9), 0.0, _paper_party)
 	# Left hanging: curls from the ceiling, balloons that still have some air.
 	var curls := [Vector3(-3.4, 5.27, 1.6), Vector3(3.1, 5.27, 0.2), Vector3(-1.9, 5.27, -4.6), Vector3(5.9, 5.27, -1.7),
-		Vector3(-6.3, 5.27, -1.0), Vector3(1.7, 5.27, 3.4), Vector3(-5.4, 5.27, 3.6)]
+		Vector3(-6.3, 5.27, -1.0), Vector3(1.3, 5.27, 2.7), Vector3(-5.4, 5.27, 3.6)]
 	for i in curls.size():
 		_part("Curl" if i % 2 else "CurlTeal", curls[i], i * 1.3, _paper_party)
 	var inks := [Color("cf5746"), Color("e8b34f"), Color("2f7674"), Color("f1dfbd")]
 	var clusters := [Vector3(2.62, 1.92, 1.28), Vector3(3.22, 2.02, 1.52), Vector3(2.98, 2.20, 1.24),
-		Vector3(-6.60, 2.04, -8.02), Vector3(-6.78, 2.24, -8.16), Vector3(-2.80, 2.02, -8.02), Vector3(-2.62, 2.20, -8.16),
-		Vector3(6.4, 5.03, 1.0), Vector3(-2.8, 5.03, -1.3), Vector3(-3.15, 5.03, -1.1)]
+		Vector3(-6.50, 1.98, -8.00), Vector3(-6.90, 2.26, -8.16), Vector3(-2.90, 1.96, -8.00), Vector3(-2.50, 2.24, -8.16),
+		Vector3(6.4, 5.03, 1.0), Vector3(-2.72, 5.03, -1.32), Vector3(-3.2, 5.03, -1.08)]
 	for i in clusters.size():
 		var hung := Node3D.new()
 		add_child(hung)
@@ -473,12 +482,7 @@ func _dress_finds() -> void:
 	_machine.position = Vector3(Access.DEMO_VAC.x, 0.0, Access.DEMO_VAC.y)
 	_machine.rotation.y = 0.55
 	for id: StringName in FINDS:
-		var reach := 0.0
-		for piece: int in _ids[id]:
-			reach = maxf(reach, SPOTS[id].distance_to(_field.points[piece]))
 		var ring := TorusMesh.new()
-		ring.inner_radius = reach + 0.10
-		ring.outer_radius = reach + 0.135
 		ring.rings = 72
 		ring.ring_segments = 4
 		var ink := StandardMaterial3D.new()
@@ -493,3 +497,13 @@ func _dress_finds() -> void:
 		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(halo)
 		_halo[id] = halo
+		_fit_halo(id)
+
+
+func _fit_halo(id: StringName) -> void:
+	var reach := 0.0
+	for piece: int in _ids[id]:
+		reach = maxf(reach, SPOTS[id].distance_to(_field.points[piece]))
+	var ring: TorusMesh = _halo[id].mesh
+	ring.outer_radius = reach + 0.135
+	ring.inner_radius = reach + 0.10

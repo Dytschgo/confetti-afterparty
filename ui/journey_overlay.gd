@@ -68,18 +68,9 @@ func setup(j: Journey, h: ShiftHUD, callback: Callable) -> void:
 		RenderingServer.frame_post_draw.connect(_warm_shop, CONNECT_ONE_SHOT)
 
 func _warm_shop() -> void:
-	const PAGE := "res://ui/campaign_shop.gd"
 	var tree := get_tree()
 	await tree.process_frame
-	# Reading the page's script took 0.15 s in one picture.
-	var script: Script
-	if not ResourceLoader.has_cached(PAGE):
-		while Skills.reading():
-			await tree.process_frame
-		if Skills.read_aside(tree, PAGE, "Script"):
-			while Skills.reading():
-				await tree.process_frame
-			script = ResourceLoader.load_threaded_get(PAGE)
+	var script := await _read_script(tree, "res://ui/campaign_shop.gd")
 	if not is_inside_tree():
 		return
 	await tree.process_frame
@@ -88,6 +79,39 @@ func _warm_shop() -> void:
 	if not shop.visible:
 		shop.warm_machine(game)
 	_prefetch_affordable()
+	# The first Esc took a tenth of a second for the same reason.
+	script = await _read_script(tree, "res://ui/campaign_menus.gd")
+	if not is_inside_tree():
+		return
+	_ensure_menus(script)
+	await tree.process_frame
+	if is_inside_tree() and mode.is_empty():
+		menus.rehearse(game)
+
+
+## Reads a page's script beside the picture. In one go it took 0.15 s.
+func _read_script(tree: SceneTree, path: String) -> Script:
+	if ResourceLoader.has_cached(path):
+		return load(path)
+	while Skills.reading():
+		await tree.process_frame
+	if not Skills.read_aside(tree, path, "Script"):
+		return null
+	while Skills.reading():
+		await tree.process_frame
+	return ResourceLoader.load_threaded_get(path)
+
+
+func _ensure_menus(script: Script = null) -> void:
+	if menus:
+		return
+	if not script:
+		script = load("res://ui/campaign_menus.gd")
+	menus = script.new()
+	controls.add_child(menus)
+	menus.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menus.action.connect(func(id,value): action.emit(id,value))
+	menus.menu_cue.connect(menu_cue.emit)
 
 func _ensure_shop(script: Script = null) -> void:
 	if shop != null:
@@ -290,12 +314,7 @@ func show_page(page: String, where := -1, shot_context: Dictionary = {}, suggest
 			game.seen_drive = maxi(game.seen_drive,game.unseen_drive())
 		opening_shop = false
 	else:
-		if menus == null:
-			menus = load("res://ui/campaign_menus.gd").new()
-			controls.add_child(menus)
-			menus.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			menus.action.connect(func(id,value): action.emit(id,value))
-			menus.menu_cue.connect(menu_cue.emit)
+		_ensure_menus()
 		match page:
 			"pause": menus.open_pause(game)
 			"settings": menus.open_settings(game)

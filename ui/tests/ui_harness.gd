@@ -550,7 +550,7 @@ func _walkthrough() -> void:
 	s.unload_progress = 0.42
 	s.timed_unload = true
 	s.prompt = "Unloading • stay in range"
-	s.notice = "Disco Skate found · 10% faster on foot"
+	s.notice = "Disco Skate   ·   +10% speed, +15 bag"
 	s.relic = true
 	s.remote = true
 	s.fan = true

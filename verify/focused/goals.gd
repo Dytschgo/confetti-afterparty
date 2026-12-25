@@ -18,12 +18,12 @@ func _initialize() -> void:
 
 ## Counts at the end are a reading, not words.
 func _words(text: String) -> String:
-	return RegEx.create_from_string("\\s+·?\\s*[\\d.k]+(/\\d+| of 3 won)?$").sub(text, "")
+	return RegEx.create_from_string("\\s+·?\\s*[\\d.k]+(/\\d+)?$|\\s+·\\s+game \\d of 3$").sub(text, "")
 
 
-## The name of a game and what three wins give may use the second line.
+## The name of a game and what three of them give may use the second line.
 func _good(text: String, where: String) -> void:
-	t.check(":" in text and _words(text).length() <= LIMIT + (3 if "win 3" in text else 0) and not "J  " in text,
+	t.check(":" in text and _words(text).length() <= LIMIT + (3 if "of 3" in text else 0) and not "J  " in text,
 		"%s: '%s' is an action with its prize in %d characters" % [where, text, _words(text).length()])
 
 

@@ -102,7 +102,7 @@ func restore(data: Dictionary) -> bool:
 		return false
 	placed = int(data.get("gallery_mask",0))
 	found = int(data.get("gallery_found",placed))
-	_gallery.restore(placed)
+	_gallery.restore(placed,found)
 	for i in 3:
 		if _motions[i]:
 			_motions[i].kill()
@@ -307,10 +307,11 @@ func interact(eye: Camera3D) -> bool:
 	if pos.x <= RUNNER_X:
 		found |= bit
 		_exposed &= ~bit
+		_gallery.restore(placed,found)
 		_lift(id,eye)
 	else:
 		placed |= bit
-		_gallery.restore(placed)
+		_gallery.restore(placed,found)
 		_seat(id)
 		if ballroom:
 			ballroom.hang(id)
@@ -323,7 +324,7 @@ func prompt(eye: Camera3D) -> String:
 	var id := _target(eye,pos)
 	if id < 0:
 		return ""
-	return ("E  Hang " if pos.x > RUNNER_X else "E  Pick up ") + Gallery.TITLES[id]
+	return ("E  Hang " if pos.x > RUNNER_X else "E  Pick up ") + ["the goose","the cat","the bulldog"][id]
 
 # Screen compass only. Follow the open east bays and the carpet through
 # the dividing walls, never the direct line through the balustrade.

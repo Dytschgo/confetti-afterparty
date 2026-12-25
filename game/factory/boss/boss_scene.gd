@@ -825,6 +825,11 @@ func _ready() -> void:
 	_rng.seed = 1212
 	_build_jobs = [_build_arena, _build_proprietor, _build_projectiles, _build_player,
 		_build_weapon, _build_audio, _build_hud]
+	for id: String in _ultra_list:
+		_build_jobs.append(_build_ultra.bind(id))
+	# Drawn once under the blackout or the loading card, at four moments.
+	for share: float in [0.2, 0.45, 0.7, 0.85, -1.0]:
+		_build_jobs.append(func() -> void: _ultras.rehearse(share))
 	if not staged:
 		start_encounter()
 
@@ -834,6 +839,13 @@ func prepare_next() -> void:
 	if not _build_jobs.is_empty():
 		var job: Callable = _build_jobs.pop_front()
 		job.call()
+
+func prepared() -> bool:
+	return _build_jobs.is_empty()
+
+func _build_ultra(id: String) -> void:
+	_ultras.prepare(id, _reduced)
+	_audio.prepare_ultra(id)
 
 func start_encounter() -> void:
 	if _built:

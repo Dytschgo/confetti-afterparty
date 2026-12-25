@@ -75,11 +75,11 @@ func audio() -> void:
 			check(bed.loop_mode == AudioStreamWAV.LOOP_FORWARD and bed.mix_rate == 44100, "loop flags %d" % i)
 		else:
 			check(bed is AudioStreamOggVorbis and bed.loop, "loop flag %d" % i)
-		var open: float = 0.8*0.4*(Encore.FOUNDRY_BED if i == 6 else 1.0)
+		var open: float = 0.8*0.78*(Encore.FOUNDRY_BED if i == 6 else 1.0)
 		fx.tick(0.6,false)
 		check(fx.ambience.playing and fx.ambience.stream == bed and is_equal_approx(fx.ambience.volume_linear,open), "bed %d" % i)
 		fx.tick(0.6,true)
-		check(is_equal_approx(fx.ambience.volume_linear,open*0.275), "duck")
+		check(is_equal_approx(fx.ambience.volume_linear,open*0.20/0.78), "duck")
 		if i >= 6:
 			var hit: AudioStreamOggVorbis = Encore.HITS[i-6]
 			fx.hit(i-6)

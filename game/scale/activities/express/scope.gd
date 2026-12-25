@@ -147,7 +147,7 @@ func refresh() -> void:
 			_detail = "PARCELS %d / %d   ·   ALL DELIVERED" % [g.score, _segments]
 		_accent = MINT
 		reading = _result if not _result.is_empty() else (("Replay complete   ·   " + WIN_LINES[g.site]) if _replay else WIN_LINES[g.site])
-		_action = "E / Enter  Return to Midnight Express   ·   Esc  Leave"
+		_action = "E / Enter  Return"
 	if _status != reading:
 		_status = reading
 		var mode := "Replay. " if _replay else ""
@@ -160,7 +160,7 @@ func _draw() -> void:
 		return
 	var idx := _game.site
 	var badge := deco_badge(idx, Trials.NAMES[idx].to_upper(), GOLD, _replay, AURORA)
-	var exits := deco_exits("E  Return   ·   Esc  Leave" if _game.won else "R  Retry   ·   Esc  Leave", _accent)
+	var exits := deco_exits("Esc  Leave" if _game.won else "R  Retry   ·   Esc  Leave", _accent)
 	deco_header(badge.end.x, exits.position.x, _objective(), _segments, _fill, MINT if _game.won else GOLD,
 		_detail, MINT if _game.won else IVORY, BRASS, SLOT_BG)
 	var strip := deco_controls(_action, _accent)

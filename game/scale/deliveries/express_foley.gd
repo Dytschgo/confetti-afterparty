@@ -63,7 +63,7 @@ func cue(id: String, at: Vector3, gain: float, pitch := 1.0, seconds := 0.0) -> 
 	p.play()
 
 func _attenuation(p: AudioStreamPlayer3D) -> float:
-	return maxf(0.58,_duck) if p.stream == CLIPS.whistle or p.stream == CLIPS.bell else _duck
+	return maxf(0.78,_duck) if p.stream == CLIPS.whistle or p.stream == CLIPS.bell else _duck
 
 func roll(at: Vector3, speed: float) -> void:
 	_rolling.position = at
@@ -77,7 +77,7 @@ func tick(delta: float) -> void:
 	if paused:
 		return
 	var speaking: bool = _game.commentator.playing or _game.cleaner.speaker.playing or _game.voices.is_speaking()
-	_duck = move_toward(_duck,0.28 if speaking else 1.0,delta/(0.06 if speaking else 0.35))
+	_duck = move_toward(_duck,0.52 if speaking else 1.0,delta/(0.06 if speaking else 0.35))
 	var level := clampf(_game.volume,0.0,1.0)
 	for i in VOICES:
 		if _players[i].playing:

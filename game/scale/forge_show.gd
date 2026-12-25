@@ -309,13 +309,18 @@ func _clear_of_plaque(site: Vector3) -> float:
 	return clampf(pin.end.y-sign.position.y,0.0,150.0) if pin.intersects(sign) else 0.0
 
 # Every frame, also while the tree is paused: the first picture counts.
-func _ready() -> void:
+func _enter_tree() -> void:
 	get_tree().process_frame.connect(_lift_pins)
+
+func _exit_tree() -> void:
+	get_tree().process_frame.disconnect(_lift_pins)
 
 func _lift_pins() -> void:
 	if not is_inside_tree():
 		return
 	for i in 3:
+		# They ignore depth, so a menu would not cover them.
+		_markers[i].layers = 0 if get_tree().paused else 1
 		if _markers[i].visible:
 			var lift := _clear_of_plaque(_markers[i].global_position)
 			_lifts[i] = lerpf(_lifts[i],lift,1.0-exp(-get_process_delta_time()*9.0)) if _aimed else lift

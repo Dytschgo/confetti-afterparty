@@ -131,12 +131,16 @@ func _walk(room: Room, d: Door, landing: Vector2) -> bool:
 	# the unobstructed aisle west of the service beacon to reach the exit.
 	var route: Array[Vector2] = [Vector2(0,8), Vector2(0,8.7)]
 	if to.y < 0:
-		route.append(Vector2(-6,8.7))
+		# The Express parks the collector on this side of the station.
+		if room._venue == Field.Plan.EXPRESS:
+			route.append_array([Vector2(0,6.15),Vector2(-6,6.15)] as Array[Vector2])
+		else:
+			route.append(Vector2(-6,8.7))
 		route.append(Vector2(-6,to.y))
 	else:
-		if room._venue == Field.Plan.EXPRESS and to.x > 0:
+		if room._venue == Field.Plan.EXPRESS and to.x < 0:
 			# The collector is parked beside the station here: pass in front.
-			route.append_array([Vector2(0,6.15),Vector2(5.4,6.15),Vector2(5.4,8.7)] as Array[Vector2])
+			route.append_array([Vector2(0,6.15),Vector2(-5.4,6.15),Vector2(-5.4,8.7)] as Array[Vector2])
 		route.append(Vector2(to.x,8.7))
 	route.append(to)
 	route.append(landing)

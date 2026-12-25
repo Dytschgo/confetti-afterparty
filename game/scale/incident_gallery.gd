@@ -18,6 +18,8 @@ const STORY := [
 	"Everybody went home.\nThe confetti stayed.\nSo did the broom.",
 ]
 const MISSING := "Missing since\nthe party.\nLook under\nthe paper."
+## While the player carries it.
+const HERE := ["Hang the\ngoose here.","Hang the\ncat here.","Hang the\nbulldog here."]
 const PLATE_LINES := ["THE\nPROCUREMENT","THE ANNUAL\nGENERAL MEETING","THE\nCONSEQUENCES"]
 const PLATE_AT := Vector3(-0.105,1.62,-1.80)
 var inspected := 0
@@ -184,14 +186,14 @@ func _plaque(model: Node, i: int) -> MeshInstance3D:
 	marker.add_child(rope)
 	return marker
 
-func restore(mask: int) -> void:
+func restore(mask: int, carried := 0) -> void:
 	inspected = mask & 7
 	for i in stories.size():
 		var hung := (inspected & (1 << i)) != 0
-		stories[i].text = STORY[i] if hung else MISSING
+		stories[i].text = STORY[i] if hung else (HERE[i] if carried & (1 << i) else MISSING)
 		var wide := stories[i].font.get_multiline_string_size(stories[i].text,HORIZONTAL_ALIGNMENT_CENTER,-1,64).x
 		stories[i].pixel_size = minf(0.060/64.0,0.58/wide)
-		stories[i].modulate = Color("ffe9bf") if hung else Color("8fa3a0")
+		stories[i].modulate = Color("ffe9bf") if hung or carried & (1 << i) else Color("8fa3a0")
 	for i in markers.size():
 		var done := (inspected & (1 << i)) != 0
 		var plate := markers[i]

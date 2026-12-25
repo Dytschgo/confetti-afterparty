@@ -212,9 +212,9 @@ func _prize_for(site: int) -> String:
 func _goal_for(site: int) -> String:
 	if PRIZES.has(_room) or _mask==Record.ALL:
 		return "Play %s: %s" % [NAMES[_room][site],_prize_for(site)]
-	# The part takes all three games. The 30 second boost of a single win is a
-	# different thing and has its own name on the result.
-	return "Play %s: win 3 for %s   ·   %d of 3 won" % [NAMES[_room][site],_prize_for(site),Record.count_done(_mask)]
+	# The part takes three different games. The 30 second boost of a single win
+	# is a different thing and has its own name on the result.
+	return "Play %s: %s   ·   game %d of 3" % [NAMES[_room][site],_prize_for(site),Record.count_done(_mask)+1]
 
 ## The part all three games have earned, until it is taken or put off with J.
 func prize_goal() -> String:
@@ -436,7 +436,11 @@ func try_enter() -> bool:
 	_hall.aim_indicator.hide()
 	_hall.iris.hide()
 	_hall.voices.set_active(false)
-	_hall.pages.subtitles.set_activity(true)
+	# The race keeps its lap plate and its drift scale there.
+	if _room == Record.NEON and _site == 1:
+		_hall.pages.subtitles.set_activity(true,236,90)
+	else:
+		_hall.pages.subtitles.set_activity(true)
 	_hall.music.set_ducked(_hall._audio.speaking())
 	_hall.notice_time = 0.0
 	_pause_room = _room == Record.EMBER and _site == 1 and _mapped() and _hall.room.is_processing()

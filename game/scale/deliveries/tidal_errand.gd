@@ -114,8 +114,10 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool) -> void:
 	_ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_ribbon)
 
-## Everything once in view, so that the shaders compile while the hall opens.
+## Everything drawn once, below the sea floor where nobody sees it, so that the
+## shaders compile while the hall opens.
 func rehearse(on: bool) -> void:
+	position.y = -40.0 if on else 0.0
 	if on:
 		_ring(_put(_shell))
 		_put(_bottle)
@@ -246,6 +248,7 @@ func _drape() -> void:
 		# Just short of the next whole number: that belongs to the next piece.
 		for corner: Array in [[a[0],a[2],i,0.0],[b[0],b[2],i+0.999,0.0],[b[1],b[2],i+0.999,1.0],
 				[a[0],a[2],i,0.0],[b[1],b[2],i+0.999,1.0],[a[1],a[2],i,1.0]]:
+			tool.set_normal(Vector3.UP)
 			tool.set_uv(Vector2(corner[2],corner[3]))
 			tool.add_vertex(Vector3(corner[0].x,corner[1],corner[0].y))
 	_ribbon.mesh = tool.commit()

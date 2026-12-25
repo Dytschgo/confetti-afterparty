@@ -24,7 +24,7 @@ func warm() -> void:
 
 func hotel(item: StringName, level: float, spent: bool, replay := false) -> void:
 	if item == &"skate":
-		_open(SKATE.instantiate(), "Disco Skate", "10% faster on foot", "You walk and sprint faster in every hall from now on. The bag holds 15 more pieces, too.", level, true, replay)
+		_open(SKATE.instantiate(), "Disco Skate", "+10% speed, +15 bag", "You walk and sprint faster in every hall from now on. The bag holds 15 more pieces, too.", level, true, replay)
 	elif spent:
 		_open(REMOTE.instantiate(), "Stage Remote", "Stage fan activated", "The fan swept the paper into the marked lane. Its work here is done.", level, true, replay)
 	else:

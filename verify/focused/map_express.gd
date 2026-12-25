@@ -80,10 +80,10 @@ func _paths() -> void:
 
 func _vehicle() -> void:
 	var v := Collector.new()
-	if not t.check(v.setup(Plan.park(STAGE),0.0,_ride_space) and v.mount(Vector2(2.3,8.4)) and v.step_off_point().is_finite(),
+	if not t.check(v.setup(Plan.park(STAGE),0.0,_ride_space) and v.mount(Vector2(-2.3,8.4)) and v.step_off_point().is_finite(),
 			"board and step off the Rail Collector from the service landing"):
 		return
-	t.check(_path([Plan.park(STAGE),Vector2(3.55,-0.5),area.landmarks.site_0],v),
+	t.check(_path([Plan.park(STAGE),Vector2(-3.55,-0.5),area.landmarks.site_0],v),
 			"all nine Collector probes clear the left throat and junction")
 	t.check(_path([AISLE,area.landmarks.site_1],v),
 			"all nine Collector probes clear the baggage approach")

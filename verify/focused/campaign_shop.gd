@@ -127,7 +127,7 @@ func _whole_ladder() -> void:
 	t.check(_button("AbilitiesTab").has_focus() and _button("Buy_find").visible and not _button("Buy_wide").visible,"direction keys open Skills")
 	t.check(not _button("Buy_annihilator").visible,"the classic journey has no plug-in skills")
 	_key(KEY_TAB)
-	t.check(_button("Buy_shock").has_focus() and shop._name.text=="Shockwave","Tab enters the list and shows what it lands on")
+	t.check(_button("Buy_find").has_focus() and shop._name.text=="Find","Tab enters the list and shows what it lands on")
 	_button("Buy_find").grab_focus()
 	requested = ""
 	_key(KEY_ENTER)

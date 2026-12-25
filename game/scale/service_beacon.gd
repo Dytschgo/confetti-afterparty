@@ -24,7 +24,7 @@ func setup(stage: int, title: String, low: bool, key := "G") -> void:
 	var foot := Plan.service(stage)
 	_stand.position = Vector3(foot.x,2.025,foot.y)
 	# Face the counter, where the player reads it.
-	_stand.rotation.y = atan2(0.5-foot.x,8.3-foot.y) if stage==Plan.EXPRESS else 0.62
+	_stand.rotation.y = atan2(-0.5-foot.x,8.3-foot.y) if stage==Plan.EXPRESS else 0.62
 	_type = Kit.font(680)
 	_accent = {4:Color("93e6ff"),7:Color("78ffe4"),8:Color("ffcf83")}[stage]
 	var enamel: Color = {4:Color("20294c"),7:Color("083749"),8:Color("4c1d35")}[stage]
@@ -108,7 +108,8 @@ func aim_point() -> Vector3:
 func facing(eye: Camera3D) -> bool:
 	# The unload slot is behind the player when reading this sign at the dock.
 	var ray := eye.global_position.direction_to(aim_point())
-	return -eye.global_basis.z.dot(ray) >= 0.62
+	# E is for the counter and the machine beside it unless they look at the sign.
+	return -eye.global_basis.z.dot(ray) >= 0.88
 
 func controls_changed() -> void:
 	_key_letter.text = Controls.label(_key)

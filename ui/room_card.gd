@@ -198,7 +198,10 @@ static func prepare(tree: SceneTree, room: int) -> void:
 	_ahead_room = room
 	_kept.clear()
 	_ahead.assign(Assets.LIST.get(room, []))
-	_ahead.append(HOTEL if room < 2 else (HALL if room < WORKS else FACTORY))
+	# The Works bring every script of the valley and the fight along. Read beside
+	# play they cost a frame of 90 ms, so they wait for the card.
+	if room < WORKS or live:
+		_ahead.append(HOTEL if room < 2 else (HALL if room < WORKS else FACTORY))
 	if not tree.process_frame.is_connected(_read_on):
 		tree.process_frame.connect(_read_on)
 
@@ -296,6 +299,8 @@ func _change(path: String, room: int) -> void:
 	await _fade(1.0, 0.16)
 	marks.append(["card", Time.get_ticks_usec()])
 	prepare(tree, room)
+	if path not in _ahead and path != _reading and path not in _kept:
+		_ahead.append(path)
 	var all := maxf(1.0, _ahead.size())
 	while not _ahead.is_empty() or not _reading.is_empty():
 		_progress = 0.5 * (1.0 - _ahead.size() / all)

@@ -97,7 +97,7 @@ func _draw() -> void:
 	var accent := TEAL if _lit else GOLD
 	var rim := Color("c9a066")
 	var badge := deco_badge(index,String(Trial.NAMES[index]).to_upper(),rim,_replay,TEAL)
-	var exits := deco_exits("E  Return   ·   Esc  Leave" if _game.won else "Esc  Leave",rim)
+	var exits := deco_exits("Esc  Leave" if _game.won else "Esc  Leave",rim)
 	deco_header(badge.end.x,exits.position.x,_heading(),_marks(),_fill,accent,"",WHITE,rim)
 	var strip := deco_controls(_action,accent)
 	deco_status(_status,accent,strip.position.y)

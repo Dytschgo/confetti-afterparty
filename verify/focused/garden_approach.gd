@@ -220,7 +220,7 @@ func _trip() -> bool:
 		await _tap(code)
 		t.check(g.eye.transform.is_equal_approx(before_ride) and not guard.discovered and j.kit.count==count
 				and not j.kit.belt.garden_claimed and not g.charge,"only E boards even in reach")
-	var expected_goal := "First ride charges Q" if unlocked else "First ride saves a Q charge"
+	var expected_goal := "First ride charges Q" if unlocked else "Ride the arch: a shortcut home"
 	t.check(g.link.goal()==expected_goal and g.hud.objective_label.text==expected_goal and not g.charge
 			and not j.kit.belt.garden_claimed and not j.kit.belt.snapshot().reserved,
 			"first ride describes only the next real benefit, no charge on approach")
@@ -230,7 +230,7 @@ func _trip() -> bool:
 	var stored := j.kit.belt.snapshot()
 	var credited: int = j.kit.belt.charge_cost() if unlocked else 0
 	if not t.check(guard.discovered and stored.garden and stored.reserved!=unlocked and g.charge==credited
-			and g.notice_time>0 and (g.notice.contains("Q charged") if unlocked else g.notice=="Q charge saved for Shockwave")
+			and g.notice_time>0 and (g.notice.contains("Q charged") if unlocked else g.notice==g.GARDEN_FOUND)
 			and g.eye.basis.is_equal_approx(basis)
 			and g._near_station() and guard.endpoint(g.eye.position)<0 and j.kit.count==count and j.kit.cash==cash
 			and j.kit.pending()==pending and j.milestone.lifetime==start,"one saved charge, no payment or camera rotation in transit"):
@@ -318,7 +318,7 @@ func _sell_on_landing() -> bool:
 		return false
 	g.set_physics_process(false)
 	var north: Vector2 = Pass.STOPS[0]
-	var expected := "Q charge saved for Shockwave"
+	var expected := "Glasshouse Express   ·   Garden pass found"
 	if charged:
 		expected = "Glasshouse Express   ·   Garden pass found"
 	elif unlocked:
@@ -374,15 +374,14 @@ func _buy_now(cash: int, count: int, pending: int) -> bool:
 	await _tap(KEY_B)
 	if not await _choose(g.pages.shop,"AbilitiesTab"):
 		return false
-	t.check(g.notice_time>0 and g.notice==g.GARDEN_RESERVED and j.kit.belt.snapshot().reserved,
+	t.check(g.notice_time>0 and g.notice==g.GARDEN_FOUND and j.kit.belt.snapshot().reserved,
 			"browsing before the first unlock preserves the reward")
 	if not await _choose(g.pages.shop,"Buy_shock"):
 		return false
 	await _tap(KEY_ESCAPE)
 	_step(1)
-	if not t.check(g.playing and not (g.notice_time>0 and g.notice==g.GARDEN_RESERVED)
-			and j.kit.cash==cash-150 and g.charge==g._charge_cost() and not j.kit.belt.snapshot().reserved,
-			"returning to the floor after the purchase retires the saved-charge notice"):
+	if not t.check(g.playing and j.kit.cash==cash-150 and g.charge==g._charge_cost() and not j.kit.belt.snapshot().reserved,
+			"returning to the floor after the purchase brings the saved charge"):
 		return false
 	if not await _resume_venue():
 		return false
