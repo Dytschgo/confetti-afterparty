@@ -1,0 +1,30 @@
+# Campaign bank V2
+
+Recipe 1 places a 4 × 4 m bank on the entry side of the dance floor, from X −5.25 to −1.25 m and Z 1.50 to 5.50 m. The player approaches from (−3.25, 6.35) and aims toward negative Z. The 1 × 3 m directed cut spans X −3.75 to −2.75 m and Z 2.50 to 5.50 m. The return gate at (0, 8.7), room entry at (0, 7.9), station apron at (−7.05, 6.4) and original central fan runway have clear approaches.
+
+The 1,380 campaign IDs remain the payout inventory. The bank claims 256 existing ordinary floor IDs. It first claims eligible loose paper within its footprint and fills the balance from existing donors in ascending ID order. The runway, fan, skate and remote retain their IDs and positions. Each payable bank ID supports one vertical band in a 2 × 2 group of quarter-meter columns. Heights vary with the room seed and the tile's position. Removing a band lowers all four columns and settles remaining bands downward in their original order. Each live column has contiguous support to the floor.
+
+## Runtime contract
+
+- Call `CampaignBank.setup(ledger.fields[1], ledger.seed_value, recipe_version)` after the normal room field and save have loaded. Recipe 1 is the default for shipped saves. The bank reads this room's existing mask of live IDs. Persist `RECIPE_VERSION` alongside the campaign seed and existing snapshot when wiring the bank into the runtime. Keep recipe 1 available for saves that use it. Invalid recipes or incompatible fields fail setup before attaching to the ledger.
+- Use `owns(id)` to exclude bank IDs from the legacy loose-paper renderer and pickup candidates. Keep those IDs in the canonical room field so its mask, room total and existing economy stay authoritative. Use the shared `BankView` for the solid body and surface folds. Every fold resolves to one live ID. The view removes accepted folds on the pickup signal and rebuilds the changed body or neighboring faces within the normal chunk budget.
+- Call `aim(camera_position, direction, horizontal_reach)` for hand or vacuum rays. Each hit contains its canonical ID, occupied slot, exposed face and world-space impact. Verify that venue geometry allows the ray before passing it to the bank. `exposed_ids(hits, limit)` returns unique IDs in ray order. Use the current face positions from the first accepted hit per ID if the pickup animation needs a launch position. Several faces or support slots can resolve to the same ID.
+- Pass candidate hits, free bag capacity capped by the tool, and a synchronous ledger callback to `take_hits(hits, limit, commit)`. Use the callback to remove only the supplied IDs with the existing `PaperField.remove()` and update bag and pending cash in that transaction. The bank reads the mask after the callback, lowers every affected tile, emits change signals, and returns the IDs accepted by the mask. Start pickup effects and checkpoint after the call returns. Reject bank collection during unloading and fan motion using the existing controller gates. Repeated observations of the same spent ID return nothing.
+- Use `can_stand_at()` and `can_walk_axis()` alongside the venue's collision checks. The latter sweeps a clearance circle along one horizontal axis. After loading the save and rebuilding the bank, pass a blocked position to `safe_position()` for the closest clear service waypoint. Apply any relocation before enabling input. The settled fan uses the existing fan flag and placement recipe. The bank has no fan IDs or relocation log.
+
+The recipe and the existing room mask are sufficient to rebuild the same supported shape. The model stores no additional persistent per-piece payload. Derived lookup arrays contain 1,024 bytes for the 256 owner IDs and 5,520 bytes for the owner tile lookup over 1,380 IDs. The four visual chunks reuse V1's two-rebuild budget. A ray visits at most 64 slots, and a slot resolves by scanning at most four bands. A pickup changes at most four columns. Chunk work and GPU timing still need measurement on the integrated candidate.
+
+## Silent proof
+
+```powershell
+& $Godot --headless --audio-driver Dummy --path . --script res://verify/focused/campaign_bank.gd
+& $Godot --headless --audio-driver Dummy --path . --script res://verify/focused/buried_bank.gd
+```
+
+Seed 4819 starts with a 2.40 m crest, 256 occupied columns, 140 above-eye cells, 3,728 supported slots and 123 distinct visible folds. The modeled cutter route checks standing +30° side aim, downward top aim, walking clearance and a temporary save halfway through the first row. The complete strip clears to 0.00 m across all 48 columns and pays for 48 IDs in 12 modeled pulses. At the basic tool cadence that gives 21.05 IDs/s during collection and 3.41 active seconds including modeled walking to the far end. The test verifies geometry and uses the real save and unload paths. The existing gameplay controller does not yet implement the directed rays or the bank collision.
+
+The test reconstructs the same partial shape and pickup trace after disk reload, counts every live and spent room ID, credits $96 once, and confirms all 240 fan IDs survive a settled reload with the original lane destinations. It also reads a shipped-format save with held paper, paid cash and a position inside the new footprint. Seeds 212 and 7401 independently check recipe construction and ID conservation.
+
+The capacity fixture reserves the first bank, runway, fan and objective areas in the frozen 82 × 54 scoring grid. It adds 130 unassigned campaign IDs, each standing for 14 supported layers over a 1 m square. Together with the first bank's above-eye cells, that gives 2,220 of 4,428 above-eye cells and at least 31,080 support slots. This is a geometric and ID-budget proof. The actual larger layout, navigation, visual density and cutter feel still need evidence.
+
+Level 2 still requires the main, ledger and paper-renderer wiring, a normal-input exported cut and save walkthrough, inspection on Normal and Low, and a fixed-footprint run measuring chunk budget and end-to-end timings. The model and fixture ran headless with Dummy audio.

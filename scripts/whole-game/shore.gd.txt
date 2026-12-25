@@ -1,0 +1,108 @@
+# Append after the shared passages prefix, immediately before func marine().
+# Stage only the fresh contract and equipment. W drives all translation.
+func shore_walk(dest: Vector2) -> bool:
+	var gap := dest - Vector2(g.eye.position.x,g.eye.position.z)
+	if gap.length() <= 0.07:
+		return true
+	await aim(Vector3(dest.x,g.eye.position.y-0.13*gap.length(),dest.y),32)
+	if failed:
+		return false
+	key(KEY_W,true)
+	for step in 240:
+		gap = dest - Vector2(g.eye.position.x,g.eye.position.z)
+		if failed or gap.length() <= 0.07:
+			break
+		await advance()
+	key(KEY_W,false)
+	if failed or gap.length() > 0.07:
+		print("WALK STOP ",g.eye.position," wanted ",dest)
+		return false
+	await advance(10)
+	print("WALK ",g.eye.position," reef seconds ",g.room.reef.swim_time)
+	return not failed
+
+# Sightline check only. The actual screenshots retain the HUD, vacuum,
+# intervening paper, glass, spars and lights so occlusion remains reviewable.
+func shore_pair() -> bool:
+	var eye := g.eye.global_position
+	var panes := 0
+	for whale in g.room.reef.whales:
+		var point: Vector3 = whale.global_position
+		if point.x <= 13.0 or not g.eye.is_position_in_frustum(point):
+			return false
+		var cut := eye.lerp(point,(13.0-eye.x)/(point.x-eye.x))
+		if Vector2(absf(cut.z)-11.0/6.0,cut.y-2.94).length() > 1.40:
+			return false
+		panes |= 1 if cut.z<0 else 2
+	return panes == 3
+
+func run():
+	if not open_stage(7):
+		fail("fresh Tidal load")
+		return
+	print("STAGED Tidal contract and equipment only. Guided gaze, physical W, ordinary player footing, live orbit.")
+	var start := Vector2(g.eye.position.x,g.eye.position.z)
+	var reef := g.room.reef
+	chapter("Tidal Observatory | fresh arrival")
+	await advance(42)
+	snap("shore-arrival")
+	chapter("Guided gaze | walk around east lounge")
+	# Pass inside the lounge's west edge, turn east only beyond its end.
+	var path := [Vector2(9.44,8.0),Vector2(9.44,2.44),Vector2(10.94,0.0)]
+	for point: Vector2 in path:
+		if not await shore_walk(point):
+			fail("east approach")
+			return
+	await advance(28)
+	if g._inside_service() or not g.playing or not g.hud.visible or not g.mount.visible:
+		fail("lost on-foot control")
+		return
+	chapter("East glass | both portholes at walking height")
+	await aim(Vector3(13,2.94,0),34)
+	await advance(20)
+	snap("shore-window")
+	var stance := g.eye.global_transform
+	var foot := Vector2(stance.origin.x,stance.origin.z)
+	if absf(stance.origin.y-1.64-g.field.footing(foot))>0.03:
+		fail("eye above walking support")
+		return
+	# Observe the real orbit. Never seek the fish, freeze play or move the
+	# camera to follow a whale. A slow host can wait for the next crossing.
+	var middle := (PI*0.5+0.025+0.201)/0.089
+	if reef.swim_time > middle-1.8:
+		middle += TAU/0.089
+	var seen := false
+	var recorded := false
+	var approach := false
+	while not failed and reef.swim_time < middle+2.3:
+		await advance()
+		if failed:
+			return
+		if not approach and reef.swim_time >= middle-1.8:
+			approach = true
+			chapter("Whales | stationary player, live crossing")
+			snap("shore-adult")
+		if approach and not recorded and shore_pair():
+			seen = true
+			if reef.swim_time >= middle-0.03:
+				recorded = true
+				print("MATCH paired sightline ",reef.swim_time," eye ",stance.origin)
+				snap("shore-pair")
+	if not seen or not recorded or not g.eye.global_transform.is_equal_approx(stance):
+		fail("no stationary two-window crossing")
+		return
+	snap("shore-calf")
+	chapter("Guided gaze | walk back to the station")
+	for point: Vector2 in [path[1],path[0],start]:
+		if not await shore_walk(point):
+			fail("return via east lounge")
+			return
+	await aim(Vector3(0,2.8,-11),40)
+	await advance(30)
+	snap("shore-return")
+	if not g._near_station() or g.tour.removed != 0 or g.tour.bin != 0 or g.field.live_count != g.tour.total():
+		fail("return or fresh contract invariant")
+		return
+	print("SHORE PASS ",ticks," ticks, stance ",stance.origin," elapsed ",reef.swim_time)
+	g.free()
+	get_tree().quit(0)

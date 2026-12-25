@@ -1,0 +1,94 @@
+{
+  "provider": "ElevenLabs",
+  "model": "eleven_text_to_sound_v2",
+  "prompts": {
+    "foundry": "Seamless 12 second stereo industrial ambience. Distant foundry furnace breathing, quiet rolling bed of coal and warm low air, occasional tiny ember crackle, soft room reflections. No alarms, music or voices.",
+    "tidal": "Seamless 12 second stereo ambience inside a glass underwater observatory. Gentle deep water wash passing outside the glass, faint glassy air bubbles and occasional distant soft whale-like moan. Restrained, no voices or music.",
+    "express": "Seamless 12 second stereo ambience from inside a vintage night train in motion. Soft hypnotic wheel rhythm over tracks, muted distant carriage rattle on polished wood, gentle wind. No whistle, voices or music.",
+    "shift": "Single crisp 1 second mechanical power upgrade sound. A spring-loaded brass latch snaps in, then a tiny polished turbine spins up with a satisfying rising whirr, short clean stop. Close foley, no music or voices.",
+    "surge": "A short 1.4 second sci-fi vacuum overdrive pulse for a game. Punchy soft air thump followed by a rising swirling reverse whoosh of paper scraps sucked inward, ticking flutter tail. Isolated, no speech, no music."
+  },
+  "takes": [
+    {
+      "name": "foundry0",
+      "id": "ll7p3KzhYMZfPn1b6cgm"
+    },
+    {
+      "name": "foundry1",
+      "id": "mT5sRdQQU4mdbc7NZLzX"
+    },
+    {
+      "name": "foundry2",
+      "id": "42Cv61qqL7nEfBDeuHzS"
+    },
+    {
+      "name": "foundry3",
+      "id": "AfTcTmhSe2G3cId7GLQP"
+    },
+    {
+      "name": "tidal0",
+      "id": "cf97SOJ0814Ab3TrH5mN"
+    },
+    {
+      "name": "tidal1",
+      "id": "hPXY4KwUeI8cgOZW46QJ"
+    },
+    {
+      "name": "tidal2",
+      "id": "JuhEZdJ76W4YDvF5SpvS"
+    },
+    {
+      "name": "tidal3",
+      "id": "PJM8Xf2YpUmgqylg7feU"
+    },
+    {
+      "name": "express0",
+      "id": "LLc6I4hcsDaLHQ23eQfK"
+    },
+    {
+      "name": "express1",
+      "id": "SxM94r64TZ9cb9qQWT1u"
+    },
+    {
+      "name": "express2",
+      "id": "3OtCKHHjnxKypjSUpkrq"
+    },
+    {
+      "name": "express3",
+      "id": "BPdUB4QP7ZTUJvSfFkki"
+    },
+    {
+      "name": "shift0",
+      "id": "7gI34CEeRq8zuSKzv4Wp"
+    },
+    {
+      "name": "shift1",
+      "id": "8HUiO1Es2a7IDWZ6j4GP"
+    },
+    {
+      "name": "shift2",
+      "id": "t8CW2w0swT0ABIu8DhfT"
+    },
+    {
+      "name": "shift3",
+      "id": "rzk0sIsyBnf2DisP36D6"
+    },
+    {
+      "name": "surge0",
+      "id": "atggRGmMZPDBiUK3Fofa"
+    },
+    {
+      "name": "surge1",
+      "id": "11H81KbpFQVr3c6tSCXS"
+    },
+    {
+      "name": "surge2",
+      "id": "OPLMffRJ9bG2TJBWjWfp"
+    },
+    {
+      "name": "surge3",
+      "id": "oDzkTORhina1iW5SVIMl"
+    }
+  ],
+  "notes": "Local game build only. Three stereo beds use all four matching source takes layered around an 18s loop. One-shots use shift0, surge1, shift2 for ratchet, shockwave, rebuild respectively. High pass at 55 Hz, fades, 24 kHz Vorbis. Check distribution rights before external release."
+}

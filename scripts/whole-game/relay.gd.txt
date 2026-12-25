@@ -1,0 +1,328 @@
+extends Node
+## Staged legal rank-zero Aurora checkpoint. All subsequent pulls, Q casts,
+## purchases (none), overlay input and deposits go through the live game.
+const Game = preload("res://game/scale/grand_tour.gd")
+const Tour = preload("res://game/scale/tour.gd")
+const Field = preload("res://game/scale/field.gd")
+const BASE := 24999999
+const DT := 1.0/60.0
+
+class Meter extends Game:
+	var primary := 0
+	var burst_total := 0
+	var credits := 0
+	var sampled_tick := 0
+	var on_key := false
+	var casts := []
+	var valid := true
+
+	# Disable OS mouse capture only. Gameplay still receives the actual keys.
+	func _resume() -> void:
+		var before := automated
+		automated = true
+		super._resume()
+		automated = before
+
+	func _input(e: InputEvent) -> void:
+		on_key = e is InputEventKey and e.pressed and e.keycode==KEY_Q and not e.echo
+		super._input(e)
+		on_key = false
+
+	func _sweep(alt: bool, burst := false) -> int:
+		var old := charge
+		var removed := tour.removed
+		var n := super._sweep(alt,burst)
+		valid = valid and tour.removed==removed+n
+		if burst:
+			burst_total += n
+		else:
+			primary += n
+			var credit := int(n>0 and old<_charge_cost())
+			credits += credit
+			valid = valid and charge==old+credit
+		return n
+
+	func _discharge() -> void:
+		var old := charge
+		var prior := burst_total
+		super._discharge()
+		var hit := burst_total-prior
+		valid = valid and charge==old-int(hit>0)*_charge_cost()
+		if hit>0:
+			casts.append({"tick":sampled_tick,"key_edge":on_key,"taken":hit,"charge_before":old,
+				"charge_after":charge,"age":afterglow_age,"removed":tour.removed,"bin":tour.bin})
+
+var g: Meter
+var folder := ""
+var path := ""
+var low := false
+var started := 0
+var ticks := 0
+var checks := 0
+var shots := []
+var issues := []
+var wallet := 0
+var kit := {}
+var inputs := []
+var totals := {}
+
+func safe() -> bool:
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size()<4 or DisplayServer.get_name()!="Windows" or AudioServer.get_driver_name()!="Dummy" or not OS.has_feature("template") or not ProjectSettings.get_setting("display/window/size/no_focus",false):
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/")
+	path = folder+"/isolated"
+	low = args.has("--low")
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not safe() or not folder.is_absolute_path() or args[1]!="--save-dir="+folder+"/shift" or not args.has("--record="+folder) or not args.has("--walk="+folder) or DirAccess.dir_exists_absolute(path) or get_tree().has_meta("express_playtest") or get_tree().has_meta("hotel_fittings"):
+		get_tree().quit(2)
+		return
+	Engine.max_fps = 60
+	get_tree().set_meta("tour_settings",{"low_graphics":low})
+	started = Time.get_ticks_msec()
+	run.call_deferred()
+
+func _process(_delta: float) -> void:
+	if not safe() or Time.get_ticks_msec()-started>108000:
+		printerr("RELAY guard or deadline failed")
+		get_tree().quit(1)
+
+func check(ok: bool, reason: String) -> bool:
+	checks += 1
+	if not ok:
+		issues.append(reason)
+		print("RELAY ISSUE ",reason," tick=",ticks)
+	return ok
+
+func stage() -> bool:
+	var initial := Tour.new()
+	initial.root = path
+	initial.stage = 5
+	initial.cash = 72800
+	for id in ["speed","shock"]:
+		for i in 4:
+			if not check(initial.buy_upgrade(id),"stage permitted "+id):
+				return false
+	while initial.removed<BASE:
+		if not check(initial.collect(mini(initial.capacity(),BASE-initial.removed)),"legal staged bin"):
+			return false
+		initial.unload()
+	wallet = initial.cash
+	kit = initial.upgrades.duplicate()
+	var f := Field.new()
+	if not check(f.setup(initial.total(),initial.seed_value(),{},true,true),"tower setup"):
+		return false
+	for c in Field.CELLS:
+		f.remaining[c] = maxi(0,f.first[c+1]-maxi(f.first[c],BASE))
+	f.live_count = initial.total()-BASE
+	return check(initial.save(f.snapshot()),"staged Aurora save")
+
+func open_game() -> bool:
+	g = Meter.new()
+	g.automated = true
+	g.origin_path = path
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	return check(g.playing and g.ready_to_save and not g.save_failed and g.tour.root==path and g.low==low and g.tour.stage==5 and g.tour.rank==0 and g.tour.motor==0 and g.tour.upgrades==kit and g._charge_cost()==24 and not g.charge and g.afterglow_age<0 and safe(),"reopen exact kit without a held key or free charge")
+
+func send(e: InputEvent) -> void:
+	g.sampled_tick = ticks
+	g.automated = false
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	g.automated = true
+
+func key(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = down
+	inputs.append([ticks,OS.get_keycode_string(code),down])
+	send(e)
+
+func tap(code: Key) -> void:
+	key(code,true)
+	key(code,false)
+
+func mouse(down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.position = Vector2(640,360)
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = down
+	inputs.append([ticks,"LMB",down])
+	send(e)
+
+func tick(n := 1) -> void:
+	for i in n:
+		ticks += 1
+		g.sampled_tick = ticks
+		g.automated = false
+		g._physics_process(DT)
+		g.automated = true
+		await RenderingServer.frame_post_draw
+
+func shot(name: String) -> void:
+	print("CHAPTER ",name," at tick ",ticks," wall_ms ",Time.get_ticks_msec()-started)
+	var image := get_viewport().get_texture().get_image()
+	check(image.get_size()==(Vector2i(1280,720) if low else Vector2i(1920,1080)) and image.save_png(folder+"/"+name+".png")==OK,"capture "+name)
+	shots.append({"name":name,"tick":ticks,"notice":g.notice,"iris":g.iris.visible,"iris_age":g.iris.age,
+		"armed":g.afterglow_age>=0,"meter":g.burst_label.text,"charge":g.charge,"casts":g.casts.size(),"playing":g.playing,
+		"generation":g.tour.generation,"removed":g.tour.removed,"bin":g.tour.bin,"cash":g.tour.cash})
+
+func fill() -> bool:
+	# The in-game F action guides the cursor. No scene positions or charge edits.
+	for i in 240:
+		if g.charge>=g._charge_cost():
+			return true
+		if g.cooldown<=DT+0.000001:
+			tap(KEY_F)
+		await tick()
+	return check(false,"could not charge at the station")
+
+func exercise() -> bool:
+	if not stage() or not open_game():
+		return false
+	await tick(14)
+	if not check(g.tour.removed==BASE and not g.tour.bin and not g._afterglow_available(),"one below unlock"):
+		return false
+	shot("01-before")
+	tap(KEY_F)
+	mouse(true)
+	key(KEY_Q,true)
+	await tick()
+	if not check(g.primary>0 and g._afterglow_available() and g.afterglow_age<0 and not g.casts and "Aurora Relay" in g.notice,"first primary unlocks without retroactive arming"):
+		return false
+	var unlocked := g.primary
+	var seq := g.tour.generation
+	mouse(false)
+	key(KEY_Q,false)
+	await tick(12)
+	shot("02-unlocked")
+	var before := g.field.remaining.duplicate()
+	g.free()
+	if not open_game():
+		return false
+	if not check(g._afterglow_available() and g.tour.bin==unlocked and g.tour.removed==BASE+unlocked and g.tour.generation==seq and before==g.field.remaining,"automatic unlock checkpoint restores exact pile"):
+		return false
+	await tick(8)
+	shot("03-reopen")
+	mouse(true)
+	if not await fill():
+		return false
+	var sky := InputEventMouseMotion.new()
+	sky.position = Vector2(640,360)
+	sky.relative = Vector2(0,-1800)
+	send(sky)
+	if not check(g.eye.rotation.x>1.2 and not g.field.aim(g.eye.position,-g.eye.basis.z,g.tour.reach()).is_finite(),"look at empty sky"):
+		return false
+	var previous := g.tour.removed
+	key(KEY_Q,true)
+	await tick(24)
+	if not check(g.afterglow_age>0.25 and g.casts.is_empty() and g.charge==24 and g.tour.removed==previous,"held miss retains charge"):
+		return false
+	if not check(g.burst_label.text=="Q HELD" and g.burst_label.get_minimum_size().x<=54,"armed miss fits the charge meter"):
+		return false
+	shot("04-miss")
+	tap(KEY_F)
+	for i in 12:
+		await tick()
+		if g.casts.size()>0:
+			break
+	if not check(g.casts.size()==1 and not g.casts[0].key_edge and g.iris.visible,"same Q reacquires on real paper"):
+		return false
+	await tick(7)
+	shot("05-reacquired")
+	await tick(11)
+	shot("06-crown")
+	if not await fill():
+		return false
+	for i in 12:
+		tap(KEY_F)
+		await tick()
+		if g.casts.size()==2:
+			break
+	if not check(g.casts.size()==2 and not g.casts[1].key_edge and g.iris.visible,"next held cast uses earned charge"):
+		return false
+	key(KEY_Q,false)
+	await tick(17)
+	shot("07-release")
+	if not await fill():
+		return false
+	await tick(24)
+	if not check(g.casts.size()==2 and g.charge==24 and g.afterglow_age<0,"release prevents repeat through full recharge"):
+		return false
+	if not check(g.burst_label.text=="Q ×1","unarmed stored charge indicator"):
+		return false
+	shot("08-ready")
+	tap(KEY_F)
+	tap(KEY_Q)
+	if not check(g.casts.size()==3 and g.casts[2].key_edge and g.afterglow_age<0,"single tap remains immediate"):
+		return false
+	await tick(17)
+	shot("09-tap")
+	key(KEY_Q,true)
+	if not check(g.afterglow_age>=0,"new hold before pause"):
+		return false
+	tap(KEY_ESCAPE)
+	await tick(12)
+	shot("10-pause")
+	if not check(not g.playing and g.afterglow_age<0,"pause disarms"):
+		return false
+	tap(KEY_ESCAPE)
+	if not check(g.playing and Input.is_key_pressed(KEY_Q) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),"both inputs physically down on resume"):
+		return false
+	if not await fill():
+		return false
+	await tick(20)
+	shot("11-resumed")
+	if not check(g.casts.size()==3 and g.charge==24 and g.afterglow_age<0,"no ghost cast after pause"):
+		return false
+	key(KEY_Q,false)
+	mouse(false)
+	tap(KEY_B)
+	await tick(12)
+	shot("12-workshop")
+	if not check(g.shopping and not g.playing and g.tour.upgrades==kit and g.tour.cash==wallet,"inspect unchanged workshop"):
+		return false
+	tap(KEY_B)
+	await tick(2)
+	var collected := unlocked+g.primary+g.burst_total
+	var due := (BASE+collected)/1000-BASE/1000
+	check(g.valid and g.credits==3*24+g.charge and g.tour.bin==collected and g.tour.removed==BASE+collected and g.field.live_count+g.tour.removed==g.tour.total() and g.tour.pending_cash()==due,"exact charge and collection receipts")
+	tap(KEY_E)
+	tap(KEY_E)
+	await tick(36)
+	shot("13-deposited")
+	totals = {"start_removed":BASE,"primary":unlocked+g.primary,"burst":g.burst_total,"casts":g.casts.duplicate(true),
+		"start_cash":wallet,"paid":due,"cash":g.tour.cash,"bin":g.tour.bin,"removed":g.tour.removed,
+		"credits_after_reload":g.credits,"final_charge":g.charge,"upgrades":g.tour.upgrades.duplicate(),"ticks":ticks}
+	before = g.field.remaining.duplicate()
+	seq = g.tour.generation
+	g.free()
+	if not open_game():
+		return false
+	tap(KEY_E)
+	await tick(20)
+	shot("14-reloaded")
+	return check(g.tour.cash==wallet+due and g.tour.generation==seq and not g.tour.bin and g.tour.removed==BASE+collected and before==g.field.remaining and g._afterglow_available(),"paid once, exact pile, relay persists without changed kit")
+
+func run() -> void:
+	print("STAGED RELAY | fixed 60 Hz ticks, live guided F, simulated local events, rank zero, no desktop input")
+	var ok := await exercise()
+	if is_instance_valid(g):
+		g.free()
+	for i in 4:
+		await RenderingServer.frame_post_draw
+	var f := FileAccess.open(folder+"/relay.json",FileAccess.WRITE)
+	f.store_string(JSON.stringify({"staged":true,"low":low,"checks":checks,"shots":shots,"issues":issues,"inputs":inputs,"totals":totals},"  "))
+	f.close()
+	if not ok or not issues.is_empty() or shots.size()!=14:
+		printerr("RELAY FAILED ",issues)
+		get_tree().quit(1)
+		return
+	print("RELAY PASS ",checks," checks")
+	get_tree().quit()

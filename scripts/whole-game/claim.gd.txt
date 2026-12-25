@@ -1,0 +1,177 @@
+# Use the "current" prefix: before marine(), plus site_job() only.
+const Ticket = preload("res://game/scale/claim_ticket.gd")
+
+func open_claim(path: String, stage: int, state: int) -> bool:
+	g = Game.new()
+	g.automated = true
+	g.origin_path = path
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	return g.playing and g.ready_to_save and g.tour.stage == stage and g.tour.claim_ticket.state == state
+
+func mail_claim(path: String):
+	chapter("STAGED | completed portraits, rank 2, west Port Mail approach")
+	var a := Tour.new()
+	a.root = path
+	a.stage = 2
+	a.rank = 2
+	a.skills = [2,0,0]
+	a.medals = 3
+	a.motor = 4
+	if not a.claim_ticket.stamp(0,7) or not a.save({}) or not open_claim(path,2,Ticket.STAMPED):
+		fail("opening stamped profile")
+		return
+	var start := Vector2(-7.5,-1.83)
+	g.eye.position = Vector3(start.x,1.64+g.field.footing(start),start.y)
+	g.eye.rotation = Vector3(-1.56,PI/2,0)
+	await advance(20)
+	suction(true)
+	await advance(34)
+	suction(false)
+	var due := g.tour.pending_cash()
+	var cash := g.tour.cash
+	if due<=0 or not g.tour.bin:
+		fail("real paper required for dispatch")
+		return
+	var chute := g.port_dispatch.target(0)
+	await aim(chute)
+	key(KEY_W,true)
+	for i in 130:
+		if g.eye.position.x <= -10.44 or failed:
+			break
+		await advance()
+	key(KEY_W,false)
+	await aim(chute)
+	await advance(50)
+	if g.port_dispatch.endpoint(g.eye.position)!=0 or g.hud.objective_label.text!=Ticket.MAIL_HINT:
+		fail("stamped prompt at west port: "+g.hud.objective_label.text)
+		return
+	snap("01-mail-claim")
+	chapter("Port Mail | G sends a real bag and the stamped claim")
+	tap(KEY_G)
+	await advance(20)
+	if g.tour.bin!=0 or g.tour.cash!=cash+due or g.tour.claim_ticket.state!=Ticket.SENT or not g.notice.contains(Ticket.MAIL_SENT) or g.save_failed:
+		fail("dispatch transaction")
+		return
+	print("DISPATCH ",g.notice," cash ",cash," + ",due," = ",g.tour.cash)
+	snap("02-claim-sent")
+	await advance(70)
+	g.free()
+	await get_tree().process_frame
+	a = Tour.new()
+	if not a.restore(path) or a.stage!=2 or a.claim_ticket.state!=Ticket.SENT or a.cash!=cash+due or a.bin:
+		fail("mail did not survive reload")
+		return
+	chapter("STAGED | contract clears and three promotions, reload each save")
+	while a.stage<8:
+		var dest := a.stage+1
+		a.removed = a.total()
+		a.medals |= 1<<a.stage
+		var branch := 1 if a.rank<4 else (2 if a.rank==4 else -1)
+		if not a.advance(branch) or not a.save({}):
+			fail("stage skip "+str(dest))
+			return
+		a = Tour.new()
+		if not a.restore(path) or a.stage!=dest or a.claim_ticket.state!=Ticket.SENT:
+			fail("claim lost en route "+str(dest))
+			return
+		print("RESTORE stage ",dest," SENT seq ",a.generation)
+	# The regular passages film already covers all three piles. Leave
+	# the last one in its original state, along with the unopened prize.
+	if not open_claim(path,8,Ticket.SENT) or g.tour.machine()!=8:
+		fail("Express setup")
+		return
+	var data := g.field.snapshot()
+	data.service = [0,640,0,false]
+	if not g.tour.save(data):
+		fail("two cleared sites")
+		return
+	g.free()
+	await get_tree().process_frame
+
+func inspect_claim(path: String, replay: bool):
+	if not open_claim(path,8,Ticket.SENT) or g.service.claimed!=replay or g.service.live.count(0)!=(3 if replay else 2):
+		fail("coach progress on disk")
+		return
+	chapter("Express | reload claimed coach" if replay else "Express | STAGED two of three baggage aisles clean")
+	await advance(42)
+	tap(KEY_G)
+	await advance(48)
+	if not g._inside_service():
+		fail("G to board")
+		return
+	if replay:
+		if g.service.space.get_node("Discovery").visible or g.hud.objective_label.text!=g.service.reward:
+			fail("reward status after reopening")
+			return
+		snap("06-upgrade-persisted")
+		chapter("Velvet Limited | I replays the same claim")
+		tap(KEY_I)
+	else:
+		await site_job(8,1)
+		if failed:
+			return
+		var goal: Vector2 = g.service.space.discovery()
+		if not await route(goal,1.27):
+			fail("coach aisle")
+			return
+		await aim(g.service.to_global(Vector3(goal.x,1,goal.y)))
+		await advance(46)
+		if not g.service.can_claim(g.eye.position):
+			fail("cannot pick up cam")
+			return
+		snap("03-claim-ready")
+		chapter("Velvet Limited | E collects the conductor's cam")
+		tap(KEY_E)
+	await advance(55)
+	if not g.service.claimed or not g.finds.current:
+		fail("missing cam inspection")
+		return
+	var body := ""
+	for label in g.finds.current.panel.get_children():
+		if label is Label and label.theme_type_variation==&"BodyDark":
+			body = label.text
+	if not body.contains("Claim 101") or not body.contains("first class") or not body.contains("half second"):
+		fail("missing story or reward: "+body)
+		return
+	print("CARD replay=",replay," ",body)
+	snap("07-claim-replayed" if replay else "04-claim-payoff")
+	for i in 12:
+		tap(KEY_RIGHT)
+		await advance(4)
+	await advance(55)
+	tap(KEY_ENTER)
+	await advance(24)
+	if not g.playing or g.finds.current:
+		fail("close inspection")
+		return
+	tap(KEY_G)
+	await advance(42)
+	if g._inside_service() or g.tour.removed or g.tour.cash or g.tour.bin or g.save_failed or g.tour.claim_ticket.state!=Ticket.SENT:
+		fail("claim/replay changed ledger or state")
+		return
+	if not replay:
+		snap("05-piston-equipped")
+	g.free()
+	await get_tree().process_frame
+	var check := Tour.new()
+	if not check.restore(path):
+		fail("unreadable reward save")
+		return
+	# JSON numeric slots decode as floats. Check them numerically and the flag as a boolean.
+	var sites: Array = check.saved_field.get("service",[])
+	print("CLAIM CHECKPOINT ",check.generation," sites ",sites," ticket ",check.claim_ticket.state," cash ",check.cash)
+	if check.stage!=8 or check.claim_ticket.state!=Ticket.SENT or sites.size()!=4 or sites[0]!=0 or sites[1]!=0 or sites[2]!=0 or sites[3]!=true or check.cash or check.removed or check.bin:
+		fail("claim persistence or duplicate credit")
+
+func run():
+	var path := folder+"/isolated/claim101"
+	await mail_claim(path)
+	if failed:
+		return
+	for replay in [false,true]:
+		await inspect_claim(path,replay)
+		if failed:
+			return
+	print("CLAIM PASS ",ticks," ticks, ",Time.get_ticks_msec()-started," ms")
+	get_tree().quit(0)

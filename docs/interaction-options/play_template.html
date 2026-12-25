@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Confetti Afterparty · Try the five interfaces</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.4 var(--font-sans,system-ui,sans-serif);color:var(--foreground,#203033)}
+main{max-width:1280px;margin:auto;container-type:inline-size}
+button,select,textarea{font:inherit;color:inherit;border-radius:8px;border:1px solid var(--border,#c7cece);background:var(--card,#fff);padding:8px 12px}
+button,select{cursor:pointer;touch-action:manipulation}
+button:hover,select:hover{background:var(--secondary,#e5eeee)}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--ring,#028479);outline-offset:2px}
+button:active{transform:translateY(1px)}
+.flex{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.options{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.options button{padding:8px 3px;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;font-size:13px}
+.options b{font:700 12px var(--font-mono,monospace);border:1px solid currentColor;border-radius:5px;padding:2px 5px}
+.options [aria-pressed=true],button.main{background:var(--foreground,#133334);color:var(--background,#fff)}
+.aux{color:var(--muted-foreground,#596972);font-size:13px}
+.step{margin:10px 0 9px}.step select{font-weight:600;flex:1;min-width:0}
+.step button{min-width:38px;font-size:14px;padding:8px}
+#glass{max-width:100%;border-radius:var(--radius,10px);overflow:auto;position:relative;isolation:isolate;scrollbar-width:thin}
+#scale{width:100%;aspect-ratio:16/9;position:relative}
+#glass.large #scale{min-width:1240px}#glass.large{max-height:600px}
+.stage{position:absolute;top:0;left:0;width:1280px;height:720px;transform-origin:0 0;color:var(--ivory);font:16px/1.25 var(--font);text-align:left;-webkit-font-smoothing:antialiased}
+.stage *{box-sizing:border-box;margin:0;padding:0}
+.stage .row>.nm{min-height:17px}.stage .row>.dt{min-height:15px}.stage .num{font-variant-numeric:tabular-nums}
+.stage .tap{cursor:pointer;transition:filter .12s,outline-color .12s;user-select:none}
+.stage .tap:hover,.stage .tap:focus-visible{outline:3px solid #77fff2;outline-offset:2px;filter:brightness(1.22);z-index:10}
+.stage .tap:active{filter:brightness(1.6)}
+.stage .changed{animation:flash .5s ease-out}.stage .pick{outline:3px solid #64ffe9;box-shadow:0 0 12px #42edd655}
+.stage .declined{opacity:.55;filter:grayscale(.8)}
+.stage .frame{animation:appear .18s both}
+@keyframes appear{from{opacity:.8;transform:translateY(2px)}}
+@keyframes flash{from{background:#38c9af80}}
+@keyframes pulse{from{transform:scale(.05);opacity:1}to{transform:scale(1.2);opacity:0}}
+.stage .frame .pulse{position:absolute;left:310px;top:30px;width:660px;height:660px;border:8px double #a9fffb;border-radius:50%;box-shadow:0 0 50px #07f7ed,inset 0 0 80px #84ddff;animation:pulse .95s ease-out forwards;pointer-events:none}
+#actions{margin:9px 0 7px}#actions button{font-size:13px;font-weight:600;padding:7px 10px}
+#note{display:flex;align-items:center;gap:6px;min-height:25px}
+#note strong{color:var(--foreground,#18373d);font-weight:600}
+#notes{display:block;width:100%;resize:vertical;min-height:66px;padding:10px;margin:7px 0}
+#feedback{margin-top:10px;padding-top:10px;border-top:1px solid var(--border,#dae2e2)}
+#feedback summary{cursor:pointer;font-weight:600}
+#feedback summary span{font-weight:400}
+#feedback pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;max-height:180px;overflow:auto}
+#feedback [aria-pressed=true]{color:var(--success-foreground,#11413b);background:var(--success-surface,#bcefd9)}
+#feedback button{font-size:13px}
+#foot{font-size:12px;margin-top:9px}
+#glass.charging::after{content:"";position:absolute;bottom:0;left:0;height:7px;width:100%;background:#42f0c7;transform-origin:left;animation:confirming .7s linear}
+@keyframes confirming{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+#msg{position:absolute;z-index:14;left:50%;bottom:7%;transform:translateX(-50%);text-align:center;pointer-events:none;color:#f9f1e3;border:1px solid #76f5dc;background:#112829f3;border-radius:7px;padding:8px 13px;font-size:clamp(12px,2.1cqw,18px);font-weight:600;max-width:92%;width:max-content}
+@container(max-width:580px){.options button{flex-direction:column;gap:3px;font-size:11px}.step button{padding:7px 6px}.step select{font-size:13px;padding:8px}.flex{gap:5px}.aux{font-size:12px}#idx{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style><style id="original"></style></head>
+<body>
+<main>
+<nav id="options" class="options" aria-label="Design"></nav>
+<div class="flex step"><button id="prev" title="Previous screen" aria-label="Previous screen">←</button><select id="screen" aria-label="Screen"></select><button id="next" aria-label="Next screen" title="Next screen">→</button><button id="zoom">Zoom</button><button id="reset" title="Reset demo activity, keep notes">Reset</button></div>
+<div id="glass"><div id="scale"><div id="scene" class="stage">$SPRITES<div id="frame"></div></div></div><div id="msg" role="status" hidden></div></div>
+<div id="actions" class="flex" aria-label="Try this action"></div>
+<div class="aux" id="note"></div>
+<details id="feedback"><summary>Feedback <span class="aux" id="context"></span></summary>
+<textarea id="notes" maxlength="1600" placeholder="What would you keep or change here?"></textarea>
+<div class="flex"><button id="pick" aria-pressed="false">☆ Pick this layout</button><button id="copy" class="main">Copy feedback</button><span class="aux" id="status"></span></div>
+<pre id="report" hidden></pre></details>
+<div id="foot" class="aux">UI prototype · Sample prices and progress · Notes stay here until you paste them in chat.</div>
+</main>
+<script>
+'use strict';
+const media=$MEDIA, data=$PANELS, items=$SHOP;
+const asset = s=>s.replace(/@asset\/([\w.\-]+)/g,(_,name)=>media[name]);
+const get = id=>document.getElementById(id);
+get('original').textContent=asset($DESIGN_CSS);
+const names=['Front Desk','Inspector','In-World','Catalogue','Tour Map'];
+const labels=['Play HUD','Find paper','Supplies','Unlock Abilities','Shockwave','Gallery','Doors','Travel report','Lobby wall','Pause','Settings','First milestone','Choose three perks','Confirm prestige'];
+const order=[3,4,1,2,5,6,7,8,9,10,11,12,13,14];
+const tips=['Tap the floor or try a tool below.','Find lights up the remaining scraps in place.','Try an upgrade. Switch A–E to compare this same shop.','Find uses F. The other three tools get cooldown slots.','The count and cooldown show the impact of a blast.','Place a portrait to see its line from the night shift.','Choose a door to view its destination.','The report appears only at a door.','Choose a keepsake for its permanent benefit.','Try Settings, then return to the room.','Tap a setting to preview a change.','The first million reveals a voluntary restart.','Try different perks. Choose three before continuing.','No game or save is affected. Cancel or simulate a restart.'];
+const perks=['Big Tipper','Float','Marathon','Long Stride','Short Fuse','Head Start'];
+const speeches=['Nick · One popper. The goose has already lawyered up.','Narrator · Oh, splendid. The monocle has absconded without him.','Nick · Someone celebrated him. He has taken it personally.'];
+const targets=['Lobby','Ballroom'];
+const money=n=>'$'+n.toLocaleString('en-US');
+const key=()=>String.fromCharCode(65+design)+' · '+labels[screenId-1];
+let design=0,screenId=3,funds=4250,bought=new Set(),selected=1,picked=new Set([0,2,4]),settings={},timer,placed=new Set(),destination=1,hits=0;
+const notes={},likes={},buttons=[];
+function btn(parent,label,fn,cls=''){
+ const el=document.createElement('button');el.textContent=label;el.className=cls;el.onclick=fn;parent.append(el);return el;
+}
+function notify(t){const el=get('msg');el.textContent=t;el.hidden=false;clearTimeout(timer);timer=setTimeout(()=>el.hidden=true,2700)}
+function fit(){get('scene').style.transform='scale('+(get('scale').clientWidth/1280)+')'}
+new ResizeObserver(fit).observe(get('scale'));
+const trim=t=>t.toLowerCase().trim().replace(/\s+/g,' ');
+function tap(el,fn,title){
+ if(!el)return;
+ el.classList.add('tap');el.tabIndex=0;el.setAttribute('role','button');if(title)el.setAttribute('aria-label',title);
+ el.onclick=e=>{e.stopPropagation();fn(e)};
+ el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();el.click()}};
+}
+function go(index){screenId=index;paint()}
+function delta(dir){go(order[(order.indexOf(screenId)+dir+14)%14])}
+function change(idx){design=idx;paint()}
+function action(text,fn,main=false){return btn(get('actions'),text,fn,main?'main':'')}
+function purchase(idx){
+ const [name,price]=items[idx],cost=Number(price.replace(/\D/g,''));
+ if(!cost||bought.has(idx)){notify(name+' is already fitted');return}
+ if(cost>funds){notify('Need '+money(cost-funds)+' more for '+name);return}
+ bought.add(idx);funds-=cost;paint();notify(name+' fitted   −'+money(cost)+'   ·   '+money(funds)+' left')
+}
+function place(i){if(placed.has(i))return notify('Already on display');placed.add(i);paint();notify(speeches[i])}
+function toggle(i){if(picked.has(i))picked.delete(i);else if(picked.size<3)picked.add(i);else return notify('Unselect a perk to free one point');paint()}
+function proceed(){if(picked.size!==3)return notify('Choose three perks first');go(14)}
+let holdTimer=0;
+function stopHold(){clearTimeout(holdTimer);holdTimer=0;get('glass').classList.remove('charging')}
+function restart(){
+ if(screenId!==14||picked.size!==3){go(13);notify('Choose three permanent perks first');return}
+ const retained=[...picked].map(i=>perks[i]).join(' · ');
+ funds=0;bought.clear();placed.clear();go(9);notify('Demo restart · Kept '+retained)
+}
+function holdRestart(){
+ if(holdTimer||screenId!==14)return;
+ if(picked.size!==3)return restart();
+ get('glass').classList.add('charging');holdTimer=setTimeout(restart,700)
+}
+function finishDoor(){
+ go(destination?6:9);notify(destination?'Sunrise Ballroom · Gallery placement example':'Hotel Lobby · Lost & Found')
+}
+function shop(idx){if(design===1){selected=idx;paint()}else purchase(idx)}
+function door(i){destination=i;go(8)}
+function wave(){go(5);notify('Shockwave   ·   11,412 scraps swept')}
+function keep(text){notify(text)}
+function buyDemo(){funds+=2000;paint();notify('Demo bag sold   +$2,000')}
+const defaults={'Master volume':80,Music:55,'Cleaner voice lines':90,'Mouse sensitivity':45,'Field of view':60,Footsteps:70,Subtitles:true,'Invert look':false,'Low graphics':false};
+function option(k,num){
+ const prev=settings[k]??defaults[k]??false;
+ const value=typeof prev==='number'?(num??(prev>=100?0:Math.min(100,prev+10))):!prev;
+ settings[k]=value;paint();notify(k+'   ·   '+(typeof value==='number'?value+'%':value?'On':'Off'))
+}
+function clickables(root){
+ const all=s=>Array.from(root.querySelectorAll(s));
+ const texts=all('*').filter(el=>el.childElementCount===0&&el.textContent.trim());
+ function match(re,fn){for(const el of texts) if(re.test(trim(el.textContent))&&!el.closest('.tap'))tap(el,fn)}
+ const rows=all('.row');
+ const list=screenId===3?[0,1,2,3,4,5,6]:[7,8,9,10];
+ if(screenId===3||screenId===4){
+  for(const el of texts){
+   if(el.textContent.trim()==='$4,250')el.textContent=money(funds);
+   if(el.textContent.trim()==='−$570')el.remove();
+  }
+  rows.forEach((r,j)=>{
+   const idx=items.findIndex(i=>trim(r.innerText).startsWith(trim(i[0]))||trim(r.querySelector('.nm')?.textContent??'').startsWith(trim(i[0])));
+   if(idx<0)return;
+   const [name,price,description,lv]=items[idx],cost=Number(price.replace(/\D/g,''));
+   const paid=bought.has(idx),avail=cost<=funds;
+   const value=r.querySelector('.pr .v'),status=r.querySelector('.pr .s'),head=r.querySelector('.pr .n');
+   if(value&&paid)value.textContent='Fitted';
+   if(head&&cost)head.textContent=paid?'OWNED':'NEXT';
+   if(status&&cost){status.textContent=paid?'✓':avail?'Ready':'Need '+money(cost-funds);status.classList.toggle('ok',avail||paid)}
+   if(paid&&lv){r.querySelectorAll('.pips i')[lv[0]]?.classList.add('on');const level=r.querySelector('.lv');if(level&&level.firstChild)level.firstChild.textContent='Owned '+(lv[0]+1)+'/4 ';const dt=r.querySelector('.dt');if(dt)dt.textContent=description}
+   if(r.offsetWidth<490){
+    const nm=r.querySelector('.nm'),lvEl=nm.querySelector('.lv');
+    nm.style.whiteSpace='nowrap';nm.style.gap='4px';nm.style.fontSize='15px';
+    if(lvEl){lvEl.style.fontSize='11px';lvEl.querySelector('.pips')?.remove();lvEl.firstChild.textContent=lvEl.firstChild.textContent.replace('Owned ','').replace('Base ','')}
+    r.querySelector('.dt').style.fontSize='12px'
+   }
+   r.classList.toggle('off',!paid&&!avail);r.classList.toggle('sel',design===1&&selected===idx);
+   tap(r,()=>shop(idx),name+' '+price)
+  });
+  if(design===4&&screenId===4){
+   all('.slot').forEach((card,j)=>{
+    const idx=j+8,[name,price,desc,lv]=items[idx],cost=Number(price.replace(/\D/g,'')),paid=bought.has(idx);
+    const buy=card.querySelector('.btn'),line=card.querySelector('.abs.teal,.abs.coral'),level=card.querySelector('.muted');
+    card.classList.toggle('own',paid||lv[0]>0);
+    if(paid){
+     card.querySelectorAll('.pips i')[lv[0]]?.classList.add('on');
+     level.textContent='Level '+(lv[0]+1);
+    }
+    if(line){
+     line.textContent=paid?'On your HUD':funds<cost?'Need '+money(cost-funds):lv[0]?'Next level':'Unlock';
+     line.classList.toggle('coral',!paid&&funds<cost);line.classList.toggle('teal',paid||funds>=cost)
+    }
+    buy.textContent=paid?'Fitted':price;buy.classList.toggle('off',paid||cost>funds);
+    tap(buy,()=>purchase(idx),name+' '+price);
+   })
+  }
+  if(design===1){
+   if(!list.includes(selected))selected=screenId===3?1:8;
+   inspector(root,items[selected]);
+  }
+  match(/^supplies$/,()=>go(3));match(/^unlock abilities$/,()=>go(4));
+ }
+ for(const el of all('.btn')){
+  const t=trim(el.textContent);
+  if(el.closest('.row')||el.classList.contains('tap'))continue;
+  if(/^(back|resume|close|step out|leave the plans)/.test(t))tap(el,()=>go(screenId===11?10:screenId===13?12:1));
+  else if(t==='settings')tap(el,()=>go(11));
+  else if(t==='hotel lobby')tap(el,()=>go(9));
+  else if(t==='quit to title')tap(el,()=>notify('Title preview · New Game or Resume Game'));
+  else if(/^(not yet|cancel)/.test(t))tap(el,()=>go(screenId===14?13:12));
+  else if(t==='supplies')tap(el,()=>go(3));
+  else if(t==='unlock abilities')tap(el,()=>go(4));
+  else if(/^(buy|fitted)/.test(t))tap(el,()=>purchase(selected));
+  else if(/^\$/.test(t))tap(el,()=>purchase(items.findIndex(i=>i[1]===t)));
+  else if(t==='continue')tap(el,finishDoor);
+  else if(screenId===13)tap(el,proceed);
+  else if(screenId===14){
+   if(design>0){
+    el.textContent='Hold E or press here';
+    el.tabIndex=0;el.setAttribute('role','button');el.classList.add('tap');
+    el.onpointerdown=holdRestart;el.onpointerleave=stopHold;el.onpointerup=stopHold;el.onpointercancel=stopHold;
+    el.onkeydown=e=>{if(e.key==='Enter'||e.key===' ')holdRestart()};el.onkeyup=stopHold;
+    el.onclick=()=>{if(!el.isConnected)return;if(picked.size!==3)restart();else notify('Hold for 0.7 seconds to confirm')}
+   }else tap(el,restart);
+  }
+  else if(screenId===11)tap(el,()=>option(el.textContent));
+ }
+ if(screenId===1||screenId===2||screenId===5){
+  const tools=all('.dial,.lampc,.sock,.fan,.well,.slot').filter(el=>!el.closest('.tap'));
+  tools.forEach((el,i)=>tap(el,[wave,()=>notify('Overdrive · Faster pulls'),()=>bought.has(10)?notify('Magnet · Wider reach'):go(4)][i%3]));
+  root.querySelector('.frame').onclick=()=>{if(screenId===1)wave();else go(1)};
+ }
+ if(screenId===5){const fx=document.createElement('i');fx.className='pulse';root.firstElementChild.append(fx)}
+ if(screenId===6)root.firstElementChild.onclick=e=>{const r=root.getBoundingClientRect();place(Math.min(2,Math.floor((e.clientX-r.left)*3/r.width)))};
+ if(screenId===7){
+  const entrance=root.querySelector('[style*="left:475px;top:130px;width:330px"]');
+  const lobby=root.querySelector('[style*="left:930px;top:270px;width:210px"]');
+  tap(entrance,()=>door(1),'Sunrise Ballroom');tap(lobby,()=>door(0),'Hotel Lobby');
+  for(const el of all('.prompt,.wtag,.glyph,.crosshair,.xchip'))el.style.pointerEvents='none';
+ }
+ if(screenId===8){
+  for(const el of texts)if(!destination)el.textContent=el.textContent.replace(/sunrise ballroom/gi,'Hotel Lobby');
+  if(!destination){
+   for(const el of all('.flap'))if(el.textContent.replace(/\s/g,'')==='SUNRISEBALLROOM')el.innerHTML=[...'HOTEL LOBBY'].map(l=>'<i>'+l+'</i>').join('');
+   for(const el of texts)el.textContent=el.textContent.replace('the Ballroom loads behind this','return to the lobby')
+  }
+  root.firstElementChild.onclick=finishDoor;
+ }
+ if(screenId===9){root.firstElementChild.onclick=()=>notify('Disco Skate   ·   15 extra bag slots on every run')}
+ if(screenId===11){
+  const options=/^(master volume|music|cleaner voice lines|mouse sensitivity|field of view|subtitles|low graphics|invert look|footsteps)$/;
+  for(const el of texts.filter(x=>options.test(trim(x.textContent))&&!x.closest('.tap'))){
+   const name=el.textContent.trim(),control=el.nextElementSibling,value=settings[name]??defaults[name];
+   tap(el,()=>option(name));
+   if(control?.matches('.slider')){
+    const x=Math.round(value*2.15);
+    control.querySelector('.fill').style.width=x+'px';control.querySelector('.thumb').style.left=(x+4)+'px';
+    const count=control.nextElementSibling;if(count?.matches('.num'))count.textContent=value;
+    tap(control,e=>{const b=control.getBoundingClientRect();option(name,e.detail?Math.max(0,Math.min(100,Math.round(100*(e.clientX-b.left)/b.width))):undefined)},name+' '+value+'%');
+   }else if(control?.matches('.tog-on,.tog-off')){
+    control.classList.toggle('tog-on',!!value);control.classList.toggle('tog-off',!value);tap(control,()=>option(name),name)
+   }
+  }
+ }
+ if(screenId===12)root.firstElementChild.onclick=()=>go(13);
+ if(screenId===13){
+  for(const el of texts){
+   if(/3 of 3|3 \/ 3/.test(el.textContent))el.textContent=el.textContent.replace('3 of 3',picked.size+' of 3').replace('3 / 3',picked.size+' / 3');
+   const idx=perks.findIndex(p=>trim(el.textContent)===trim(p));if(idx===-1)continue;
+   let card=el;
+   while(card.parentElement!==root.firstElementChild&&card.parentElement.offsetWidth<=370&&card.parentElement.offsetHeight<290&&card.parentElement.offsetHeight>0)card=card.parentElement;
+   if(card.parentElement===root.firstElementChild&&card.offsetWidth>400)card=el;
+   card.classList.add(picked.has(idx)?'pick':'declined');tap(card,()=>toggle(idx));
+   for(const stamp of card.querySelectorAll('.stamp'))stamp.style.opacity=picked.has(idx)?'1':'0';
+  }
+ }
+ if(screenId===14){
+  const title=[...picked].map(i=>perks[i]).join(' · ')||'Choose three perks';
+  for(const el of texts){
+   if(el.textContent.includes('Big Tipper')&&el.textContent.includes('Short Fuse'))el.textContent=el.textContent.replace(/Big Tipper.*Short Fuse/,title);
+   if(el.textContent.includes('$4,250'))el.textContent=el.textContent.replace('$4,250',money(funds));
+  }
+ }
+}
+function inspector(root,item){
+ const box=root.querySelector('.slot.own');if(!box)return;
+ const [name,price,desc,level,stat]=item;
+ const cost=Number(price.replace(/\D/g,'')),paid=bought.has(selected)||!cost;
+ const now=level?level[0]+Number(paid):1;
+ if((selected===1||selected===8)&&!paid){
+  const buy=box.querySelector('.btn');if(buy)buy.className='pl btn abs '+(cost>funds?'off':'focus');
+  const need=box.querySelector('.coral');if(need)need.textContent=funds<cost?'Need '+money(cost-funds):'Ready';
+  return;
+ }
+ let icon=root.querySelectorAll('.row .ico')[screenId===3?selected:selected-7];
+ box.innerHTML='<div style="padding:28px"><div style="height:75px;display:flex;justify-content:center">'+(icon?icon.innerHTML:'')+'</div><div style="font-size:29px;font-weight:700">'+name+'</div><div class="teal" style="margin:8px 0 24px">Level '+now+' · '+(paid?'Fitted':'Next level '+(now+1))+'</div><div style="font-size:18px">'+desc+'</div><div style="margin-top:16px;font-size:19px;color:#ffc476">'+stat+'</div><div style="margin-top:18px">'+(paid?'Owned':price+(cost>funds?' · Need '+money(cost-funds):''))+'</div></div><div class="pl btn abs" style="bottom:28px;left:26px;width:308px;height:54px;display:grid;place-items:center;font-size:20px;font-weight:bold;color:#152725">'+(paid?'Fitted':'Buy level '+(now+1))+'</div>'
+}
+function paint(){
+ stopHold();
+ get('msg').hidden=true;buttons.forEach((b,i)=>b.setAttribute('aria-pressed',i===design));
+ get('screen').value=screenId;
+ const root=get('frame');root.innerHTML=asset(data[design][screenId-1]);fit();clickables(root);
+ get('actions').replaceChildren();
+ const link=(label,i,main=false)=>action(label,()=>go(i),main);
+ switch(screenId){
+ case 1: action('Q  Shockwave',wave,true);link('F  Find',2);link('Shop',3);link('Doors',7);link('Pause',10);break;
+ case 2:link('Back to play',1);link('Shop',4);link('Inspect keepsakes',9);break;
+ case 3:case 4:{
+  const tab=screenId===3;
+  if(design===1)action('Buy '+items[selected][0],()=>purchase(selected),true);
+  else action(tab?'Buy Quick Step':'Buy Overdrive',()=>purchase(tab?5:9),true);
+  link(tab?'Unlock Abilities':'Supplies',tab?4:3);action('Sell demo bag',buyDemo);link('Back to play',1);break}
+ case 5:action('Replay blast',wave,true);link('Play',1);link('Upgrade',4);link('Gallery',6);break;
+ case 6:['Goose','Cat','Bulldog'].forEach((n,i)=>action((placed.has(i)?'✓ ':'Place ')+n,()=>place(i)));link('Doors',7,true);break;
+ case 7:action('Sunrise Ballroom',()=>door(1),true);action('Hotel Lobby',()=>door(0));link('Back to play',1);break;
+ case 8:action(destination?'Enter Ballroom gallery demo':'Enter Lobby wall demo',finishDoor,true);link('Cancel',7);break;
+ case 9:action('Inspect Skate',()=>notify('Disco Skate · +15 bag slots'));link('First milestone',12,true);link('Pause',10);break;
+ case 10:link('Resume',1,true);link('Settings',11);link('Hotel Lobby',9);break;
+ case 11:action('Master volume',()=>option('Master volume'));action('Subtitles',()=>option('Subtitles'));link('Back',10,true);break;
+ case 12:link('Try 5M milestone',13,true);link('Maybe later',9);break;
+ case 13:action('Review '+picked.size+'/3 perks',proceed,true);action('Clear picks',()=>{picked.clear();paint()});link('Cancel',12);break;
+ case 14:action('Simulate lobby restart',proceedRestart,true);link('Cancel',13);break;
+ }
+ const sel=[...picked].map(i=>perks[i]).join(', ');
+ get('note').textContent=(screenId===3||screenId===4?money(funds)+'  ·  ':'')+(screenId>=13&&sel?sel+'  ·  ':'')+tips[screenId-1];
+ get('context').textContent='  ·  '+key();
+ get('notes').value=notes[key()]||'';
+ refreshLikes();get('status').textContent='';get('report').hidden=true;
+}
+function proceedRestart(){if(picked.size===3)restart();else go(13)}
+function refreshLikes(){const val=likes[labels[screenId-1]]===design;get('pick').setAttribute('aria-pressed',val);get('pick').textContent=(val?'★ Picked ':'☆ Pick ')+names[design]+' here'}
+get('notes').oninput=()=>{notes[key()]=get('notes').value;get('status').textContent='Kept in this preview'};
+get('pick').onclick=()=>{const label=labels[screenId-1];if(likes[label]===design)delete likes[label];else likes[label]=design;refreshLikes()};
+get('copy').onclick=async()=>{
+ const lines=Object.entries(likes).map(([l,i])=>l+' — '+String.fromCharCode(65+i)+' '+names[i]).concat(Object.entries(notes).filter(([k,v])=>v.trim()).map(([k,v])=>k+' — '+v.trim()));
+ if(!lines.length){get('status').textContent='Pick a layout or type a note first.';return}
+ const message=lines.join('\n');get('report').textContent=message;get('report').hidden=false;
+ try{await navigator.clipboard.writeText(message);get('status').textContent='Copied · Paste into T3 chat'}
+ catch{get('status').textContent='Select and copy the notes below.';const sel=window.getSelection();sel.removeAllRanges();sel.selectAllChildren(get('report'))}
+};
+get('prev').onclick=()=>delta(-1);get('next').onclick=()=>delta(1);
+get('screen').onchange=e=>go(Number(e.target.value));
+get('zoom').onclick=()=>{const large=get('glass').classList.toggle('large');get('zoom').textContent=large?'Fit':'Zoom';fit()};
+get('reset').onclick=()=>{funds=4250;bought.clear();placed.clear();settings={};picked=new Set([0,2,4]);selected=1;destination=1;paint();notify('Demo reset · Feedback kept')};
+names.forEach((v,i)=>{let b=btn(get('options'),'',()=>change(i));b.innerHTML='<b>'+String.fromCharCode(65+i)+'</b>'+v;buttons.push(b)});
+order.forEach((id,i)=>get('screen').add(new Option(String(i+1).padStart(2,'0')+' / 14   ·   '+labels[id-1],id)));
+document.addEventListener('keyup',e=>{if(e.key.toLowerCase()==='e')stopHold()});
+window.addEventListener('blur',stopHold);
+document.addEventListener('keydown',e=>{
+ if(e.target.matches('textarea,input,select')||e.altKey||e.metaKey||e.ctrlKey)return;
+ const k=e.key.toLowerCase();
+ if(k==='e'&&screenId===14){if(!e.repeat)holdRestart();return}
+ if(k==='arrowright')delta(1);else if(k==='arrowleft')delta(-1);else if(k==='escape')go(screenId===1?10:screenId===11?10:screenId===14?13:1);
+ else if(k==='q')wave();else if(k==='f')go(2);else if(k==='b')go(screenId===3?1:3);else if(k==='e'&&screenId===7)door(1);
+ else if(/^[1-5]$/.test(k))change(Number(k)-1);else return;e.preventDefault()
+});
+paint();
+</script></body></html>

@@ -1,0 +1,267 @@
+extends SceneTree
+## In-memory fixtures only. Never call open, checkpoint, save_game or travel.
+## The empty Ledger setup path disables both file reads and directory creation.
+const Journey = preload("res://game/campaign/journey.gd")
+const Venue = preload("res://game/campaign/venue_identity.gd")
+const Fixture = preload("res://verify/focused/fixture.gd")
+var t := Fixture.new("collection-legacy")
+
+func _initialize() -> void:
+	if DisplayServer.get_name() != "headless":
+		quit(2)
+		return
+	_run.call_deferred()
+
+func _run() -> void:
+	_hotel_only()
+	_mixed(3200000,false)
+	_mixed(4000000,false)
+	_mixed(3200000,true)
+	_moved()
+	t.finish(self)
+
+func _old() -> Journey:
+	var j := Journey.new()
+	j.profile = Journey.Campaign.new()
+	j.hotel = Journey.Ledger.new()
+	if not t.check(j.hotel.setup(4819,""),"empty in-memory ledger"):
+		return null
+	j.started = true
+	j._bind()
+	return j
+
+func _record(j: Journey, version: int) -> Dictionary:
+	var d := j._snapshot().duplicate(true)
+	d.format = version
+	d.seq = 1
+	# Match ProfileRecords serialization including the int-to-float round trip.
+	return JSON.parse_string(JSON.stringify(d,"",false,true))
+
+func _read(d: Dictionary, collection := true) -> Journey:
+	var j := Journey.new()
+	j.collection = collection
+	j.profile = Journey.Campaign.new()
+	if not j._restore(d.duplicate(true)):
+		return null
+	# Journey.open normally does this after the accepted record is selected.
+	j._bind()
+	return j
+
+func _rejected(d: Dictionary, label: String) -> void:
+	var probe := Journey.new()
+	probe.collection = true
+	probe.profile = Journey.Campaign.new()
+	probe.kit.cash = 71
+	t.check(not probe._restore(d.duplicate(true),true) and not probe._restore(d.duplicate(true)) \
+		and probe.kit.cash == 71 and probe.current == 0 and probe.rooms.is_empty(),label)
+
+func _hotel_only() -> void:
+	var old := _old()
+	if not old:
+		return
+	old.kit.levels.vacuum = 1
+	old.kit.levels.bag = 4
+	old.kit.hotel_tiers = 3
+	old.kit.cash = 120
+	var d := _record(old,1)
+	t.check(old.kit.capacity() == 261 and not d.has("venues") and not d.kit.has("collection"),
+		"three historic +52 fittings and a connected fourth +21 on the stock vacuum")
+	var j := _read(d)
+	if not t.check(j != null,"accept legacy hotel"):
+		return
+	t.check(j.kit.capacity() == 261 and j.kit.former_capacity == 261 and j.kit.level("bag") == 1 \
+		and j.kit.price("bag") == 120,"credit only the covered 100-slot rung")
+	t.check(j.kit.buy("bag") and j.kit.cash == 0 and j.kit.capacity() == 500,"next payment buys real storage")
+	t.check(j.kit.claim_service(true) and j.kit.cash == 108 and j.kit.capacity() == 500 \
+		and not j.kit.claim_service(true),"service refunds one paid vacuum without moving the bag")
+	var fresh := Journey.Kit.new(true)
+	fresh.cash = 202231500
+	for base in [100,500,2500,10000,50000,100000,250000,500000,1000000,2000000,5000000,10000000,50000000,100000000]:
+		t.check(fresh.buy("bag") and fresh.capacity() == base,"hand bag base %d" % base)
+	t.check(fresh.cash == 0 and fresh.price("bag") == -1 and not fresh.buy("bag"),"14 payments and no fifteenth")
+
+## Stage exact physical counts without modeling movement. IDs, seeds, masks
+## and every count still go through Journey's normal validators on restore.
+func _floor(j: Journey, room: int, taken: int) -> bool:
+	var total: int = Journey.TOTALS[room]
+	var field := Journey.Field.new()
+	if not field.setup(total,4819+107*(room-2),{},true,true):
+		return false
+	var left := taken
+	for i in field.remaining.size():
+		var n := mini(left,field.remaining[i])
+		field.remaining[i] -= n
+		field.live_count -= n
+		left -= n
+		if not left:
+			break
+	if left or not j.clocks[room].setup(total,taken):
+		return false
+	j.rooms[str(room)] = field.snapshot()
+	j.visited |= 1 << room
+	if taken == total:
+		j.tour.medals |= 1 << (room-2)
+	return j.milestone.credit(j.milestone.run,room,taken) == taken
+
+func _mixed(base: int, perks: bool) -> void:
+	var j := _old()
+	if not j:
+		return
+	if perks:
+		var m := j.milestone.snapshot()
+		m.run = 1
+		m.lifetime = 1000000
+		m.perks.bag = 1
+		if not t.check(j.milestone.restore(m),"a real paid +50% bag perk from an earlier run"):
+			return
+		j.kit.items = {"skate":true,"key106":true}
+		j._bind()
+	var total := base + (base/2+16 if perks else 0)
+	var k := j.kit
+	k.levels.merge({"vacuum":1,"motor":5,"bag":4,"tips":3,"shock":4,"overdrive":3,
+		"magnet":2,"wide":2,"walk":3,"sprint":2,"empty":2},true)
+	k.former_capacity = base
+	k.serviced = true
+	k.cash = 7000000
+	if not t.check(k._configure() and k.belt.grant_garden() and k.belt.activate("overdrive") \
+		and k.belt.activate("magnet"),"old active belt and one Garden charge"):
+		return
+	k.step(0.075,true,true)
+	k.transfer_left = 4.0
+	k.transfer_armed = true
+	if not t.check(j.hotel._commit_pickup(PackedInt32Array([1,2,3])).size() == 3 \
+		and j.commit_main_pickup(),"three real hotel IDs held"):
+		return
+	# An earlier hotel quote promised $5 per piece. The current tier pays
+	# $4. The old Tour sold 999 scraps without completing a thousand.
+	k.hotel_due = 15
+	k.split_tail = 999
+	k.split_tips = 1
+	k.carry = 900000
+	if not t.check(k.deposit(total-3) and _floor(j,4,total-3+999),"one exact-full mixed sale waiting"):
+		return
+	j.last_away = 4
+	j.legacy_return = 4
+	j._select(4)
+	var d := _record(j,1)
+	var before := JSON.stringify(d,"",false,true)
+	var due := 4*total+4
+	if not t.check(k.capacity() == total and k.pending() == due and _read(d,false) != null,
+		"legacy source passes original validation at %d" % total):
+		return
+	var probe := Journey.new()
+	probe.collection = true
+	probe.profile = Journey.Campaign.new()
+	probe.kit.cash = 71
+	t.check(probe._restore(d,true) and probe.kit.cash == 71 and probe.rooms.is_empty(),
+		"peer validation never installs or converts a live kit")
+	if not perks:
+		var bad := d.duplicate(true)
+		bad.hotel.pending += 1
+		_rejected(bad,"reject a stale pending mirror before repricing")
+		bad = d.duplicate(true)
+		bad.kit.levels.bag = 5
+		bad.hotel.levels.bag = 5
+		_rejected(bad,"old rank V is invalid even though new rank V exists")
+		bad = d.duplicate(true)
+		bad.kit.former_capacity = base-1
+		_rejected(bad,"reject an old overfill before assigning any new storage")
+		bad = d.duplicate(true)
+		bad.kit.split_tips = 4
+		_rejected(bad,"a tail cannot claim a tip higher than the original tier")
+		bad = d.duplicate(true)
+		bad.kit.erase("rate_version")
+		bad.kit.erase("split_tips")
+		bad.hotel.pending = (900000+15*1000000+(total-3+999)*13*100)/1000000
+		var unversioned := _read(bad)
+		# A missing tail rate inherits the merged 13/10 tier. With 999
+		# pieces and the old carry this crosses one more whole dollar.
+		t.check(unversioned != null and unversioned.kit.pending() == due+1,
+			"validate the historical quote before lifting the rate on an unversioned wallet")
+	var converted := _read(d)
+	if not t.check(converted != null and JSON.stringify(d,"",false,true) == before,
+		"conversion leaves the input record and clock history untouched"):
+		return
+	var c := converted.kit
+	t.check(c.level("bag") == 10 and c.former_capacity == base and c.capacity() == total \
+		and c.count == total and c.price("bag") == 5000000 and not c.deposit(1),
+		"retain raw base, apply perk and wall once, skip charges through 2M")
+	t.check(c.pending() == due and c.hotel_due == 15 and c.split_tail == 999 and c.split_tips == 1 \
+		and c.cash == k.cash and not c.claim_service(true),"no service refund, conversion sale or lost premium")
+	t.check(c.belt.charge == k.belt.charge and c.belt.garden_claimed and not c.belt.grant_garden() \
+		and c.belt.slot("overdrive").active and c.belt.slot("magnet").active \
+		and is_equal_approx(c.stride.stamina,k.stride.stamina) and c.transfer_armed and c.transfer_left == 4.0,
+		"active C/X, paid Q charge, stamina and armed Easy Empty survive")
+	var next := _record(converted,Journey.Records.AURORA)
+	if not t.check(next.kit.get("collection") == 2 and Venue.valid_manifest(next),
+		"the v2 kit and validated venue envelope travel together"):
+		return
+	var missing := next.duplicate(true)
+	missing.erase("venues")
+	_rejected(missing,"a v2 kit cannot masquerade as an untagged legacy bag")
+	var stripped := next.duplicate(true)
+	stripped.kit.erase("collection")
+	_rejected(stripped,"a tagged route cannot smuggle in a legacy kit")
+	var reopened := _read(next)
+	if not t.check(reopened != null and reopened.current == 4 and reopened.tour.stage == 2 \
+		and reopened.rooms["4"].columns == d.rooms["4"].columns and reopened.milestone.lifetime == d.marks.lifetime \
+		and reopened.kit.capacity() == total and reopened.kit.pending() == due,"cold v2 read is idempotent"):
+		return
+	var after := reopened.kit
+	t.check(reopened.tour.unload() == due and after.cash == 7000000+due and after.carry == 998900 \
+		and not after.split_tail and not after.split_tips and not after.hotel_due and not after.count,
+		"exact old sale with once-only split tail and fractional remainder")
+	var paid := _read(_record(reopened,Journey.Records.AURORA))
+	if not t.check(paid != null and paid.tour.unload() == 0 and paid.kit.cash == after.cash \
+		and paid.kit.carry == 998900 and paid.milestone.lifetime == d.marks.lifetime,"sale cannot replay on Resume"):
+		return
+	var empty := _record(paid,Journey.Records.AURORA)
+	var altered := empty.duplicate(true)
+	altered.kit.retained = {}
+	_rejected(altered,"empty imported bag cannot silently lose paid effects")
+	altered = empty.duplicate(true)
+	altered.kit.retained.cents = 200
+	_rejected(altered,"historical premium cannot change on an empty bag")
+	altered = empty.duplicate(true)
+	altered.kit.levels.tips = 0
+	altered.hotel.levels.tips = 0
+	_rejected(altered,"a historical premium needs the credited Tip Jar tiers")
+	altered = empty.duplicate(true)
+	altered.kit.former_capacity -= 1
+	_rejected(altered,"the retained bag cannot shrink silently between ladder steps")
+	t.check(paid.kit.deposit(1) and paid.kit.unload() >= 4,"the superior paid rate survives the sale")
+	t.check(paid.kit.buy("motor") and paid.kit.capacity() == total,"Motor VI preserves the imported bag")
+	var expected := 7500016 if perks else 5000000
+	t.check(paid.kit.buy("bag") and paid.kit.capacity() == expected,"the next purchase buys 5M raw slots once")
+
+func _moved() -> void:
+	var j := _old()
+	if not j or not t.check(_floor(j,7,100000000) and _floor(j,10,100000000),"two distinct 100M floors"):
+		return
+	j.rooms["7"].lost_key = true
+	j.rooms["7"].intro = true
+	j.rooms["10"].service = [640,603,403,false]
+	j.kit.items = {"key106":true,"key109":true}
+	j.kit.cash = 123
+	j.last_away = 7
+	j.completed = true
+	j._select(10)
+	if not t.check(j.milestone.credit_service(10,1646,0),"Express side payment is lifetime only"):
+		return
+	var d := _record(j,1)
+	var restored := _read(d)
+	if not t.check(restored != null and restored.completed and restored.current == 10 and restored.last_away == 7 \
+		and restored.tour.stage == 8 and restored.milestone.lifetime == 200000274,"prior ending and distinct Lobby return"):
+		return
+	t.check(restored.rooms["7"].lost_key and not restored.rooms["10"].lost_key \
+		and restored.kit.items.has("key109") and restored.kit.cash == 123,"wall slot and paid key remain distinct")
+	var saved := _record(restored,Journey.Records.AURORA)
+	t.check(Venue.valid_manifest(saved) and saved.venues.current == "express" and saved.venues.away == "aurora",
+		"names bind the existing storage IDs")
+	var swapped := saved.duplicate(true)
+	swapped.rooms["7"] = saved.rooms["10"]
+	swapped.rooms["10"] = saved.rooms["7"]
+	_rejected(swapped,"equal totals cannot exchange seeds, narration or service history")
+	swapped = saved.duplicate(true)
+	swapped.venues.current = "aurora"
+	_rejected(swapped,"a named current venue must agree with the numeric ID")

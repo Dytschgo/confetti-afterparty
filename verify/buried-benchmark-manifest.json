@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "spec": "docs/buried-venue-hill-climb.md revision 2, frozen scorecard v1",
+  "reference": {
+    "source_revision": "d73ebe5",
+    "installed_export_revision": "59fc5ab",
+    "focused_runner_revision": "b18fc12",
+    "legacy_launcher": "scripts/benchmark.ps1",
+    "legacy_manifest": "verify/benchmark-manifest.json",
+    "historical_evidence": {
+      "ledger": "evidence/verify-20261211-155128-cc5ef1/deterministic.log, negative.log and walk/*-result.json",
+      "index": "evidence/bench-50000-1-20261211-154317-7261b4/performance.json#spatial_query (90 indexed queries matched full scan; 76x68 m, 20%/17% CPU)",
+      "dense_reference": "evidence/verify-20261211-154025-ac080c/performance.json (1380 pieces, 25x22 m; legacy trace)",
+      "focused_foundation": "evidence/focused-20261211-161527-bf41c5/summary.json (a93e2c9, six source cases passed; summary marks checkout dirty)",
+      "export_foundation": "evidence/buried-foundation-windows-20261211-161539-735654 (headless main launch passed; external focused --script entry timed out)"
+    }
+  },
+  "geometry": {
+    "dance_floor_m": [25, 22],
+    "dance_floor_aabb_xz_m": [-12.5, -11, 12.5, 11],
+    "lobby_m": [18, 20],
+    "scoring_aabb_xz_m": [-11.75, -8, 8.75, 5.5],
+    "cell_size_m": 0.25,
+    "scoring_grid_xz": [82, 54],
+    "scoring_cell_count": 4428,
+    "scoring_area_m2": 276.75,
+    "level_3_min_covered_cells": 2215,
+    "level_3_min_above_eye_cells": 665,
+    "level_5_min_above_eye_cells": 2215,
+    "scoring_centers": "Use zero-based indices and min + (index + 0.5) * 0.25. Count a covered cell once if it contains live paper. Count above-eye cells only when live paper height exceeds 1.64 m. The stage apron, booth edge, entry and station stay outside this fixed denominator. Report accessible-room counts separately.",
+    "camera_eye_m": 1.64,
+    "ceiling_underside_m": 5.275,
+    "dance_spawn_xz_m": [0, 7.9],
+    "dance_gate_xz_m": [0, 8.7],
+    "dance_station_xz_m": [-8.6, 6.4],
+    "station_use_xz_m": [-8.6, 5.05],
+    "layer_height_m": 0.12,
+    "max_layers": 22,
+    "chunk_cells_xz": [8, 8],
+    "clear_corridor_width_m": 2,
+    "walking_blocked_above_m": 0.30,
+    "mask_contract": "Freeze the authored static floor mask and service waypoints before baseline collection. Check access from every spawn, photo and machine-use pose on the player-clearance-expanded grid. A blocked spawn must relocate to a clear authored waypoint before controls resume."
+  },
+  "seeds": {
+    "rendered": 4819,
+    "level_3": [4819, 212, 7401],
+    "level_4_and_5": [4819, 7001, 7002, 7003, 7004, 7005, 7006, 7007, 7008, 7009],
+    "level_4_checkpoints": ["fill", "cut", "post_fan_collection", "restart"]
+  },
+  "cases": {
+    "DENSE": {"pieces": 1380, "role": "Five-anchor battery, fixed legacy dance-floor count with staged workloads. Record story coverage in BUR-COVERAGE using the intended campaign layout."},
+    "STRESS_50K": {"pieces": 50000, "role": "Five-anchor battery, same floor and trace"},
+    "STRETCH_100K": {"pieces": 100000, "role": "Independent development-host stretch, no contribution to frozen anchors"}
+  },
+  "trace": {
+    "id": "buried-venue-v1",
+    "physics_hz": 60,
+    "warmup_draws": 90,
+    "min_frames_per_workload": 20,
+    "timeout_s": 60,
+    "trace_binding": "Before collecting the baseline, serialize the resolved stage presets, xyz camera/waypoint poses and all tick-scheduled tool/look/move commands. Freeze them with trace_sha256. Bind the bank approach, top approach, 1x3 m strip, fan switch pose and lane waypoints from the same fixture. Store the resolved file. Never reroute based on measured frame rate or change controls per candidate.",
+    "execution": "Run stages in object order with fixed simulation ticks and scripted game controls. Stage presets start outside timed segments and are included in layout_sha256. Presets let each stage exercise its target even if a preceding stage fills the bag. Take a semantic checkpoint at the end of every stage. The exported full progression and the continuous 20 s product routes have separate tests.",
+    "stages": {
+      "idle": {"ticks": 210, "input": "Motionless doorway pose facing the paper, hands off."},
+      "camera": {"ticks": 210, "input": "At doorway, linearly sweep yaw -35 to +35 to -35 degrees around the doorway heading in two 105-tick legs; pitch 0 to +30 to 0 degrees."},
+      "face": {"ticks": 210, "input": "At bank approach, face the bank normal for 105 ticks; then hold +30 degrees pitch at the same heading."},
+      "top": {"ticks": 210, "input": "At top approach, aim at the authored top hit under +48 degrees pitch. Press and release hand pickup at ticks 0 and 1; aim from that pose at +47 degrees starting at tick 105."},
+      "cut": {"ticks": 240, "input": "At the marked approach, sweep vacuum across the marked strip face left to right and back at fixed 120-tick intervals; hold pickup for the entire sampling window."},
+      "overlap": {"ticks": 210, "input": "From the sweep preset, hold vacuum and follow the same authored nozzle track twice in 105-tick legs, reversing direction on the second leg."},
+      "fan": {"ticks": 228, "input": "At the authored switch with remote and cleared approach, press and release interact at ticks 0 and 1. Hold pose through gust and settle."},
+      "unload": {"ticks": 210, "input": "At station use pose with held IDs, press and release interact at ticks 0 and 1. Remain at station and sample through payout."}
+    }
+  },
+  "rendered": {
+    "repeats": 3,
+    "renderer": "gl_compatibility",
+    "vsync": false,
+    "audio_driver": "Dummy",
+    "quiet": {
+      "max_cpu_pct": 15,
+      "rule": "Sample each CPU socket before and after the process. Retain but exclude a sample if either side exceeds 15% on any socket, another graphics/import/Blender job overlaps, or its time interval overlaps another reported repetition. Replace excluded samples before grading."
+    },
+    "tiers": {
+      "normal": {"resolution_px": [1920, 1080], "hardware_classes": ["development_proxy", "mainstream"], "first_draw_ms": 5000, "peak_working_set_mib": 512, "dense_p95_ms": 16.7, "dense_p99_ms": 25, "stress_p95_ms": 25, "max_visible_ids": 12000},
+      "low": {"resolution_px": [1280, 720], "hardware_classes": ["development_proxy", "representative_low"], "first_draw_ms": 8000, "peak_working_set_mib": 512, "dense_p95_ms": 25, "dense_p99_ms": 40, "stress_p95_ms": 33.3, "max_visible_ids": 6000}
+    },
+    "bounds": {"max_aim_steps": 64, "max_airborne_ids": 256, "max_chunk_cpu_p95_ms": 1.5, "max_logical_bytes_per_id": 32},
+    "stretch": {"tier": "normal", "hardware_class": "development_proxy", "p95_ms": 33.3, "p99_ms": 50, "peak_working_set_mib": 640},
+    "timing": "Start a fresh process; OS file cache is uncontrolled. Measure engine time to the first post-draw containing the fully initialized dance scene, before warmup. Record app inter-frame times and native presentation verification separately. Sample the Windows process PeakWorkingSet64 high-water mark while the game is alive and retain the maximum in MiB.",
+    "aggregation": "Use nearest-rank p95/p99 on raw per-workload frames. Take the median of three repetition values for each workload; score the worst workload median. Report the single worst frame. Use maxima across eligible repetitions for first draw, working set and hard workload bounds. Chunk p95 is per workload over frames that did chunk work; require observations somewhere in the stress trace.",
+    "optimization_rollback": "For the same fixed benchmark workload, reject any workload's p95 regression greater than 10% or any mismatch with the reference visible-ID selection derived from all awake surfaces under the same visibility rules and cap."
+  },
+  "equivalence": {
+    "artifact_hashes": "SHA-256 over exact retained manifest, executable, harness, trace, layout and floor mask files. Hash the layout recipe plus stage presets as one artifact. Gameplay and harness commit IDs are full Git hashes. Each repetition agrees with its own build receipt; executable hashes may differ between gameplay versions.",
+    "semantic_hashes": "Use one versioned canonical UTF-8 JSON exporter for both versions. Sort world IDs with integer grid/layer slots, bag and credited IDs numerically, and all object keys lexically; serialize compactly. Include exact currency, room bonus, milestone flags and payout transaction state. Exclude render caches, wall clock and save format. Use initial and every stage-end SHA-256. Intra-version repetitions and paired-version comparisons agree per case and seed. For intentionally changed layouts or semantics, collect a new paired fixture or report separate, unpaired observations."
+  },
+  "output": {
+    "headless": "Retain evidence/focused-*/summary.json and case logs. The proposed buried cases also write buried-case.json containing version, test_id, provenance, seed, outcome, elapsed_s, metrics and artifacts. See the anchor field paths below. Outcome is pass, fail, timeout or skipped. Retain raw ID partitions, event traces and hashes behind artifacts. Dummy-display evidence can establish simulation, audible-driver selection and CPU timings, including index and chunk work. It cannot establish silhouettes, first draw, presentation pacing or listening quality.",
+    "rendered": {
+      "file": "evidence/buried-*/<case>/<run>/buried-performance.json, with performance.log, retained inputs and native presentation evidence beside the run or in its receipt",
+      "fields": {
+        "version,case_id,mode,tier,seed,pieces": "Manifest version, case ID, windows_export, tier, actual seed and actual logical piece count",
+        "run_id,started_at_utc,finished_at_utc": "Unique run ID; UTC ISO-8601 timestamps with Z, bounding the process lifetime",
+        "fixture": "Object with trace_id, room_meters, scoring_aabb_xz_m and physics_hz",
+        "renderer,resolution_px,vsync,audio_driver": "Actual renderer, target pixel size, VSync setting and audio driver",
+        "presentation": "Object with verified (boolean) and method (native_unoccluded), supported by display/presentation instrumentation on a permitted graphics host",
+        "provenance": "Object with gameplay_revision, harness_revision, manifest_sha256, export_sha256, harness_sha256, layout_sha256, floor_mask_sha256, trace_sha256",
+        "state_hashes": "Object with initial and one lowercase SHA-256 per trace stage ID",
+        "host": "Object with id, hardware_class, cpu, memory_mib, os, adapter, driver, cpu_pct_before[], cpu_pct_after[], overlapping_jobs[] (graphics, import, blender, or other observed contenders)",
+        "first_draw_ms_engine_clock,process.peak_working_set_mib": "Positive measurements from initialized scene and Windows process",
+        "workloads.<stage>": "Object with ticks, frame_ms[] in observed order and chunk_cpu_ms[] (frames performing measured chunk work; empty when none). Keep timing arrays unrounded before grading.",
+        "bounds": "Object with observed maximum aim_steps, visible_ids, airborne_ids, logical_state_bytes, and visible_id_mismatches against the full surface oracle"
+      }
+    },
+    "comparison": "scripts/compare-buried-benchmarks.ps1 emits JSON with tier, hardware_class, excluded runs and per-case baseline/candidate metrics and gates. Each case retains the quiet run IDs, per-workload p95/p99/worst and case maxima. Gate failure returns 1. Incomplete or incompatible evidence errors."
+  },
+  "integration": {
+    "headless": "Run pwsh -NoProfile -File scripts/verify-focused.ps1 -Case piles,fan,core,audio,ui -Jobs 4 with the integrated runner. Use case logs and summary.json for existing invariants, then wire BUR-* producers to the new probes. Run the benchmark samples separately from imports and focused jobs.",
+    "rendered": "Adapt the packaged main-scene benchmark entry point to consume the same serialized fixture and tick trace for both builds. Retain the fixture, floor mask, trace and executable artifacts with their hashes before the first measured baseline. Collect three serial quiet repetitions per build and case, then compare. Preserve development-proxy and representative hardware results independently.",
+    "host_policy": "Use headless Dummy on the shared desktop. Native presentation requires a permitted graphics host with an active, unobscured hardware-accelerated Windows desktop. A possible renderer proxy is a private desktop created with CreateDesktopW, a child assigned via STARTUPINFO.lpDesktop and Dummy audio. Keep that desktop inactive. Verify focus, cursor, hardware GL and actual draw output on an authorized host. The inactive desktop changes the presentation path.",
+    "design_gap": "With one ID per occupied 0.12 m slot and contiguous support, 2215 scored cells above eye height require at least 31,010 live IDs. The fixed 1380-piece benchmark and the campaign collection/pacing decision need independent evidence."
+  },
+  "scorecard": {
+    "product_ux": {
+      "weight": 45,
+      "anchors": {
+        "readable_cut_to_tile": {"tests": ["BUR-CUT", "BUR-VIEWS"], "fields": ["metrics.strip_m", "metrics.active_s", "metrics.max_live_height_m", "metrics.tile_readable.normal", "metrics.tile_readable.low", "artifacts.matched_views"], "pass": "Clear the marked 1x3 m strip to <=0.02 m in <=20 active seconds. Inspect bare tile and channel readability at Normal and Low."},
+        "above_eye_reveal": {"tests": ["BUR-COVERAGE", "BUR-VIEWS"], "fields": ["metrics.crest_m", "metrics.covered_cells", "metrics.above_eye_cells", "metrics.scored_cells", "metrics.camera_pose_delta_m", "metrics.camera_pose_delta_deg", "metrics.reveal_review_pass"], "pass": "2.0–2.6 m crest; >50% scored cells covered and >=15% higher than 1.64 m on Level 3 seeds. Inspect doorway, cut, object and floor views matched within 0.1 m and 2 degrees. Level 5 independently requires >=2215 above-eye cells."},
+        "comfortable_side_top_pickup": {"tests": ["BUR-AIM", "BUR-CUT", "BUR-ACCESS"], "fields": ["metrics.side_top_hits", "metrics.pitch_deg", "metrics.horizontal_reach_m", "metrics.pieces_per_s", "metrics.station_reachable", "metrics.pickup_review_pass"], "pass": "Hand <=2.75 m and vacuum <=3.8 m horizontal reach, working +30 degree side and below +48 degree top hits, 12–24 pieces/s on directed loaded-bank sweep, usable station return and hands-on comfort review."},
+        "complete_action_foley": {"tests": ["BUR-CUES", "BUR-LISTEN"], "fields": ["metrics.required_ids", "metrics.cue_events", "metrics.timing_ms", "metrics.fallback_ids", "metrics.master_peak_dbfs", "metrics.listening_review_pass"], "pass": "All action groups reviewed by Level 4. First-priority cues meet the spec's timing, selection and lifecycle. Listen in a separately authorized run."},
+        "first_play_pacing": {"tests": ["BUR-FIRST-PLAY", "BUR-PLAYTHROUGH"], "fields": ["metrics.first_tool_s", "metrics.full_clear", "metrics.fan_unloads", "metrics.pacing_review_pass"], "pass": "120–180 s first tool in first-player evidence, quiet hand-pickup opening, no timer pressure, fan payoff with <=3 unloads for 240 pieces with skate, and full clear remains possible."}
+      }
+    },
+    "testing": {
+      "weight": 25,
+      "anchors": {
+        "deterministic_id_payout": {"tests": ["core", "piles", "fan", "BUR-LEDGER"], "fields": ["cases[].status", "cases[].passed_checks", "metrics.missing_ids", "metrics.multiple_owners", "metrics.currency_expected", "metrics.currency_paid", "metrics.replay_hashes"], "pass": "Exact-once ID conservation and cash excluding room bonuses, with deterministic replay, including overlapping sweeps, fan and post-fan collection."},
+        "normal_input_exported_progression": {"tests": ["BUR-PLAYTHROUGH"], "fields": ["artifacts.fresh_result", "metrics.normal_input", "metrics.ending", "metrics.pause_focus_review_pass", "metrics.full_clear"], "pass": "Fresh Windows export completes through ending and full clear via normal inputs, with pause/mouse focus checks and authorization."},
+        "silent_focused_runner": {"tests": ["BUR-RUNNER"], "fields": ["jobs", "cases[].status", "cases[].log", "metrics.audio_driver", "metrics.audio_output_devices_opened", "metrics.simultaneous_isolated_jobs", "metrics.foreground_unchanged", "metrics.cursor_unchanged"], "pass": "At least two concurrent isolated background jobs; Dummy driver, zero output devices, foreground and cursor invariant with sentinel."},
+        "planted_volume_audio_faults": {"tests": ["BUR-NEGATIVE"], "fields": ["metrics.fault_id", "metrics.exit_code", "metrics.failing_invariant", "metrics.process_terminated"], "pass": "Duplicate ID, bad surface index, blocked service path, interrupted settle and missing cue each return nonzero with named invariant. Planted timeout is distinguishable from assertion failure and terminates the process."},
+        "focused_case_budgets": {"tests": ["piles", "fan", "music", "voice", "ui", "BUR-VOLUME"], "fields": ["cases[].seconds", "cases[].status", "metrics.elapsed_s", "metrics.audio_driver"], "pass": "After import, piles <=60 s, fan <=45 s, audio cases <=30 s, UI <=60 s; targeted 1080p volume case <=60 s and silent by default at Level 4."}
+      }
+    },
+    "performance": {
+      "weight": 20,
+      "anchors": {
+        "first_draw": {"tests": ["DENSE", "STRESS_50K"], "fields": ["first_draw_ms_engine_clock"], "pass": "Maximum <= rendered.tiers.<tier>.first_draw_ms"},
+        "peak_working_set": {"tests": ["DENSE", "STRESS_50K"], "fields": ["process.peak_working_set_mib"], "pass": "Maximum <= rendered.tiers.<tier>.peak_working_set_mib"},
+        "dense_p95": {"tests": ["DENSE"], "fields": ["workloads.<stage>.frame_ms"], "pass": "Worst workload median p95 <= rendered.tiers.<tier>.dense_p95_ms"},
+        "dense_p99": {"tests": ["DENSE"], "fields": ["workloads.<stage>.frame_ms"], "pass": "Worst workload median p99 <= rendered.tiers.<tier>.dense_p99_ms"},
+        "stress_p95_bounded": {"tests": ["STRESS_50K"], "fields": ["workloads.<stage>.frame_ms", "workloads.<stage>.chunk_cpu_ms", "bounds"], "pass": "Worst workload median p95 <= rendered.tiers.<tier>.stress_p95_ms, with visible, airborne, traversal, state bytes and chunk CPU inside budgets and zero visible-ID mismatches."}
+      }
+    },
+    "reliability": {
+      "weight": 10,
+      "anchors": {
+        "one_authoritative_ledger": {"tests": ["BUR-LEDGER", "BUR-VISIBLE"], "fields": ["artifacts.partition_ids", "metrics.missing_ids", "metrics.multiple_owners", "metrics.visible_id_mismatches", "metrics.logical_state_bytes"], "pass": "World, bag and credited IDs partition the initial set, with matching reachable surface IDs and <=32 logical bytes/ID. Derived visuals never mutate credited IDs."},
+        "reload_unload_integrity": {"tests": ["core", "BUR-SAVE"], "fields": ["metrics.current_reader_hashes", "metrics.prior_reader_hashes", "metrics.cancelled_payout", "metrics.final_payout", "metrics.duplicate_credits"], "pass": "Cancellation preserves held IDs and cash, commit credits once, paid restart never double credits, and current and supported prior saves recover held paper and settled fan state."},
+        "high_bank_collapse_recovery": {"tests": ["BUR-ACCESS", "BUR-SETTLE"], "fields": ["metrics.replay_hashes", "metrics.unsupported_slots", "metrics.relocated_ids", "metrics.max_travel_m", "metrics.active_s", "metrics.route_width_m", "metrics.route_length_m", "metrics.station_reachable", "metrics.safe_respawn"], "pass": "Settled layers stay supported and saves recover deterministically with safe spawn and station return. Level 5 requires a >=2 m wide and >=10 m long route in <=20 active seconds, at most 512 IDs moved <=1 m each, equal replay hashes and exact conservation."},
+        "media_provenance": {"tests": ["BUR-MEDIA"], "fields": ["artifacts.asset_manifest", "metrics.unknown_origins", "metrics.reviewed_asset_ids", "metrics.provenance_review_pass"], "pass": "All used assets have source, asset ID, edit notes and plan or permission recorded and reviewed. Keep assets with unresolved redistribution rights local."},
+        "reversible_promotion": {"tests": ["BUR-PROMOTION"], "fields": ["metrics.retained_export_sha256", "metrics.candidate_export_sha256", "metrics.verified_level", "metrics.rollback_receipt"], "pass": "Retain the last verified standalone export with independently checked hash and record the candidate gates and rollback path."}
+      }
+    }
+  }
+}

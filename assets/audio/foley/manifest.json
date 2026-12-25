@@ -1,0 +1,424 @@
+{
+  "version": 1,
+  "scope": "Confetti Afterparty A1 first-wave foley",
+  "format": {
+    "container": "WAV",
+    "encoding": "signed 16-bit PCM",
+    "sample_rate_hz": 24000,
+    "channels": 1
+  },
+  "source_peak_limit_dbfs": -6,
+  "fallback": {
+    "source": "Original deterministic synthesis authored for this project. No recordings or external samples were used.",
+    "recipe": "build_bank.py",
+    "godot_import": "PCM, with loop mode detected from the embedded WAV loop data."
+  },
+  "local_review": {
+    "source": "ElevenLabs Creative Studio Sound Effects v2.",
+    "model_id": "eleven_text_to_sound_v2",
+    "flow_id": "GmcoFlR6fefEgKcrpfEQ",
+    "takes": 11,
+    "credits": 25.247975,
+    "price_cents": 0.459054,
+    "currency": "USD",
+    "permissions": "Private local review. The connector did not expose the workspace subscription. Confirm plan rights before commercial use within the game. The Sound Effects terms limit isolated-file distribution.",
+    "terms_url": "https://elevenlabs.io/creative-terms#exhibit-4-sound-effects",
+    "storage": "The generated directory is excluded from Git and normal Godot imports. Each cue retains a committed procedural file for offline integration.",
+    "processing": "Decoded locally, folded to mono, resampled, high-pass filtered at 36 Hz, trimmed and faded or crossfaded, then peak-normalized. Original text prompts used no references.",
+    "status": "Waveform and import checks passed. Listening review and runtime mix verification are pending."
+  },
+  "verification": {
+    "fallback": "python assets/audio/foley/build_bank.py",
+    "local_review": "python assets/audio/foley/build_bank.py --check-generated",
+    "godot": "All 30 WAVs loaded with 24 kHz mono PCM and expected loop flags and points in an isolated Godot 4.6.3 headless probe with the Dummy audio driver.",
+    "loop_metric": "The larger of the joins from the final two frames to frame zero is at or below the 95th-percentile adjacent-sample delta around the seam."
+  },
+  "cues": {
+    "ui_focus": {
+      "event": "Focus moves to a new control.",
+      "trigger_target_ms": 50,
+      "fallback": {
+        "file": "ui_focus.wav",
+        "seconds": 0.105,
+        "peak_dbfs": -18,
+        "rms_dbfs": -38.14,
+        "bytes": 5084
+      }
+    },
+    "ui_click": {
+      "event": "An ordinary action is accepted. Suppress it for a shop confirmation.",
+      "trigger_target_ms": 50,
+      "fallback": {
+        "file": "ui_click.wav",
+        "seconds": 0.135,
+        "peak_dbfs": -12,
+        "rms_dbfs": -31.86,
+        "bytes": 6524
+      },
+      "local_review_take": {
+        "source": "ElevenLabs",
+        "generation_id": "UtpXuyDqqYow6ifjR0BG",
+        "prompt": "One dry close-miked snap of a small rigid plastic switch cap against its housing. Single momentary press, short springy contact with a soft stop, dead room. Silence after the contact.",
+        "duration_requested_seconds": 0.5,
+        "prompt_influence": 0.45,
+        "requested_loop": false,
+        "edit": "Isolated the short switch contact around 0.18 s.",
+        "sha256": "eb30875cf7245bea60add4521f1de70a8e65c8672337d209f9047c01b16c2a24",
+        "file": "generated/ui_click.wav",
+        "seconds": 0.125,
+        "peak_dbfs": -12,
+        "rms_dbfs": -22.09,
+        "bytes": 6044
+      }
+    },
+    "ui_back": {
+      "event": "Back closes the current screen.",
+      "trigger_target_ms": 50,
+      "fallback": {
+        "file": "ui_back.wav",
+        "seconds": 0.155,
+        "peak_dbfs": -15,
+        "rms_dbfs": -36.43,
+        "bytes": 7484
+      }
+    },
+    "ui_denied": {
+      "event": "A non-shop action is rejected.",
+      "trigger_target_ms": 50,
+      "fallback": {
+        "file": "ui_denied.wav",
+        "seconds": 0.11,
+        "peak_dbfs": -21.999,
+        "rms_dbfs": -41.79,
+        "bytes": 5324
+      }
+    },
+    "shop_vac_buy": {
+      "event": "Wallet debit and vacuum equipment change both commit.",
+      "trigger_target_ms": 80,
+      "fallback": {
+        "file": "shop_vac_buy.wav",
+        "seconds": 0.3,
+        "peak_dbfs": -10,
+        "rms_dbfs": -29.75,
+        "bytes": 14444
+      },
+      "local_review_take": {
+        "source": "ElevenLabs",
+        "generation_id": "nFc0I0pZlpdMXPLLD67d",
+        "prompt": "Close dry Foley. A small mechanical pushbutton immediately followed by one short solid brass token seating into a padded slot. Two tightly spaced tactile contacts about 60 milliseconds apart. The token gives a soft bright metallic accent with a quick decay. No music, no voice. One confirmed action.",
+        "duration_requested_seconds": 0.5,
+        "prompt_influence": 0.45,
+        "requested_loop": false,
+        "edit": "Spliced the initial contact and later accent closer together.",
+        "sha256": "721e19cf300b50aa4034c87a77d950a7102698268ad81c2897300212cc41f075",
+        "file": "generated/shop_vac_buy.wav",
+        "seconds": 0.279,
+        "peak_dbfs": -10,
+        "rms_dbfs": -33.5,
+        "bytes": 13436
+      }
+    },
+    "shop_upgrade": {
+      "event": "An equipment upgrade commits.",
+      "trigger_target_ms": 80,
+      "fallback": {
+        "file": "shop_upgrade.wav",
+        "seconds": 0.275,
+        "peak_dbfs": -12,
+        "rms_dbfs": -30.31,
+        "bytes": 13244
+      }
+    },
+    "shop_denied": {
+      "event": "An affordability check rejects the purchase.",
+      "trigger_target_ms": 80,
+      "fallback": {
+        "file": "shop_denied.wav",
+        "seconds": 0.17,
+        "peak_dbfs": -21.999,
+        "rms_dbfs": -42.36,
+        "bytes": 8204
+      }
+    },
+    "vac_start": {
+      "event": "Vacuum start intent.",
+      "trigger_target_ms": 100,
+      "fallback": {
+        "file": "vac_start.wav",
+        "seconds": 0.4,
+        "peak_dbfs": -11,
+        "rms_dbfs": -20.4,
+        "bytes": 19244
+      },
+      "local_review_take": {
+        "source": "ElevenLabs + procedural motor",
+        "generation_id": "b1AKeBdSc5uf2qegk3Uy",
+        "prompt": "A compact vacuum electric motor switching on in close dry Foley. A short soft switch contact then a fast rotor rise into a stable low-mid suction pitch in about a quarter second. Smooth air, no high shrieking, no paper, no voice or music.",
+        "duration_requested_seconds": 0.5,
+        "prompt_influence": 0.45,
+        "requested_loop": false,
+        "edit": "Mixed the generated switch transient with an original procedural motor rise.",
+        "sha256": "6daf7cbef6f30842e097ccf31d7f2d2d41c39f1ec319eb3520a4ac17a2348252",
+        "file": "generated/vac_start.wav",
+        "seconds": 0.4,
+        "peak_dbfs": -11,
+        "rms_dbfs": -20.35,
+        "bytes": 19244
+      }
+    },
+    "vac_idle": {
+      "event": "The motor is held on.",
+      "trigger_target_ms": 100,
+      "fallback": {
+        "file": "vac_idle.wav",
+        "seconds": 3,
+        "peak_dbfs": -14,
+        "rms_dbfs": -22.59,
+        "bytes": 144112,
+        "loop_crossfade_ms": 30,
+        "seam_jump_pcm": 837,
+        "nearby_delta_p95_pcm": 1039
+      },
+      "local_review_take": {
+        "source": "ElevenLabs",
+        "generation_id": "udo7kFiSO63t3ItDpN5a",
+        "prompt": "Seamless constant loop of a compact cleaning vacuum running steadily with the nozzle clear. Soft low-mid rotor hum and broad smooth suction air, close and dry, consistent speed and level, no startup, no shutdown, no paper or other transient, no bright piercing whine.",
+        "duration_requested_seconds": 3,
+        "prompt_influence": 0.45,
+        "requested_loop": true,
+        "edit": "Blended the steady take across the loop boundary.",
+        "sha256": "b9aba894f126ae2c5e458076c422d765d789ecffced23520b173d0d6089775d2",
+        "file": "generated/vac_idle.wav",
+        "seconds": 2.97,
+        "peak_dbfs": -14,
+        "rms_dbfs": -27.13,
+        "bytes": 142672,
+        "loop_crossfade_ms": 30,
+        "seam_jump_pcm": 1062,
+        "nearby_delta_p95_pcm": 2284
+      }
+    },
+    "vac_loaded": {
+      "event": "Actual pickup rate drives the layer envelope.",
+      "trigger_target_ms": 100,
+      "fallback": {
+        "file": "vac_loaded.wav",
+        "seconds": 3,
+        "peak_dbfs": -16,
+        "rms_dbfs": -27.28,
+        "bytes": 144112,
+        "loop_crossfade_ms": 30,
+        "seam_jump_pcm": 723,
+        "nearby_delta_p95_pcm": 1145
+      },
+      "local_review_take": {
+        "source": "ElevenLabs",
+        "generation_id": "XzT6Mdm40yxEbAvviWJW",
+        "prompt": "Seamless steady close studio loop of a compact vacuum nozzle partly covered by dry tissue. Richer, lower, throttled airflow with a subtle regular flutter; mostly air with a quiet stable motor. No startup or stop, no pronounced pieces or individual impacts, no music or speech.",
+        "duration_requested_seconds": 3,
+        "prompt_influence": 0.45,
+        "requested_loop": true,
+        "edit": "Blended the loaded-air layer across the loop boundary.",
+        "sha256": "e49e698ba9d0bd674953245d4fae1403853e0b70c5d7be0e84125bd95032c76f",
+        "file": "generated/vac_loaded.wav",
+        "seconds": 2.97,
+        "peak_dbfs": -16,
+        "rms_dbfs": -28.94,
+        "bytes": 142672,
+        "loop_crossfade_ms": 30,
+        "seam_jump_pcm": 1095,
+        "nearby_delta_p95_pcm": 2368
+      }
+    },
+    "vac_stop": {
+      "event": "Vacuum release or pause.",
+      "trigger_target_ms": 100,
+      "fallback": {
+        "file": "vac_stop.wav",
+        "seconds": 0.4,
+        "peak_dbfs": -14,
+        "rms_dbfs": -26.38,
+        "bytes": 19244
+      },
+      "local_review_take": {
+        "source": "ElevenLabs",
+        "generation_id": "NtKLstKCaIX7wkICVRMu",
+        "prompt": "Close dry Foley of a compact vacuum switching off. A very short quiet switch contact, low-mid spinning rotor winds down quickly into silence in less than 0.4 seconds. No later clicks, paper, room noise or speech.",
+        "duration_requested_seconds": 0.5,
+        "prompt_influence": 0.45,
+        "requested_loop": false,
+        "edit": "Trimmed the decaying tail to 0.4 s.",
+        "sha256": "804e6039948ae01b6d4b14272653a7c3121cd115d696a851efcddbb7ca572245",
+        "file": "generated/vac_stop.wav",
+        "seconds": 0.4,
+        "peak_dbfs": -14,
+        "rms_dbfs": -32.53,
+        "bytes": 19244
+      }
+    },
+    "vac_paper": {
+      "event": "A paper batch is confirmed.",
+      "trigger_target_ms": 100,
+      "fallback": {
+        "file": "vac_paper.wav",
+        "seconds": 0.24,
+        "peak_dbfs": -16,
+        "rms_dbfs": -29.39,
+        "bytes": 11564
+      },
+      "fallback_variants": [
+        {
+          "file": "vac_paper_02.wav",
+          "seconds": 0.195,
+          "peak_dbfs": -17.001,
+          "rms_dbfs": -30.23,
+          "bytes": 9404
+        },
+        {
+          "file": "vac_paper_03.wav",
+          "seconds": 0.275,
+          "peak_dbfs": -16,
+          "rms_dbfs": -31.48,
+          "bytes": 13244
+        }
+      ],
+      "local_review_take": {
+        "source": "ElevenLabs",
+        "generation_id": "te2KFBqisci4ODPTuOh1",
+        "prompt": "Three small distinct spurts of dry foil-free tissue confetti flicking together and brushing along a rigid vacuum nozzle, close dry studio Foley. Leave a distinct quiet gap between three short flutter bursts. No vacuum motor, music, or voice.",
+        "duration_requested_seconds": 0.95,
+        "prompt_influence": 0.45,
+        "requested_loop": false,
+        "edit": "Isolated the main confetti burst around 0.5 s.",
+        "sha256": "1cdfce666227d7231438450c3a80a6a3cde372019baeefcb8f08859367e2da11",
+        "file": "generated/vac_paper.wav",
+        "seconds": 0.24,
+        "peak_dbfs": -16,
+        "rms_dbfs": -31.85,
+        "bytes": 11564
+      }
+    },
+    "door_locked": {
+      "event": "A locked door interaction fails.",
+      "trigger_target_ms": 100,
+      "fallback": {
+        "file": "door_locked.wav",
+        "seconds": 0.3,
+        "peak_dbfs": -17.001,
+        "rms_dbfs": -34.76,
+        "bytes": 14444
+      }
+    },
+    "door_latch": {
+      "event": "The gate unlocks.",
+      "trigger_target_ms": 100,
+      "fallback": {
+        "file": "door_latch.wav",
+        "seconds": 0.22,
+        "peak_dbfs": -12,
+        "rms_dbfs": -29.88,
+        "bytes": 10604
+      },
+      "local_review_take": {
+        "source": "ElevenLabs",
+        "generation_id": "pJqj75woK9JyV7bLx8Sa",
+        "prompt": "One spring latch unlocking and retracting in a heavy hotel interior door. Dry close isolated Foley, a short firm brass click with a soft mechanical tick just behind it. The door itself does not move. Immediate action and quiet tail. No music or voice.",
+        "duration_requested_seconds": 0.5,
+        "prompt_influence": 0.45,
+        "requested_loop": false,
+        "edit": "Trimmed to the primary latch movement.",
+        "sha256": "d003bab7475a23428993183e73498ba96afd64c03b6b282166d7ba42e2d1c5e1",
+        "file": "generated/door_latch.wav",
+        "seconds": 0.213,
+        "peak_dbfs": -12,
+        "rms_dbfs": -33.28,
+        "bytes": 10268
+      }
+    },
+    "door_open": {
+      "event": "Door motion begins.",
+      "trigger_target_ms": 100,
+      "fallback": {
+        "file": "door_open.wav",
+        "seconds": 0.82,
+        "peak_dbfs": -15,
+        "rms_dbfs": -29.42,
+        "bytes": 39404
+      },
+      "local_review_take": {
+        "source": "ElevenLabs",
+        "generation_id": "8IJs1E8HwSpmuSerR2oG",
+        "prompt": "One heavy interior hotel door physically swings open in a dry close perspective. A brief soft hinge brush, close woody moving mass and soft air displacement. The handle is already released. Compact isolated motion, silence at tail, no background or other action.",
+        "duration_requested_seconds": 1.1,
+        "prompt_influence": 0.45,
+        "requested_loop": false,
+        "edit": "Kept the primary movement and removed the quiet tail.",
+        "sha256": "6a98eacd8f50ac07d3eeade3e709f8e3af3bd051715f78b60659956dd9735740",
+        "file": "generated/door_open.wav",
+        "seconds": 0.56,
+        "peak_dbfs": -15,
+        "rms_dbfs": -36.69,
+        "bytes": 26924
+      }
+    },
+    "door_close": {
+      "event": "Door motion ends.",
+      "trigger_target_ms": 100,
+      "fallback": {
+        "file": "door_close.wav",
+        "seconds": 0.94,
+        "peak_dbfs": -12,
+        "rms_dbfs": -31.95,
+        "bytes": 45164
+      },
+      "local_review_take": {
+        "source": "ElevenLabs",
+        "generation_id": "DNp4kLT5qoarLPy6oHz0",
+        "prompt": "One heavy wood interior hotel door closes gently. Dry close Foley, short swing and one solid softly damped wooden contact with a brief catch click. Compact tail, no slam, no second closure or footstep, no voice or music.",
+        "duration_requested_seconds": 1.1,
+        "prompt_influence": 0.45,
+        "requested_loop": false,
+        "edit": "Kept the immediate close and catch and removed the long tail.",
+        "sha256": "3aa41e1d9127de0eb074fce761b993117554aff8fa43932da15c7c2f17fae27d",
+        "file": "generated/door_close.wav",
+        "seconds": 0.44,
+        "peak_dbfs": -12,
+        "rms_dbfs": -26.67,
+        "bytes": 21164
+      }
+    },
+    "room_tone": {
+      "event": "A room change starts a 1.2-second crossfade.",
+      "trigger_target_ms": 100,
+      "fallback": {
+        "file": "room_tone.wav",
+        "seconds": 3,
+        "peak_dbfs": -24.998,
+        "rms_dbfs": -37.13,
+        "bytes": 144112,
+        "loop_crossfade_ms": 30,
+        "seam_jump_pcm": 104,
+        "nearby_delta_p95_pcm": 113
+      },
+      "local_review_take": {
+        "source": "ElevenLabs",
+        "generation_id": "WQ45REckYffLjHbZreC5",
+        "prompt": "Quiet empty hotel venue interior room tone, seamless, softly diffuse distant HVAC with a subtle low warm air bed. Static consistent level, no people, music, isolated transients, clicks, or outdoor noise. The listener stands at rest inside a clean corridor.",
+        "duration_requested_seconds": 3,
+        "prompt_influence": 0.45,
+        "requested_loop": true,
+        "edit": "Blended the continuous diffuse air layer across the loop boundary.",
+        "sha256": "219dae40bae1fa18df96f17391bfcf0ff7dc3ea2eb8ee24adc8bad77ddebdd7b",
+        "file": "generated/room_tone.wav",
+        "seconds": 2.97,
+        "peak_dbfs": -24.998,
+        "rms_dbfs": -38.38,
+        "bytes": 142672,
+        "loop_crossfade_ms": 30,
+        "seam_jump_pcm": 20,
+        "nearby_delta_p95_pcm": 39
+      }
+    }
+  }
+}

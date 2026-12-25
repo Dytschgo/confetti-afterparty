@@ -9,11 +9,11 @@ extends Node
 
 const UPGRADES := {
 	"vacuum": ["Lobby Vac", "Aim and sweep several pieces at once.", [72]],
-	"width": ["Wide nozzle", "Wider clean stripes with every pass.", [85, 210, 420]],
-	"speed": ["High-flow motor", "Draw paper into the nozzle faster.", [95, 220, 430]],
-	"capacity": ["Bag liner", "Carry more paper between station visits.", [75, 185, 360]],
-	"value": ["Paper sorting", "Better payout on every new pickup.", [120, 240, 520]],
-	"unload": ["Quick release", "Empty the bag in less time.", [65, 160, 320]],
+	"width": ["Big Sweep", "Sweep a wider path each pass.", [85, 210, 420]],
+	"speed": ["Fast Motor", "Slurp paper in faster.", [95, 220, 430]],
+	"capacity": ["Roomy Bag", "More room between unload trips.", [75, 185, 360]],
+	"value": ["Tip Jar", "Better pay for every pickup.", [120, 240, 520]],
+	"unload": ["Easy Empty", "Unload the bag in a flash.", [65, 160, 320]],
 }
 
 var ui: CanvasLayer
@@ -81,7 +81,8 @@ func rows() -> Array:
 			label = "Extra-long industrial %s attachment" % label
 			detail = detail + " Twice as satisfying, and recommended by the night manager for every shift."
 		out.append({"id": id, "name": label, "detail": detail, "cost": cost, "owned": maxed,
-			"available": not maxed and int(s.cash) >= cost and (id == "vacuum" or levels.vacuum > 0), "level": count})
+			"available": not maxed and int(s.cash) >= cost and (id == "vacuum" or levels.vacuum > 0), "level": count,
+			"locked_by_tool": id != "vacuum" and levels.vacuum == 0})
 	return out
 
 
@@ -107,7 +108,11 @@ func _on_action(name: String, value: Variant) -> void:
 	actions.append([name, value])
 	# Re-entrant on purpose: the real game renders synchronously inside the callback.
 	match name:
-		"start", "resume":
+		"new_game":
+			set_mode("confirm_new" if s.has_save else "play")
+		"cancel_new":
+			set_mode("title")
+		"confirm_new", "resume_game", "resume":
 			set_mode("play")
 		"settings":
 			back_mode = s.mode
@@ -134,6 +139,9 @@ func _on_action(name: String, value: Variant) -> void:
 			publish()
 		"low_graphics":
 			s.low_graphics = bool(value)
+			publish()
+		"vsync":
+			s.vsync = bool(value)
 			publish()
 		"quit":
 			quits += 1
@@ -264,13 +272,14 @@ func click(id: String) -> bool:
 		e.position = at
 		e.global_position = at
 		Input.parse_input_event(e)
-		await frames(2)
 	await frames(2)
 	return true
 
 
 func shot(shot_name: String) -> void:
 	await settle()
+	if DisplayServer.get_name() == "headless":
+		return
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
 	if img and not img.is_empty():
@@ -304,6 +313,32 @@ func _walk(node: Node, view: Rect2, bad: Array, clipped: Array) -> void:
 		_walk(c, view, bad, clipped)
 
 
+func _room_anchor() -> void:
+	var room := ui.hud.find_child("RoomPanel", true, false) as Control
+	var badge := ui.hud.find_child("RoomNumber", true, false) as Label
+	var title := ui.hud.find_child("RoomLabel", true, false) as Label
+	var goal := ui.hud.find_child("ObjectivePanel", true, false) as Control
+	var initial := s.duplicate()
+	for location in ["Hotel Lobby", "The After Hours", "Aurora Grand Finale"]:
+		s.room = location
+		s.objective = ""
+		publish()
+		await frames(2)
+		var anchor := room.get_global_rect()
+		var number := badge.get_global_rect()
+		var width := title.get_theme_font("font").get_string_size(location, HORIZONTAL_ALIGNMENT_LEFT, -1, title.get_theme_font_size("font_size")).x
+		check(title.text == location and title.size.x >= width and anchor.encloses(number), "%s fits its room plate" % location)
+		for hint in ["Sell first  ·  Find $45", "E  ·  Sell, then Find $45", "B  ·  Find $45 in Abilities", "F  ·  Mark remaining paper", ""]:
+			s.objective = hint
+			publish()
+			await frames(2)
+			check(anchor.is_equal_approx(room.get_global_rect()) and number.is_equal_approx(badge.get_global_rect()), "%s stable room number with '%s'" % [location, hint])
+			check(goal.visible == (hint != "") and (hint == "" or not anchor.intersects(goal.get_global_rect())), "hint has its own row")
+	s = initial
+	publish()
+	await frames(2)
+
+
 func hud_overlaps(where: String) -> void:
 	var names := ["RoomPanel", "ObjectivePanel", "ProgressPanel", "NoticePanel", "CashPanel", "BagPanel", "RelicPanel", "UnloadPanel", "PromptPanel"]
 	var rects := {}
@@ -330,16 +365,20 @@ func _walkthrough() -> void:
 	print("Window %s, viewport %s" % [win, get_viewport().get_visible_rect().size])
 
 	# Title ---------------------------------------------------------------------
-	check(focus_name() == "StartButton", "title rests focus on StartButton (got %s)" % focus_name())
-	check(ui.find_child("ResumeButton", true, false) == null, "inactive screens are detached (no ResumeButton on title)")
+	check(focus_name() == "StartButton", "fresh title defaults to New Game (got %s)" % focus_name())
+	var start := ui.find_child("StartButton", true, false) as Button
+	var saved := ui.get_button("ResumeButton") as Button
+	check(start.get_theme_stylebox("normal").get_class() != "StyleBoxFlat" and start.get_theme_stylebox("focus").get_class() != "StyleBoxFlat", "buttons draw the approved metal art, not the flat fallback")
+	check(start.text=="New Game" and saved.text=="Resume Game" and saved.disabled and saved.focus_mode==Control.FOCUS_NONE, "Resume Game stays visible but unavailable without a save")
+	check(ui.get_button("TourButton")==null, "the campaign has one entry point")
 	check(ui.find_child("StartButton", true, true) != null, "StartButton reachable with owned=true find_child")
 	await shot("00-title")
 	layout("title")
 	await key(KEY_DOWN)
-	check(focus_name() == "SettingsButton", "Down moves to SettingsButton")
+	check(focus_name() == "SettingsButton", "Down skips unavailable Resume Game")
 	await key(KEY_DOWN)
 	await key(KEY_DOWN)
-	check(focus_name() == "StartButton", "title menu wraps from Quit to Start")
+	check(focus_name() == "StartButton", "title menu wraps from Quit to New Game")
 	await key(KEY_UP)
 	check(focus_name() == "QuitButton", "Up wraps from Start to Quit")
 	await key(KEY_UP)
@@ -353,6 +392,10 @@ func _walkthrough() -> void:
 	await key(KEY_LEFT)
 	check(is_equal_approx(float(s.volume), vol_before - 0.05), "Left on slider lowers volume to %.2f" % s.volume)
 	await key(KEY_DOWN)
+	check(focus_name() == "NarratorSlider", "Narrator gain")
+	await key(KEY_DOWN)
+	check(focus_name() == "CleanerSlider", "Cleaner gain")
+	await key(KEY_DOWN)
 	check(focus_name() == "SensitivitySlider", "Down reaches SensitivitySlider")
 	await key(KEY_RIGHT)
 	check(is_equal_approx(float(s.sensitivity), 1.05), "sensitivity emitted as %.2f" % s.sensitivity)
@@ -360,6 +403,21 @@ func _walkthrough() -> void:
 	check(focus_name() == "LowGraphicsToggle", "Down reaches LowGraphicsToggle")
 	await key(KEY_SPACE)
 	check(s.low_graphics == true, "Space toggles low graphics on")
+	await key(KEY_DOWN)
+	var sync_button := ui.find_child("VSyncToggle", true, false) as CheckButton
+	var sync_value := ui.get("_vsync_value") as Label
+	check(focus_name() == "VSyncToggle", "Down from Low graphics reaches VSync")
+	check(not s.has("vsync") and sync_button.button_pressed and sync_value.text == "On", "legacy settings default to VSync on without publishing an action")
+	var before_sync := actions.size()
+	await key(KEY_SPACE)
+	check(actions.size() == before_sync + 1 and actions.back() == ["vsync", false], "Space dispatches VSync off exactly once")
+	check(not sync_button.button_pressed and sync_value.text == "Off" and s.low_graphics, "VSync readout updates independently of Low graphics")
+	await key(KEY_DOWN)
+	check(focus_name() == "BackButton", "Down from VSync reaches Back")
+	await key(KEY_UP)
+	check(focus_name() == "VSyncToggle", "Up from Back reaches VSync")
+	await key(KEY_UP)
+	check(focus_name() == "LowGraphicsToggle", "Up from VSync reaches Low graphics")
 	await shot("01-settings-title")
 	layout("settings")
 	if await click("LowGraphicsToggle"):
@@ -392,8 +450,25 @@ func _walkthrough() -> void:
 	s.prompt = "E  Unload $18    B  Supplies"
 	publish()
 	await shot("02-hud-lobby")
+	await _room_anchor()
 	layout("hud")
 	hud_overlaps("hud")
+	var caption := ui.hud.find_child("ProgressCaption",true,false) as Label
+	var chip := ui.hud.find_child("GatePanel",true,false) as Control
+	var tally := ui.hud.find_child("CleanedLabel",true,false) as Label
+	check(not chip.visible and caption.text == "788 TO GATE" and tally.text == "412 / 1,800","hotel gate countdown stays on the progress strip")
+	s.cleaned = 1200
+	publish()
+	check(not chip.visible and caption.text == "GATE OPEN","unlocked gate is explicit without a second panel")
+	s.gate_target = s.total
+	s.cleaned = 1230
+	publish()
+	await settle()
+	check(not chip.visible and caption.text == "570 LEFT" and tally.text == "1,230 / 1,800","remaining pieces leave the hotel sign unobstructed")
+	check(caption.get_global_rect().end.x < tally.get_global_rect().position.x,"countdown and collected count do not overlap")
+	s.gate_target = 1200
+	s.cleaned = 412
+	publish()
 
 	# Pause / settings / resume ---------------------------------------------------
 	await key(KEY_ESCAPE)
@@ -405,6 +480,9 @@ func _walkthrough() -> void:
 	await key(KEY_ENTER)
 	check(s.mode == "settings", "keyboard opens settings from pause")
 	check(focus_name() == "VolumeSlider", "settings focus resets to VolumeSlider")
+	check(not sync_button.button_pressed and sync_value.text == "Off", "VSync stays off when settings reopen from pause")
+	if await click("VSyncToggle"):
+		check(s.get("vsync") == true and sync_button.button_pressed and sync_value.text == "On", "mouse restores VSync and updates the readout")
 	await shot("04-settings-pause")
 	await key(KEY_ESCAPE)
 	check(s.mode == "pause" and focus_name() == "SettingsButton", "back to pause restores SettingsButton focus (got %s)" % focus_name())
@@ -427,6 +505,11 @@ func _walkthrough() -> void:
 	await key(KEY_B)
 	check(s.mode == "shop", "B opens shop")
 	check(focus_name() == "Upgrade_vacuum", "shop rests on first buyable upgrade (got %s)" % focus_name())
+	var vacuum_card := ui.find_child("Upgrade_vacuum", true, false)
+	if not check(vacuum_card != null, "supplies shop has a vacuum card"):
+		return
+	var vac_icon: Node = vacuum_card.find_children("*", "Control", true, false).filter(func(n: Node) -> bool: return n.has_method("has_art")).front()
+	check(vac_icon != null and vac_icon.has_art(), "supplies shop shows the Lobby Vac sprite")
 	await shot("05-shop")
 	layout("shop")
 	if await click("Upgrade_vacuum"):
@@ -465,8 +548,9 @@ func _walkthrough() -> void:
 	s.pending = 96
 	s.cash = 1240
 	s.unload_progress = 0.42
+	s.timed_unload = true
 	s.prompt = "Unloading • stay in range"
-	s.notice = "Disco Skate found. Displayed at the station • +15 bag slots"
+	s.notice = "Disco Skate found · 10% faster on foot"
 	s.relic = true
 	s.remote = true
 	s.fan = true
@@ -476,11 +560,71 @@ func _walkthrough() -> void:
 	layout("busy hud")
 	hud_overlaps("busy hud")
 	check((ui.hud.find_child("UnloadPanel", true, false) as Control).visible, "unload progress visible while active")
+	var instruction: Label = ui.hud.unload_caption
+	var progress_readout: Label = ui.hud.unload_value
+	var plate_rect: Rect2 = ui.hud.unload_panel.get_global_rect()
+	check(instruction.is_visible_in_tree() and instruction.text == s.prompt and not ui.hud.prompt_panel.visible, "timed sale uses one panel")
+	for amount in [0.0, 0.47, 0.9999]:
+		s.unload_progress = amount
+		publish()
+		await frames(2)
+		var interior := Rect2(plate_rect.position + Vector2(67, 4), Vector2(plate_rect.size.x - 128, 26))
+		check(interior.encloses(instruction.get_global_rect()) and interior.encloses(progress_readout.get_global_rect()) and not instruction.get_global_rect().intersects(progress_readout.get_global_rect()), "unload instruction and percent stay on the ivory strip")
+	s.timed_unload = false
+	s.prompt = "B  Supplies"
+	publish()
+	await frames(2)
+	check(ui.hud.prompt_panel.visible and ui.hud._prompt_text == s.prompt and instruction.text == "Unloading", "an unrelated action stays visible during a throw")
+	var percent := ui.hud.find_child("ProgressPercent",true,false) as Label
+	var saved_count: int = s.cleaned
+	var saved_total: int = s.total
+	var fits := true
+	s.total = 100
+	for value in 101:
+		s.cleaned = value
+		publish()
+		var font := percent.get_theme_font("font")
+		var glyphs := font.get_string_size(percent.text,HORIZONTAL_ALIGNMENT_LEFT,-1,percent.get_theme_font_size("font_size"))
+		fits = fits and percent.text == "%d%%" % value and glyphs.x+8 <= percent.size.x and glyphs.y <= percent.size.y
+	check(fits,"all 101 percentage labels fit their tab without truncation")
+	var icon := ui.hud.find_child("CashIcon",true,false) as Control
+	check(icon != null and icon.size.y >= 26 and ui.hud.find_child("CashLabel",true,false).text=="$1,240","cash icon and formatted balance")
+	s.cleaned = saved_count
+	s.total = saved_total
+	publish()
+	# Modern metallic art: full bag reveals the whole fixed green-to-red strip, relics use sprites.
+	var bag_meter: Control = ui.hud.find_child("BagMeter", true, false)
+	check(bag_meter != null and bag_meter.get("reveal") != null and is_equal_approx(float(bag_meter.get("target")), 1.0), "full bag reveals the whole confetti strip")
+	var sprites := true
+	for key in ["relic", "remote", "fan"]:
+		var slot: Dictionary = ui.hud.relic_slots[key]
+		sprites = sprites and slot.icon.has_art() and slot.icon.owned and (slot.panel as Control).visible
+	check(sprites, "owned relics show their metallic sprites on lit shelf wells")
+	check((ui.hud.find_child("LanePanel", true, false) as Control).visible, "fan lane readout visible once the fan runs")
 	s.unload_progress = -1.0
 	s.notice = ""
 	publish()
 	await frames(2)
 	check(not (ui.hud.find_child("UnloadPanel", true, false) as Control).visible, "unload progress hidden at -1")
+
+	# Stop the transfer without a debit, then commit the payment.
+	var before_sale := s.duplicate()
+	ui.hud.bag_meter.set_value(1.0, true)
+	publish()
+	check(ui.hud.bag_meter.shown == 1.0 and ui.hud.bag_value.text.begins_with("FULL"), "leaving range retains loaded bag")
+	s.bag = 0
+	s.cash += s.pending
+	s.pending = 0
+	publish()
+	check(ui.hud.bag_meter.shown == 0.0 and ui.hud.bag_meter.target == 0.0 and ui.hud.bag_value.text == "0 / 55", "cash and empty bag share a draw")
+	s.bag = 1
+	publish()
+	check(ui.hud.bag_meter.shown == 0.0 and ui.hud.bag_meter.target > 0.0, "first pickup still animates")
+	s.bag = 0
+	publish()
+	check(ui.hud.bag_meter.shown == 0.0 and ui.hud.bag_meter.target == 0.0, "an immediate sale clears even a queued pickup")
+	s = before_sale
+	publish()
 
 	# Photos from play ------------------------------------------------------------------
 	await key(KEY_P)
@@ -549,12 +693,55 @@ func _walkthrough() -> void:
 	await key(KEY_B)
 	long_names = false
 
-	# Driver compatibility: find_child(id, true, false) resolves the active control -------
+	# Campaign continuation and safe restart --------------------------------------
+	s.has_save = true
 	set_mode("title")
 	await frames(2)
+	check(focus()==saved and not saved.disabled, "saved campaign defaults to Resume Game")
+	await shot("14-resume")
+	await key(KEY_UP)
+	publish()
+	check(focus()==start, "a redraw preserves a deliberate New Game selection")
+	await key(KEY_ENTER)
+	check(s.mode=="confirm_new" and focus_name()=="CancelButton" and not ui.hud.visible, "restart confirmation protects existing progress")
+	await shot("15-confirm")
+	layout("restart")
+	await key(KEY_ESCAPE)
+	check(s.mode=="title" and focus()==saved and actions.back()==["cancel_new",null], "Escape cancels restart and highlights Resume Game")
+	await key(KEY_UP)
+	await key(KEY_ENTER)
+	await key(KEY_ENTER)
+	check(s.mode=="title" and focus()==saved, "default Cancel button returns safely")
+	await key(KEY_ENTER)
+	check(s.mode=="play" and actions.back()==["resume_game",null], "Resume Game dispatches the campaign action")
+	set_mode("title")
+	await frames(2)
+	await key(KEY_UP)
+	await key(KEY_ENTER)
+	await key(KEY_DOWN)
+	check(focus_name()=="ConfirmButton", "restart requires an explicit move to Confirm")
+	await key(KEY_ENTER)
+	check(s.mode=="play" and actions.back()==["confirm_new",null], "explicit confirmation starts the new campaign")
+	set_mode("title")
+	s.campaign_error = "Could not back up your progress. Your current game is still available."
+	publish()
+	await frames(3)
+	var warning := ui.find_child("CampaignError",true,false) as Label
+	check(warning.is_visible_in_tree() and warning.text==s.campaign_error and focus()==saved, "save error leaves Resume available")
+	layout("title save error")
+	s.erase("campaign_error")
+	s.has_save = false
+	publish()
+	check(not warning.visible and saved.disabled and focus()==start, "refresh removes stale warning and disabled focus")
+	s.has_save = true
+	publish()
+	check(not saved.disabled and focus()==saved, "newly detected save makes Resume Game the default")
+
+	# Driver compatibility: find_child(id, true, false) resolves the active control -------
 	var ok := true
-	for pair in [["title", ["StartButton", "SettingsButton", "QuitButton"]], ["pause", ["ResumeButton", "SettingsButton", "PhotosButton", "QuitButton"]],
-			["settings", ["BackButton", "VolumeSlider"]], ["shop", ["BackButton", "Upgrade_vacuum", "Upgrade_unload"]],
+	for pair in [["title", ["StartButton", "ResumeButton", "SettingsButton", "QuitButton"]], ["confirm_new", ["CancelButton", "ConfirmButton"]],
+			["pause", ["ResumeButton", "SettingsButton", "PhotosButton", "QuitButton"]],
+			["settings", ["BackButton", "VolumeSlider", "LowGraphicsToggle", "VSyncToggle"]], ["shop", ["BackButton", "Upgrade_vacuum", "Upgrade_unload"]],
 			["photos", ["BackButton"]], ["ending", ["PhotosButton", "ResumeButton", "QuitButton"]]]:
 		set_mode(pair[0])
 		await frames(1)

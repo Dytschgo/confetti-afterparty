@@ -1,0 +1,407 @@
+extends Node
+## Fresh isolated Grand Tour. No field, progress, camera or clock staging.
+const Game = preload("res://game/scale/grand_tour.gd")
+const Tour = preload("res://game/scale/tour.gd")
+const DT := 1.0/60.0
+var g: Game
+var folder: String
+var failed := false
+var ticks := 0
+var started := 0
+
+func _ready():
+	var args := OS.get_cmdline_user_args()
+	if args.is_empty() or DisplayServer.get_name()!="Windows" or AudioServer.get_driver_name()!="Dummy" or not OS.has_feature("template") or not ProjectSettings.get_setting("display/window/size/no_focus",false):
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/")
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if get_tree().has_meta("hotel_fittings") or get_tree().has_meta("express_playtest") or not safe() or not folder.is_absolute_path() or not DirAccess.dir_exists_absolute(folder) or DirAccess.dir_exists_absolute(folder+"/isolated") or FileAccess.file_exists(folder+"/isolated") or FileAccess.file_exists(folder+"/000000.jpg"):
+		get_tree().quit(2)
+		return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 60
+	get_tree().set_meta("tour_settings",{"low_graphics":args.has("--low") or folder.contains("low")})
+	started = Time.get_ticks_msec()
+	run.call_deferred()
+
+func safe() -> bool:
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED
+
+func fail(reason: String):
+	failed = true
+	printerr("BALLROOM FAILED ",reason," at tick ",ticks)
+	get_tree().quit(1)
+
+func chapter(title: String):
+	print("CHAPTER ",title," at tick ",ticks," wall_ms ",Time.get_ticks_msec()-started)
+
+
+# Grab the last fully drawn frame without holding the action for extra ticks.
+func snap(id: String):
+	var image := get_viewport().get_texture().get_image()
+	if not safe() or image.save_png(folder+"/"+id+".png")!=OK:
+		fail("capture "+id)
+	print("SNAP ",id," ",image.get_size())
+
+
+const START := Vector2(0,8)
+const LIMIT := 36000
+const SHOP := [["motor","tips"],["motor","speed","bag"],["wide","shock","empty"],[]]
+const SALES := [200,275,412,193]
+var moving := false
+var pulling := false
+var walked := 0.0
+var quota_tick := -1
+var clear_tick := -1
+var key_tick := -1
+var pulls := 0
+var misses := 0
+var casts := 0
+var bursts := 0
+var sales := []
+var buys := []
+var q_shot := -1
+var q_tier := -1
+var profile := ""
+var frames := 0
+
+func check(ok: bool, why: String) -> bool:
+	if not ok and not failed:
+		fail(why)
+	return ok and not failed
+
+func open_room() -> bool:
+	g = Game.new()
+	g.origin_path = profile
+	g.automated = true
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	return check(g.playing and g.ready_to_save and g.tour.root==profile and not g.save_failed and safe(),"open isolated Tour")
+
+func pos() -> Vector2:
+	return Vector2(g.eye.position.x,g.eye.position.z)
+
+func send(event: InputEvent):
+	g.automated = g.finds.current != null
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+	g.automated = true
+
+func key(code: Key, pressed: bool):
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = pressed
+	send(e)
+
+func tap(code: Key):
+	key(code,true)
+	key(code,false)
+
+func forward(down: bool):
+	if moving != down:
+		key(KEY_W,down)
+		moving = down
+
+func primary(down: bool):
+	if pulling == down:
+		return
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = down
+	send(event)
+	pulling = down
+
+# Match first_routes._look_at using the room's sensitivity and pitch clamp.
+func look(point: Vector3, fraction := 1.0):
+	var ray := point-g.eye.position
+	var yaw := atan2(-ray.x,-ray.z)
+	var pitch := atan2(ray.y,Vector2(ray.x,ray.z).length())
+	var event := InputEventMouseMotion.new()
+	event.relative = Vector2(angle_difference(yaw,g.eye.rotation.y),g.eye.rotation.x-pitch)*fraction/(0.0023*g.sensitivity)
+	g.automated = false
+	g._input(event)
+	g.automated = true
+
+func draw_frame() -> bool:
+	if failed:
+		return false
+	await RenderingServer.frame_post_draw
+	frames += 1
+	return check(safe() and Time.get_ticks_msec()-started<300000,"desktop guard or wall timeout")
+
+func paused_hold(count: int) -> bool:
+	for i in count:
+		if not check(not g.playing,"unexpected resume") or not await draw_frame():
+			return false
+	return true
+
+func inspect_key() -> bool:
+	var panel := g.finds.current
+	if not check(panel.opened and not g.playing and g.field.lost_key,"unexpected inspection"):
+		return false
+	key_tick = ticks
+	chapter("Room 101 | earned key, right arrow to rotate")
+	var held := g.tour.removed
+	var yaw := panel.yaw
+	if not await paused_hold(65):
+		return false
+	snap("guest-key")
+	for i in 10:
+		tap(KEY_RIGHT)
+		if not await paused_hold(4):
+			return false
+	if not check(panel.adjusted and panel.yaw!=yaw,"rotate key"):
+		return false
+	snap("guest-key-turned")
+	if not await paused_hold(40):
+		return false
+	tap(KEY_ENTER)
+	return check(g.playing and not g.finds.current and g.tour.removed==held and safe(),"resume after key")
+
+func step() -> bool:
+	if not check(g.playing and ticks<LIMIT and safe(),"gameplay tick guard"):
+		return false
+	var p := pos()
+	var pulse := g.field.pulse
+	var due := pulling and g.cooldown<=DT+0.000001 and g.tour.bin<g.tour.capacity()
+	g.automated = false
+	g._physics_process(DT)
+	g.automated = true
+	ticks += 1
+	walked += p.distance_to(pos())
+	if due and g.playing:
+		pulls += 1
+		misses += int(g.field.pulse==pulse)
+	if not await draw_frame():
+		return false
+	if g.finds.current and not await inspect_key():
+		return false
+	if not check(g.playing and not g.save_failed and g.tour.removed+g.field.live_count==g.tour.total(),"conservation or checkpoint"):
+		return false
+	if g.tour.stage==0:
+		if quota_tick<0 and g.tour.removed>=g.tour.quota():
+			quota_tick = ticks
+			if not check(not g.tour.can_prestige() and g.field.live_count>0,"early prestige"):
+				return false
+			chapter("70% quota | travel available, keep sweeping for prestige")
+			snap("quota")
+		if clear_tick<0 and g.field.live_count==0:
+			clear_tick = ticks
+			chapter("Perfect clear | one million collected")
+			snap("perfect")
+		if q_shot==ticks:
+			snap("shockwave-tier-%d"%q_tier)
+	return not failed
+
+func rest(count: int) -> bool:
+	for i in count:
+		if not await step():
+			return false
+	return true
+
+func turn(point: Vector3, count: int) -> bool:
+	for i in count:
+		look(point,1.0/(count-i))
+		if not await step():
+			return false
+	return true
+
+func travel(goal: Vector2) -> bool:
+	var target := Vector3(goal.x,1.64,goal.y)
+	if pos().distance_to(goal)<0.08:
+		return true
+	if not await turn(target,32):
+		return false
+	forward(true)
+	for frame in 640:
+		if pos().distance_to(goal)<0.08:
+			break
+		look(target)
+		if not await step():
+			return false
+	forward(false)
+	return check(pos().distance_to(goal)<0.08,"W route blocked to "+str(goal))
+
+func sweep_bag(index: int) -> bool:
+	chapter("Ballroom | assisted sweep %d of 4"%(index+1))
+	if not await turn(g.field.nearest(g.eye.position),32):
+		return false
+	var last := ticks
+	var start_removed := g.tour.removed
+	var swept_shot := false
+	primary(true)
+	if not check(Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),"LMB press"):
+		return false
+	while g.field.live_count and g.tour.bin<g.tour.capacity() and ticks-last<480:
+		var before := g.tour.removed
+		var next := g.field.nearest(g.eye.position)
+		if not check(next.is_finite(),"missing live target"):
+			return false
+		var approach := Vector3(clampf(next.x,-9.4,9.4),next.y,clampf(next.z,-9.1,9.1))
+		var walk := next.distance_to(g.eye.position)>3.0 and pos().distance_to(Vector2(approach.x,approach.z))>0.1
+		if moving or g.cooldown<=DT+0.000001 or g.charge>=g._charge_cost():
+			look(approach if walk else next)
+			forward(walk)
+			if not walk and g.charge>=g._charge_cost() and g.pulse_time<=0.0:
+				var tier := g.tour.upgrade_level("shock")
+				var charge_before := g.charge
+				tap(KEY_Q)
+				casts += 1
+				var swept := g.tour.removed-before
+				if swept>0:
+					bursts += 1
+					if q_tier<tier:
+						q_tier = tier
+						q_shot = ticks+10
+						chapter("Q | first successful tier %d shockwave"%tier)
+				print("BALLROOM_Q tick=",ticks," tier=",tier," swept=",swept," charge=",charge_before,"->",g.charge)
+		else:
+			# Smooth gaze between the original decision ticks.
+			look(approach if walk else next,1.0/maxf(1,ceilf(g.cooldown/DT)))
+		if not await step():
+			return false
+		if g.tour.removed>before:
+			last = ticks
+		if not swept_shot and g.tour.removed-start_removed>=18000 and g.tour.bin<g.tour.capacity():
+			swept_shot = true
+			snap("pull-%d"%(index+1))
+	primary(false)
+	forward(false)
+	if not check(not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not Input.is_physical_key_pressed(KEY_W),"release after sweep"):
+		return false
+	print("BALLROOM_BAG ",index+1," tick=",ticks," position=",g.eye.position," held=",g.tour.bin," live=",g.field.live_count)
+	return check(g.tour.bin>0 and (not g.field.live_count or g.tour.bin==g.tour.capacity()),"stalled on bag "+str(index+1))
+
+func purchase(id: String) -> bool:
+	var cost := g.tour.upgrade_cost(id)
+	var balance := g.tour.cash
+	var level := g.tour.upgrade_level(id)
+	if not g.shopping:
+		tap(KEY_B)
+	if not check(g.shopping and not g.playing and balance>=cost and cost>0,"afford "+id):
+		return false
+	var row := g.overlay.find_child("Upgrade_"+id,true,false) as Button
+	if not check(row!=null and row.is_visible_in_tree() and not row.disabled,"shop row "+id):
+		return false
+	row.grab_focus()
+	chapter("Supplies | %s %d for $%d"%[id,level+1,cost])
+	if not await paused_hold(56):
+		return false
+	snap("shop-%02d-%s"%[buys.size()+1,id])
+	row.pressed.emit()
+	if not check(g.tour.cash==balance-cost and g.tour.upgrade_level(id)==level+1 and not g.save_failed,"purchase "+id):
+		return false
+	buys.append([ticks,id,cost,g.tour.cash])
+	print("BALLROOM_BUY ",buys.back())
+	if g.shopping:
+		return await paused_hold(26)
+	return await rest(32)
+
+func sell(index: int) -> bool:
+	chapter("Return | load %d at the cleanup station"%(index+1))
+	if not await rest(24) or not await travel(START) or not check(g._near_station(),"sale location"):
+		return false
+	if not await turn(g.station.slot,26) or not await rest(20):
+		return false
+	var balance := g.tour.cash
+	var due := g.tour.pending_cash()
+	var held := g.tour.bin
+	if not check(due==SALES[index],"Tip Jar amount: "+str(due)):
+		return false
+	chapter("E | sell %d scraps for $%d"%[held,due])
+	tap(KEY_E)
+	if not check(g.tour.cash==balance+due and g.tour.bin==0 and not g.save_failed,"sale debit/credit"):
+		return false
+	sales.append([ticks,g.tour.removed,held,due,g.tour.cash])
+	print("BALLROOM_SALE ",sales.back())
+	if not await rest(20):
+		return false
+	snap("sale-%d"%(index+1))
+	if not await rest(48):
+		return false
+	for id in SHOP[index]:
+		if not await purchase(id):
+			return false
+	if g.shopping:
+		var back := g.overlay.find_child("BackButton",true,false) as Button
+		if not check(back!=null and back.is_visible_in_tree(),"shop back"):
+			return false
+		back.pressed.emit()
+	return check(g.playing and not g.shopping,"finished shopping")
+
+func choose(method: StringName, shot: String) -> bool:
+	for b: Button in g.overlay.find_children("*","Button",true,false):
+		if not b.is_visible_in_tree() or b.disabled:
+			continue
+		for connection in b.pressed.get_connections():
+			var callback: Callable = connection.callable
+			if callback.get_object()==g and callback.get_method()==method and callback.get_bound_arguments()==[0]:
+				b.grab_focus()
+				if not await paused_hold(110):
+					return false
+				snap(shot)
+				b.pressed.emit()
+				return not failed
+	return check(false,"no Turbine callback: "+str(method))
+
+func winter(gear: Dictionary) -> bool:
+	return check(g.playing and g.tour.stage==1 and g.tour.rank==1 and g.tour.skills==[1,0,0] and g.tour.medals==1 and g.tour.cash==0 and g.tour.bin==0 and g.tour.motor==0 and g.tour.removed==0 and g.tour.upgrades==gear and gear.size()==6 and gear.values().min()==1 and g.field.live_count==3000000 and not g.save_failed,"Winter Garden stage, medal and retained fittings")
+
+func run():
+	print("ASSISTED fresh Tour only. W, LMB, Q, E and B use synthetic Godot input. Nearest paper aim uses relative mouse look. Menus use focus and pressed signals. One 60 Hz game tick per active drawn frame. Paused frames and reloads excluded from ticks. No bulk collection.")
+	profile = folder+"/isolated/ballroom"
+	if not check(DirAccess.make_dir_recursive_absolute(profile)==OK,"create new isolated profile") or not open_room():
+		return
+	if not check(g.tour.stage==0 and g.tour.rank==0 and g.tour.motor==0 and g.tour.cash==0 and g.tour.bin==0 and g.tour.removed==0 and g.tour.medals==0 and g.tour.upgrades.values().max()==0 and pos()==START and g.field.live_count==1000000,"blank Ballroom"):
+		return
+	chapter("Sunrise Ballroom | blank save, 1,000,000 live scraps")
+	if not await rest(54):
+		return
+	snap("ballroom-start")
+	for i in 4:
+		if not await sweep_bag(i) or not await sell(i):
+			return
+	var reset := g.tour.cash
+	var gear := g.tour.upgrades.duplicate()
+	if not check(quota_tick>0 and clear_tick>quota_tick and g.tour.can_prestige() and g.tour.medals==1 and g.tour.tip_tenths==0 and reset==340+(g.lost_key.value if g.field.lost_key else 0) and sales.size()==4 and buys.size()==8 and bursts>0,"clear, sales, casts and upgrade totals"):
+		return
+	chapter("Clean ballroom | walk to Winter Garden gate")
+	if not await travel(Vector2(0,-8.5)) or not check(g._at_gate(),"exit"):
+		return
+	if not await rest(36):
+		return
+	snap("gate")
+	tap(KEY_E)
+	chapter("Perfect clear | choose Turbine")
+	if not await choose(&"_confirm","prestige-choices") or not check(g.confirming,"Turbine preview"):
+		return
+	chapter("Turbine | confirm prestige and temporary reset")
+	if not await choose(&"_advance","prestige-confirm") or not winter(gear):
+		return
+	var winter_tick := ticks
+	chapter("Winter Garden | first prestige")
+	if not await rest(65):
+		return
+	snap("winter-arrival")
+	var generation := g.tour.generation
+	g.free()
+	await get_tree().process_frame
+	chapter("Reload | verify all six workshop fittings and Turbine")
+	if not open_room() or not winter(gear) or not check(g.tour.generation>=generation,"latest promotion save"):
+		return
+	if not await rest(48):
+		return
+	snap("winter-restored")
+	tap(KEY_B)
+	if not check(g.shopping,"reopen Winter workshop") or not await paused_hold(95):
+		return
+	snap("winter-restored-shop")
+	if failed:
+		return
+	print("BALLROOM_TRACE ",JSON.stringify({"quota_tick":quota_tick,"clear_tick":clear_tick,"winter_tick":winter_tick,"active_ticks":ticks,"frames":frames,"active_s":ticks*DT,"walk_m":walked,"pulls":pulls,"empty":misses,"q_attempts":casts,"successful_q":bursts,"inspection_tick":key_tick,"sales":sales,"purchases":buys,"reset_cash":reset,"restored_gear":g.tour.upgrades,"rank":g.tour.rank,"medals":g.tour.medals,"save_generation":g.tour.generation}))
+	g.free()
+	await get_tree().process_frame
+	print("BALLROOM PASS ",ticks," ticks, ",frames," frames, ",Time.get_ticks_msec()-started," ms")
+	get_tree().quit(0)

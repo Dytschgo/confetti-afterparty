@@ -23,34 +23,65 @@ function New-Evidence([string] $Label) {
     (New-Item -ItemType Directory -Path (Join-Path $ProjectRoot "evidence/$name") -Force).FullName
 }
 
+function Get-GameForegroundProcess {
+    if (-not ('ConfettiVerification.NativeWindow' -as [type])) {
+        Add-Type -Namespace ConfettiVerification -Name NativeWindow -MemberDefinition @'
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern System.IntPtr GetForegroundWindow();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint processId);
+'@
+    }
+    [uint32] $foregroundProcess = 0
+    $window = [ConfettiVerification.NativeWindow]::GetForegroundWindow()
+    if ($window -ne [IntPtr]::Zero) {
+        $null = [ConfettiVerification.NativeWindow]::GetWindowThreadProcessId($window, [ref] $foregroundProcess)
+    }
+    $foregroundProcess
+}
+
 function Run-GameProcess {
     param(
         [string] $Exe,
         [string[]] $ArgsList,
         [string] $Log,
         [int] $TimeoutSeconds,
+        [string] $WorkingDirectory = $ProjectRoot,
         [switch] $Graphical,
-        [switch] $ExpectedFailure
+        [switch] $ExpectedFailure,
+        [switch] $CheckForeground
     )
     $info = [System.Diagnostics.ProcessStartInfo]::new()
     $info.FileName = $Exe
-    $info.WorkingDirectory = $ProjectRoot
+    $info.WorkingDirectory = $WorkingDirectory
     $info.UseShellExecute = $false
-    if (-not $Graphical) {
-        $info.CreateNoWindow = $true
-        $info.RedirectStandardOutput = $true
-        $info.RedirectStandardError = $true
-    }
+    $info.CreateNoWindow = -not $Graphical
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
     foreach ($arg in $ArgsList) { $info.ArgumentList.Add($arg) }
     $timer = [System.Diagnostics.Stopwatch]::StartNew()
     $peakWorkingSet = 0L
+    $foregroundSamples = 0
+    if ($CheckForeground) { $null = Get-GameForegroundProcess }
     $process = [System.Diagnostics.Process]::Start($info)
-    if (-not $Graphical) {
-        $stdout = $process.StandardOutput.ReadToEndAsync()
-        $stderr = $process.StandardError.ReadToEndAsync()
-    }
+    $stdout = $process.StandardOutput.ReadToEndAsync()
+    $stderr = $process.StandardError.ReadToEndAsync()
+    $consoleLog = if ($Graphical) { "$Log.console.log" } else { $Log }
     try {
-        while (-not $process.WaitForExit(100)) {
+        $sampleInterval = if ($CheckForeground) { 50 } else { 100 }
+        while (-not $process.HasExited) {
+            if ($CheckForeground) {
+                $foregroundSamples++
+                if ((Get-GameForegroundProcess) -eq $process.Id) {
+                    try { $process.Kill($true) } catch [System.InvalidOperationException] {
+                        if (-not $process.HasExited) { throw }
+                    }
+                    $null = $process.WaitForExit(5000)
+                    throw "The game took Windows foreground focus. Log: $Log"
+                }
+            }
+            if ($process.WaitForExit($sampleInterval)) { break }
             $process.Refresh()
             try {
                 $peakWorkingSet = [Math]::Max($peakWorkingSet, $process.PeakWorkingSet64)
@@ -58,18 +89,21 @@ function Run-GameProcess {
                 if (-not $process.HasExited) { throw }
             }
             if ($timer.Elapsed.TotalSeconds -gt $TimeoutSeconds) {
-                $process.Kill($true)
+                try { $process.Kill($true) } catch [System.InvalidOperationException] {
+                    if (-not $process.HasExited) { throw }
+                }
+                $null = $process.WaitForExit(5000)
                 throw "Timed out after $TimeoutSeconds seconds. Log: $Log"
             }
         }
     } finally {
-        if (-not $Graphical) {
-            $process.WaitForExit()
-            Set-Content -LiteralPath $Log -Value ($stdout.Result + $stderr.Result) -Encoding utf8
+        if ($process.HasExited) {
+            Set-Content -LiteralPath $consoleLog -Value ($stdout.Result + $stderr.Result) -Encoding utf8
         }
     }
     if (-not (Test-Path -LiteralPath $Log)) { throw "Missing runtime log: $Log" }
     $body = Get-Content -LiteralPath $Log -Raw
+    if ($Graphical) { $body += "`n" + (Get-Content -LiteralPath $consoleLog -Raw) }
     if ($ExpectedFailure) {
         if ($process.ExitCode -eq 0 -or $body -notmatch 'FAIL: exact-once payout') {
             throw "Negative control did not detect the injected duplicate: $Log"
@@ -77,18 +111,23 @@ function Run-GameProcess {
     } elseif ($process.ExitCode -ne 0 -or $body -match '(?m)^SCRIPT ERROR:|^ERROR:') {
         throw "Game process exited with $($process.ExitCode) or logged a runtime error. Log: $Log"
     }
-    [pscustomobject]@{ runtime_ms = [int]$timer.ElapsedMilliseconds; peak_working_set_mib = [math]::Round($peakWorkingSet / 1MB, 2) }
+    [pscustomobject]@{
+        runtime_ms = [int]$timer.ElapsedMilliseconds
+        peak_working_set_mib = [math]::Round($peakWorkingSet / 1MB, 2)
+        foreground_samples = $foregroundSamples
+    }
 }
 
 function Run-Benchmark {
-    param([string] $Exe, [string] $OutputDir, [int] $Pieces, [string] $Resolution, [string] $Revision, [switch] $Low)
+    param([string] $Exe, [string] $OutputDir, [int] $Pieces, [string] $Resolution, [string] $Revision, [switch] $Low, [switch] $Silent, [switch] $CheckForeground)
     $log = Join-Path $OutputDir 'performance.log'
     $results = Join-Path $OutputDir 'performance.json'
     Start-Sleep -Milliseconds 1250
     $cpuBefore = @(Get-CimInstance Win32_Processor | ForEach-Object LoadPercentage)
     $argsList = @('--resolution', $Resolution, '--log-file', $log, '--', "--perf=$results", '--seed=4819', "--stress=$Pieces")
+    if ($Silent) { $argsList = @('--audio-driver', 'Dummy') + $argsList }
     if ($Low) { $argsList += '--low' }
-    $processMetrics = Run-GameProcess -Exe $Exe -ArgsList $argsList -Log $log -TimeoutSeconds 70 -Graphical
+    $processMetrics = Run-GameProcess -Exe $Exe -ArgsList $argsList -Log $log -TimeoutSeconds 70 -WorkingDirectory (Split-Path $Exe -Parent) -Graphical -CheckForeground:$CheckForeground
     if (-not (Test-Path -LiteralPath $results)) { throw "Missing benchmark result: $results" }
     Start-Sleep -Milliseconds 1250
     $cpuAfter = @(Get-CimInstance Win32_Processor | ForEach-Object LoadPercentage)

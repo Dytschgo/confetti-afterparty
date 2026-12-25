@@ -1,0 +1,997 @@
+extends Node
+# Isolated Windows Collection 06 evidence only. The launcher supplies the
+# observer, private executable, fresh target, and authorized profile directory.
+const Hotel = preload("res://game/main.gd")
+const Route = preload("res://verify/focused/connected_route.gd")
+const Floors = preload("res://verify/focused/hotel_complete.gd")
+const Game = preload("res://game/scale/grand_tour.gd")
+const Paper = preload("res://game/paper_field.gd")
+const Look = preload("res://game/look_motion.gd")
+const Sweep = preload("c06-floor.gd")
+const Reveal = preload("res://ui/report_reveal.gd")
+const P = preload("res://ui/ui_theme.gd")
+const Voices = preload("res://game/campaign/gallery_voice.gd")
+const BAG_COST := [0,30,120,350,400,600,40000,90000,200000,400000]
+const BAG_BASE := [18,100,500,2500,10000,50000,100000,250000,500000,1000000]
+const COST := {"vacuum":108,"wide":85,"sprint":65,"find":45,"motor":1750,"shock":150,"service":-108}
+
+
+class Controller extends Route.Pilot:
+	func station() -> bool:
+		if not await walk(game.venue.station_approach(1.52),0.14):
+			return false
+		var p: Vector2 = game.venue.station()
+		look_toward(Vector3(p.x,1.25,p.y))
+		await ticks(2)
+		return game.near_station()
+
+	func unload() -> bool:
+		return await get_parent().hotel_sale()
+
+	func mouse(at: Vector2, movement: Vector2) -> void:
+		var e := InputEventMouseMotion.new()
+		e.window_id = get_window().get_window_id()
+		e.position = at
+		e.global_position = at
+		e.relative = movement
+		e.screen_relative = movement
+		get_viewport().push_input(e,true)
+
+	func fail(detail: String) -> void:
+		if not broken:
+			broken = true
+			get_parent().check(false,detail)
+
+var h := Controller.new()
+var folder := ""
+var route := ""
+var low := false
+var started := 0
+var started_us := 0
+var observer
+var events := []
+var seconds := []
+var failed := false
+var shots := {}
+var tags := []
+var ticks := 0
+var j
+var details := {}
+var g
+var tree: SceneTree
+var sale := {}
+var purchases := []
+var sales := []
+var reports := []
+var portraits := []
+var _last_shot := -1
+var _captured_held := false
+var _captured_seventy := false
+var _fixed := false
+var _next_draw := 0
+var _gap := 0
+var _last_wall := 0
+var _last_lifetime := -1
+var _progress_time := 0
+
+func safe() -> bool:
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE
+
+func _ready() -> void:
+	tree = get_tree()
+	var args := OS.get_cmdline_user_args()
+	if DisplayServer.get_name()!="Windows" or AudioServer.get_driver_name()!="Dummy" or not OS.has_feature("template") or args.size()!=7:
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/")
+	low = args[4]=="--preset=low"
+	route = args[5].trim_prefix("--route=")
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not safe() or not folder.is_absolute_path() or folder.simplify_path()!=folder \
+			or not folder.contains("/evidence/collection06/") or not DirAccess.dir_exists_absolute(folder) \
+			or route not in ["c06","c06-resume"] or route!=folder.get_file() \
+			or args[5]!="--route="+route or args[6]!="--collection-06" \
+			or args[4]!=("--preset=low" if low else "--preset=normal") \
+			or folder.get_base_dir().get_file()!=args[4].trim_prefix("--preset=") \
+			or args[1]!="--save-dir="+folder+"/shift" or args[2]!="--record="+folder or args[3]!="--journal="+folder \
+			or FileAccess.file_exists(folder+"/campaign.json") or FileAccess.file_exists(folder+"/shift") \
+			or DirAccess.dir_exists_absolute(folder+"/shift")!=(route=="c06-resume"):
+		get_tree().quit(2)
+		return
+	Input.use_accumulated_input = false
+	Engine.max_fps = 60
+	observer = get_node_or_null("/root/CaptureObserver")
+	started_us = Time.get_ticks_usec()
+	if observer==null or observer.started<=0 or observer.started>started_us:
+		get_tree().quit(2)
+		return
+	started = started_us/1000
+	_progress_time = started
+	# The Windows template consumes --fixed-fps before get_cmdline_args().
+	_fixed = true
+	if not is_equal_approx(Engine.time_scale,1.0) or Engine.physics_ticks_per_second!=60:
+		get_tree().quit(2)
+		return
+	_next_draw = Time.get_ticks_usec()
+	add_child(h)
+	run.call_deferred()
+
+func check(ok: bool, note: String) -> bool:
+	if not ok and not failed:
+		failed = true
+		printerr("CAMPAIGN FAILURE ",note," at ",ticks," shots=",shots.size()," last chapter=",tags.back() if tags else "launch")
+		get_tree().quit(1)
+	return ok and not failed
+
+func _physics_process(_dt: float) -> void:
+	ticks += 1
+	if ticks%60==0:
+		seconds.append([ticks,Time.get_ticks_usec()-observer.started])
+	if not safe():
+		check(false,"desktop guard")
+	if ticks%15==0 and FileAccess.file_exists(folder+"/STOP"):
+		check(false,"STOP requested")
+		return
+	if ticks%60==0:
+		var now:=Time.get_ticks_msec()
+		if _fixed and ticks>200 and ticks>int(0.062*(now-started))+10:
+			check(false,"input clock is too fast for the recording")
+		if is_instance_valid(get_tree().current_scene):
+			var live = get_tree().current_scene.journey
+			if live and live.milestone.lifetime!=_last_lifetime:
+				_last_lifetime = live.milestone.lifetime
+				_progress_time = now
+		if now > _progress_time + 90000:
+			check(false,"no progress")
+
+func _process(_dt: float) -> void:
+	# A fixed tick by itself can run faster than Dummy. Retain one second
+	# of mixer output for a second of simulated control, without catchup
+	# bursts following a scene load. This run cannot measure frame rates.
+	if not _fixed:
+		return
+	var now:=Time.get_ticks_usec()
+	if now > _next_draw + 45000:
+		_gap += now - _next_draw
+		_next_draw = now
+	elif now < _next_draw:
+		OS.delay_usec(_next_draw - now)
+	_next_draw += 16667
+
+func chapter(title: String) -> void:
+	var stamp := Time.get_ticks_usec()
+	_last_wall = stamp/1000
+	_progress_time = _last_wall
+	tags.append(title)
+	events.append({"title":title,"tick":ticks,"draw_us":stamp-observer.started})
+	print("CHAPTER ",title," at tick ",ticks," wall_ms ",_last_wall-started)
+
+func shot(id: String) -> bool:
+	if failed:
+		return false
+	await h.frames(1)
+	while ticks<=_last_shot and not failed:
+		await h.ticks(1)
+	await RenderingServer.frame_post_draw
+	# CaptureObserver is the first listener and stamps the draw before either readback.
+	var draw_us: int = observer.last_draw_us
+	var view := get_viewport()
+	var img := view.get_texture().get_image()
+	var shot_size := img.get_size() if img!=null else Vector2i.ZERO
+	if not check(safe() and ticks>_last_shot and not shots.has(id) and observer.queue_image(img,id+".png"),"capture "+id):
+		return false
+	var owner := view.gui_get_focus_owner()
+	_last_shot = ticks
+	var scene = tree.current_scene
+	if not check(scene==g and scene.journey==j and bool(j.hotel.settings.low_graphics)==low,"attached scene and preset"):
+		return false
+	var info := {"tick":ticks,"draw_us":draw_us,"ms":(observer.started+draw_us-started_us)/1000,"focus":str(owner.name) if owner else "",
+		"scene":g.scene_file_path,"mode":g.pages.mode,"room":j.current,"cash":j.kit.cash,"bag":j.kit.count,
+		"capacity":j.kit.capacity(),"pending":j.kit.pending(),"lifetime":j.milestone.lifetime,"left":j.TOTALS[j.current]-j.removed(),"levels":j.kit.levels.duplicate(),
+		"low":bool(j.hotel.settings.low_graphics)}
+	shots[id]=info
+	print("SNAP ",id," ",shot_size," ",JSON.stringify(info))
+	return true
+
+
+func _bind() -> bool:
+	await h.frames(5)
+	g = tree.current_scene
+	if not check(is_instance_valid(g) and (g is Game or g is Hotel) and g.journey!=null,"loaded scene"):
+		return false
+	h.game = g
+	if j==null:
+		j = g.journey
+	return check(j==g.journey and not j.blocked and j.warning.is_empty(),"same connected campaign")
+
+
+func _focus(panel: Node, id: String) -> bool:
+	var b := panel.find_child(id,true,false) as BaseButton
+	if not check(b!=null and b.is_visible_in_tree() and not b.disabled,"available "+id):
+		return false
+	for step in 36:
+		if not safe() or failed:
+			return false
+		if tree.root.gui_get_focus_owner()==b:
+			return true
+		await h.tap(KEY_TAB)
+	return check(false,"keyboard focus did not reach "+id)
+
+
+func _select(panel: Node, id: String) -> bool:
+	if not await _focus(panel,id):
+		return false
+	await h.tap(KEY_ENTER)
+	return not failed
+
+
+func _preset() -> bool:
+	if not await _select(g.ui,"SettingsButton"):
+		return false
+	for spec in [["LowGraphicsToggle",low],["VSyncToggle",false]]:
+		var b := g.ui.find_child(spec[0],true,false) as CheckButton
+		if not check(b!=null and b.is_visible_in_tree(),"settings "+spec[0]):
+			return false
+		if b.button_pressed!=spec[1] and not await _select(g.ui,spec[0]):
+			return false
+	await h.tap(KEY_ESCAPE)
+	return check(g.mode=="title" and j.hotel.settings.low_graphics==low and not j.hotel.settings.vsync \
+			and not j.started and not g.dirty,"title settings via keyboard")
+
+
+func _play_ok() -> bool:
+	return safe() and not failed and ((g is Hotel and g.mode=="play" and g.campaign_error.is_empty()) \
+			or (g is Game and g.playing and not g.save_failed))
+
+
+func _bonus() -> int:
+	return (15 if j.kit.items.has("skate") else 0)+(1 if j.kit.items.has("key101") else 0)
+
+
+func _balance() -> Dictionary:
+	var k = j.kit
+	return {"tick":ticks,"room":j.current,"removed":j.removed(),"wallet":k.cash,"held":k.count,
+		"pending":k.pending(),"carry":k.carry,"slots":k.capacity(),"bonus":_bonus(),"bag":k.level("bag"),
+		"motor":k.level("motor"),"power":k.power(),"charge":k.belt.charge,"paid":j.pace().cash_paid}
+
+
+func _shop(ids: Array) -> bool:
+	if not check(_play_ok() and not j.kit.count and not j.kit.pending(),"shop after sale"):
+		return false
+	await h.tap(KEY_B)
+	if not check(g.pages.mode=="shop","B opens the shop"):
+		return false
+	var shop = g.pages.shop
+	var k = j.kit
+	for id: String in ids:
+		var row := shop.find_child("Buy_"+id,true,false) as BaseButton
+		if not check(row!=null,"row "+id):
+			return false
+		if not row.is_visible_in_tree():
+			var skill := id in ["find","shock"]
+			var on_skills: bool = shop.find_child("Buy_find",true,false).is_visible_in_tree()
+			if skill!=on_skills and not await _select(shop,"AbilitiesTab" if skill else "SuppliesTab"):
+				return false
+			if not row.is_visible_in_tree() and not skill:
+				var page := "SupplyPage2" if id in ["bag","walk","sprint","empty","tips"] else "SupplyPage1"
+				if not await _select(shop,page):
+					return false
+		var prior := _balance()
+		var tier: int = k.level(id)+1
+		var cost: int = BAG_COST[tier] if id=="bag" else COST[id]
+		var tag := "purchase-%02d-%s"%[purchases.size()+1,id]
+		if id=="service":
+			if not check(k.service_ready(j.hotel_clean()) and k.level("motor")==0 and prior.bag==5 \
+					and prior.slots==50015 and k.service_refund()==108,"optional service only after Bag V"):
+				return false
+		elif not check(k.affordable(id) and k.price(id)==cost,"valid quote "+id):
+			return false
+		if not await _focus(shop,"Buy_"+id):
+			return false
+		chapter(j.title(j.current)+" / "+("Hotel service" if id=="service" else id+" "+str(tier)))
+		await h.ticks(10)
+		if not await shot(tag+"-offer"):
+			return false
+		await h.tap(KEY_ENTER)
+		await h.ticks(7)
+		var now := _balance()
+		var receipt := shop.find_child("Receipt",true,false) as Label
+		if not check(g.pages.mode=="shop" and receipt!=null and receipt.is_visible_in_tree() \
+				and not receipt.text.is_empty() and now.wallet==prior.wallet-cost and now.held==0 \
+				and now.pending==0 and now.paid==prior.paid and now.removed==prior.removed \
+				and now.slots==BAG_BASE[now.bag]+now.bonus and now.bonus==prior.bonus \
+				and (id=="bag" or (prior.slots==now.slots and prior.bag==now.bag)),"receipt and exact balance "+id):
+			return false
+		if id=="service":
+			if not check(k.serviced and not k.service_ready(true) and k.service_refund()==0 and now.motor==3 \
+					and k.level("vacuum")==1,"single service credit and Motor III"):
+				return false
+		elif not check(k.level(id)==tier,"tier "+id):
+			return false
+		if id=="motor" and not check(prior.motor==3 and now.motor==4 and prior.bag==6 and now.power>prior.power,"Motor IV keeps Bag VI"):
+			return false
+		if id=="shock" and not check(now.charge==0 and not k.belt.ready("shock"),"Q starts uncharged"):
+			return false
+		var item := {"id":id,"tier":tier if id!="service" else 3,"cost":cost,"before":prior,"after":now,
+			"receipt":receipt.text,"offer":tag+"-offer","shot":tag+"-receipt"}
+		purchases.append(item)
+		print("C06_PURCHASE ",JSON.stringify(item))
+		if not await shot(tag+"-receipt"):
+			return false
+		await h.ticks(26)
+	await h.tap(KEY_ESCAPE)
+	return check(_play_ok(),"leave shop")
+
+
+func _sale_start(tag: String) -> bool:
+	var before := _balance()
+	if not check(_play_ok() and sale.is_empty() and before.held>0 and before.pending==before.held \
+			and before.slots==BAG_BASE[before.bag]+before.bonus and before.paid+before.held==before.removed \
+			and (before.held==before.slots or before.removed==j.TOTALS[j.current]),"full bag or last station sale"):
+		return false
+	sale = {"before":before,"tag":tag,"number":sales.size()+1}
+	chapter(j.title(j.current)+" / Sell "+str(before.held))
+	await h.ticks(12)
+	return await shot(tag+"-before")
+
+
+func _sale_done() -> bool:
+	var after := _balance()
+	var before: Dictionary = sale.before
+	if not check(after.wallet==before.wallet+before.pending and after.paid==before.paid+before.pending \
+			and after.removed==before.removed and after.held==0 and after.pending==0 and after.carry==0 \
+			and after.slots==before.slots and after.bag==before.bag,"one complete payout to this room"):
+		return false
+	sale.after = after
+	sales.append(sale)
+	print("C06_SALE ",JSON.stringify(sale))
+	var tag: String = sale.tag
+	sale = {}
+	await h.ticks(18)
+	if not await shot(tag+"-paid"):
+		return false
+	await h.ticks(25)
+	return _play_ok()
+
+
+func hotel_sale() -> bool:
+	if not check(await h.station() and g.near_station(),"walk to hotel station"):
+		return false
+	var tag := "hotel-sale-%02d"%(sales.size()+1)
+	if not await _sale_start(tag):
+		return false
+	sale.station = str(g.venue.station())
+	sale.standing = str(h.position2())
+	await h.tap(KEY_E)
+	if not check(await h.wait_until(func(): return not j.kit.count and g.ledger.unload_elapsed<0.0,115),"E empties the hotel bag"):
+		return false
+	if not await _sale_done():
+		return false
+	if j.current==1 and j.kit.level("bag")==2:
+		if not check(j.kit.items.has("skate") and j.removed()==515,"full Skate-enhanced bag at the wall"):
+			return false
+		return await _shop(["bag"])
+	return true
+
+
+func _lobby() -> bool:
+	var f: Paper = j.hotel.fields[0]
+	if not check(await Floors._ready_for_input(h) and j.collection and j.kit.collection and j.current==0 and j.hotel.seed_value==4819 and f.left==520 \
+			and f.layout==1 and j.kit.capacity()==18 and j.kit.cash==0 and not j.kit.count \
+			and not j.milestone.lifetime and not j.kit.level("vacuum"),"fresh hand start"):
+		return false
+	chapter("Hotel Lobby / Start by hand")
+	await h.ticks(35)
+	if not await shot("lobby-start"):
+		return false
+	for target: int in [18,36,136,236,336,520]:
+		if not await Floors._clean(h,0,f.points.size(),func(): return 520-f.left>=target):
+			return false
+		if not check(j.removed()==target,"opening pickup count "+str(target)) or not await h.unload():
+			return false
+		match target:
+			36:
+				if not await _shop(["bag"]):
+					return false
+			236:
+				if not await _shop(["vacuum"]):
+					return false
+			336:
+				if not await _shop(["bag"]):
+					return false
+			520:
+				if not await _shop(["wide","sprint","find"]):
+					return false
+	return check(j.hotel.cleared[0] and j.pace().cash_paid==520 and j.kit.cash in [67,217] \
+			and j.kit.capacity()==500 and not j.kit.serviced and sales.size()==6,"paid 520 and fitted Bag II")
+
+
+func _club() -> bool:
+	var ledger = j.hotel
+	var f: Paper = ledger.fields[1]
+	if not check(await Floors._ready_for_input(h) and f.layout==1 and f.left==1380 and not ledger.fan \
+			and not ledger.remote and not ledger.relic and ledger.cleared[0] and not j.kit.count \
+			and g.venue.station().is_equal_approx(Vector2(-11.06,-6.0)),"fresh After Hours, west station"):
+		return false
+	chapter("The After Hours / West wall station")
+	await h.ticks(30)
+	if not await shot("after-hours-entry"):
+		return false
+	var counter: Vector2 = g.venue.station()
+	h.look_toward(Vector3(counter.x,1.45,counter.y))
+	await h.ticks(15)
+	if not await shot("after-hours-station"):
+		return false
+	if not await Floors._clean(h,f.relic_begin,f.pile_begin,func(): return ledger.relic):
+		return false
+	if not await Floors._clean(h,f.remote_begin,f.relic_begin,func(): return ledger.remote):
+		return false
+	if not await Floors._clean(h,0,f.pile_begin,func(): return f.lane_obstructions()==0,true):
+		return false
+	chapter("The After Hours / Stage fan")
+	if not check(await h.walk(Paper.FAN_PILE+Vector2(-0.7,0.8)),"walk to stage fan"):
+		return false
+	h.aim(Paper.FAN_PILE)
+	await h.ticks(6)
+	if not await shot("after-hours-fan"):
+		return false
+	await h.tap(KEY_E)
+	if not check(g.fan_time>0,"E starts the fan"):
+		return false
+	h.look(1.24,-0.30)
+	await h.ticks(15)
+	if not await shot("after-hours-wake"):
+		return false
+	if not check(await h.wait_until(func(): return ledger.fan,160) and ledger.lane_left()==Paper.PILE,"all 240 pieces reached the lane"):
+		return false
+	if not await Floors._clean(h,f.pile_begin,f.points.size(),func(): return ledger.ending):
+		return false
+	if not check(ledger.lane_left()==0 and f.left>37 and _play_ok(),"fan and pickups leave the remaining paper playable"):
+		return false
+	chapter("The After Hours / Last loose pieces")
+	if not await Floors._clean(h,0,f.pile_begin,func(): return f.left==0) or not await h.unload():
+		return false
+	if not check(j.hotel_clean() and ledger.cleared[1] and h.marks.has("hotel_last_sweep") and j.pace().cash_paid==1380 \
+			and j.kit.items.has("remote") and j.kit.items.has("skate") and sales.size()==8,"all After Hours pieces paid"):
+		return false
+	if not await _shop(["bag","bag","service"]):
+		return false
+	return check(j.kit.serviced and j.kit.level("motor")==3 and j.kit.level("bag")==5 and j.kit.capacity()==50015 \
+			and j.kit.cash in [205,705] and not j.kit.count and j.milestone.lifetime==1900,"paid hotel and chosen service")
+
+
+func _music(track := -1, clock_room := -1) -> Dictionary:
+	var mix = g.room_music if g is Hotel else g.music
+	var index: int = mix._room if track<0 else track
+	var player: AudioStreamPlayer = mix._players[index]
+	if not check(mix._active and mix._gain>0.0 and player.playing and not player.stream_paused \
+			and player.has_stream_playback() and db_to_linear(player.volume_db)>mix.MIN_GAIN,"live music player"):
+		return {}
+	var position := player.get_playback_position()
+	var rate := AudioServer.get_mix_rate()
+	return {"tick":ticks,"us":Time.get_ticks_usec()-observer.started,
+		"active_s":j.pace().seconds if clock_room<0 else j.clocks[clock_room].seconds,
+		"mix_room":mix._room,"room_mix":mix._room_mix,"room":j.current,
+		"track":index,"player":str(player.get_instance_id()),"playback":str(player.get_stream_playback().get_instance_id()),
+		"length_s":player.stream.get_length(),"position_s":position,"sample":roundi(position*rate),
+		"rate":rate,"master_samples":observer.samples,"gain":mix._gain,"volume_db":player.volume_db,
+		"linear":db_to_linear(player.volume_db),"ducked":mix._ducked,"level":mix._level}
+
+
+func _continuous(a: Dictionary, b: Dictionary) -> bool:
+	if a.is_empty() or b.is_empty():
+		return false
+	var delta: float = b.position_s-a.position_s
+	if delta < -0.1:
+		delta += a.length_s
+	var wall: float = (b.us-a.us)/1000000.0
+	var mixed: float = (b.master_samples-a.master_samples)/float(b.rate)
+	return check(a.track==b.track and a.player==b.player and a.playback==b.playback and a.rate==b.rate \
+			and a.active_s==b.active_s and b.us>a.us and b.tick>a.tick and b.linear>0.0001 \
+			and delta>=-0.04 and absf(delta-wall)<0.30 and absf(delta-mixed)<0.22,"continuous room track and frozen active time")
+
+
+func _read_report(graph, menus, first: int) -> Dictionary:
+	var point := _music()
+	if point.is_empty():
+		return {}
+	point.offset = ticks-first
+	point.reveal = graph.reveal
+	point.pen = graph.pen_count()
+	point.pickup_heading = graph.pickup_heading()
+	point.average_rate = graph.average_rate
+	point.peak_rate = graph.peak_rate
+	point.ReportAverage = graph._rate(graph.average_rate)
+	point.animating = menus.report_playing()
+	for id: String in ["ReportTime","ReportPaid","ReportShocks","ReportPeak","ReportPortraits"]:
+		var label := menus.find_child(id,true,false) as Label
+		if label!=null and label.is_visible_in_tree():
+			point[id] = label.text
+	return point
+
+
+func _report(target: int, tag: String, stay := false, repeat := false) -> bool:
+	var room: int = j.current
+	var pace = j.pace()
+	var total: int = j.TOTALS[room]
+	var before := _balance()
+	if not check(_play_ok() and j.can_travel(target) and pace.total==total and pace.removed==total \
+			and pace.baseline==0 and pace.seconds>0 and pace.cash_paid==total and pace.shock_uses==int(room==2) \
+			and not before.held and not before.pending,"measured paid floor before report"):
+		return false
+	chapter(j.title(room)+" / "+("Reopen report" if repeat else "Room report"))
+	await h.ticks(12)
+	var pre := _music()
+	await h.ticks(8)
+	var source := _music()
+	if not _continuous(pre,source):
+		return false
+	var first := ticks
+	await h.tap(KEY_E)
+	if not check(g.pages.mode=="door" and g.pages.target==target and j.current==room,"E opens the selected report"):
+		return false
+	var menus = g.pages.menus
+	var graph = menus.find_child("PaceGraph",true,false)
+	var button := menus.find_child("TravelButton",true,false) as Button
+	if not check(graph!=null and graph.is_visible_in_tree() and graph.measured==total \
+			and button!=null and button.is_visible_in_tree() and not button.disabled,"live graph and Continue"):
+		return false
+	var instant := repeat or Reveal.prefers_instant(j.hotel.settings)
+	var row := {"room":room,"target":target,"name":tag,"before":before,"start_tick":first,
+		"pace":pace.snapshot(),"expected_instant":instant,"pre":pre,"source":source,"samples":[],"stills":[]}
+	var previous := source
+	var first_settled := -1
+	var next := 0
+	var stills := [0,14,32,52,76,140]
+	while not failed:
+		var p := _read_report(graph,menus,first)
+		if not _continuous(previous,p):
+			return false
+		if not check(p.reveal>=previous.get("reveal",0.0) and p.reveal<=1.0 and p.pen>=previous.get("pen",0) \
+				and p.pen<=total and g.pages.mode=="door" and j.current==room and pace.snapshot()==row.pace \
+				and j.kit.cash==before.wallet and j.kit.count==0,"monotone report, no floor or wallet change"):
+			return false
+		# No tips or inter-room sales on this route. Every shown dollar has
+		# a corresponding pickup, including while the curve is moving.
+		if not check(p.ReportPaid=="+$"+P.count(p.pen) and p.pickup_heading.ends_with("   ·   "+P.count(p.pen)),
+				"sales and heading agree with the pickup curve"):
+			return false
+		if not check((p.average_rate<=p.peak_rate or is_equal_approx(p.average_rate,p.peak_rate))
+				and (room==2 or p.ReportPeak==graph._rate(p.peak_rate)),
+				"both rates describe the same completed intervals"):
+			return false
+		if p.reveal==1.0 and first_settled<0:
+			first_settled = p.offset
+		row.samples.append(p)
+		previous = p
+		if next<stills.size() and p.offset>=stills[next]:
+			var id := tag+"-%03d"%stills[next]
+			if not await shot(id):
+				return false
+			row.stills.append(id)
+			next += 1
+		if p.offset>=140:
+			break
+		await h.ticks(mini(6,stills[next]-(ticks-first)) if next<stills.size() and ticks-first<stills[next] else 1)
+	await h.ticks(3)
+	var last := _read_report(graph,menus,first)
+	if not _continuous(previous,last):
+		return false
+	row.final = last
+	row.first_settled_tick = first_settled
+	row.elapsed_us = last.us-source.us
+	var seconds_played: float = last.position_s-source.position_s
+	if seconds_played<0:
+		seconds_played += source.length_s
+	row.music_advance_s = seconds_played
+	var paid: String = ["+$520","+$1,380","+$1,000,000"][room]
+	if not check(row.stills.size()==6 and last.offset>=138 and row.elapsed_us>=2200000 \
+			and seconds_played>2.0 and last.reveal==1.0 and not last.animating and last.pen==total \
+			and last.ReportTime==graph._axis(pace.seconds) and last.ReportPaid==paid \
+			and last.ReportShocks==str(pace.shock_uses) and (last.get("ReportPortraits")=="3 / 3" if room==2 \
+			else last.get("ReportPeak")==graph._rate(pace.peak())),"settled figures, gain and sample advance"):
+		return false
+	if instant:
+		if not check(row.samples[0].reveal==1.0 and first_settled<=9,"repeat or reduced motion is immediate"):
+			return false
+	elif not check(row.samples[0].reveal<0.40 and row.samples[0].animating and first_settled>=70 \
+			and first_settled<=81,"unskipped 1.2 s drawing"):
+		return false
+	if stay:
+		await h.tap(KEY_ESCAPE)
+		await h.ticks(14)
+		row.returned = _music()
+		if not _continuous(last,row.returned) or not check(_play_ok() and j.current==room,"Stay here via Escape"):
+			return false
+	else:
+		if not await _select(menus,"TravelButton") or not await _bind():
+			return false
+		if not check(_play_ok() and j.current==target and j.kit.cash==before.wallet,"Continue through selected door"):
+			return false
+		# Observe the actual outgoing playback during the first half of the
+		# crossfade. A scene load may begin another track in the same mixer.
+		await h.ticks(15)
+		row.outgoing = _music(last.track,room)
+		if not _continuous(last,row.outgoing):
+			return false
+		row.arrival = _music()
+		if row.arrival.is_empty() or not check(row.arrival.track==target%2,"correct incoming track"):
+			return false
+		await h.ticks(66)
+		row.settled = _music()
+		if row.settled.is_empty() or not check(row.arrival.player==row.settled.player \
+				and row.arrival.playback==row.settled.playback and is_equal_approx(row.settled.room_mix,float(row.settled.track)), \
+				"incoming track remained live through transition"):
+			return false
+	reports.append(row)
+	print("C06_REPORT ",tag," first_settled=",first_settled," music_s=",seconds_played," paid=",last.ReportPaid)
+	return true
+
+
+func _hotel_door(target: int) -> bool:
+	var door = g.venue.doors.forward
+	if not check(await h.walk(door.approach(),0.15),"walk to hotel door"):
+		return false
+	h.look_toward(door.global_position+Vector3.UP*1.6)
+	await h.ticks(5)
+	if not check(door.unlocked and g.near_door() and door.destination==j.title(target),"correct unlocked hotel door"):
+		return false
+	var tag := "report-lobby" if target==1 else "report-after-hours"
+	if not await shot(tag+"-door"):
+		return false
+	if target==1:
+		return await _report(1,tag,true) and await _report(1,tag+"-reopen",false,true)
+	return await _report(target,tag)
+
+
+func _look(ray: Vector3) -> bool:
+	var yaw := atan2(-ray.x,-ray.z)
+	var pitch := atan2(ray.y,Vector2(ray.x,ray.z).length())
+	var start: Vector3 = g.eye.rotation
+	var change := angle_difference(start.y,yaw)
+	var frames := clampi(ceili(maxf(absf(change),absf(start.x-pitch))*8.0),2,28)
+	for i in frames:
+		if not safe() or not g.playing:
+			return false
+		var u := smoothstep(0.0,1.0,float(i+1)/frames)
+		var e := InputEventMouseMotion.new()
+		e.window_id = g.get_window().get_window_id()
+		e.screen_relative = Vector2(angle_difference(start.y+change*u,g.eye.rotation.y),
+				g.eye.rotation.x-lerpf(start.x,pitch,u))/(Look.RADIANS_PER_PIXEL*g.sensitivity)
+		e.relative = e.screen_relative
+		g.get_viewport().push_input(e,true)
+		await tree.physics_frame
+	return true
+
+
+func _walk(point: Vector2) -> bool:
+	var delta := point-Vector2(g.eye.position.x,g.eye.position.z)
+	if delta.length()<0.12:
+		return true
+	if not await _look(Vector3(delta.x,-0.3*delta.length(),delta.y)):
+		return false
+	h.key_event(KEY_W,true)
+	for tick in 620:
+		await tree.physics_frame
+		if not safe() or not g.playing or Vector2(g.eye.position.x,g.eye.position.z).distance_to(point)<0.12:
+			break
+	h.key_event(KEY_W,false)
+	await tree.physics_frame
+	return check(g.playing and Vector2(g.eye.position.x,g.eye.position.z).distance_to(point)<0.18,
+			"approach %s at %s"%[point,g.eye.position])
+
+
+func _floor_progress(scene, pilot) -> bool:
+	if not safe() or failed or scene!=g:
+		return false
+	if not _captured_held and pilot.held and pilot.pulses>=5 and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		_captured_held = true
+		details.held = _balance()
+		chapter("Sunrise Ballroom / Held suction")
+	if not _captured_seventy and scene.tour.removed>=700000:
+		_captured_seventy = true
+		details.seventy = _balance()
+		if not check(scene.field.live_count>0 and not scene.doors.forward.unlocked \
+				and not j.can_travel(3),"Ballroom exit still locked at 70 percent"):
+			return false
+		chapter("Sunrise Ballroom / Exit locked at 70 percent")
+	return true
+
+
+func _booth(clean: bool) -> bool:
+	if not await _walk(Vector2(-8.85,6.35)) or not await _look(Vector3(-10.53,0.24,4.60)-g.eye.position):
+		return false
+	await h.ticks(20)
+	var tag := "ballroom-booth-"+("clean" if clean else "full")
+	details[tag] = {"eye":str(g.eye.position),"aim":str(-g.eye.basis.z),"live":g.field.live_count,"layout":g.field.fringe}
+	return await shot(tag)
+
+
+func _floor_checkpoint(scene, pilot, event: String) -> bool:
+	if not safe() or failed or scene!=g:
+		return false
+	match event:
+		"start":
+			chapter("Sunrise Ballroom / Arrival with Bag V")
+			await h.ticks(22)
+			if not await shot("ballroom-entry") or not await _booth(false):
+				return false
+		"inspection":
+			chapter("Sunrise Ballroom / Guest key")
+			await h.ticks(45)
+			if not await shot("ballroom-key-"+str(pilot.inspections)):
+				return false
+		"before-sale":
+			if not await _sale_start("ballroom-sale-"+str(pilot.deposits+1)):
+				return false
+			sale.station = str(g.station.slot)
+			sale.standing = str(g.eye.position)
+		"unloading":
+			if not check(j.unloading() and g.hud.unload_caption.text==Game.Journey.Ledger.UNLOADING
+					and j.pace().cash_paid==sale.before.paid and j.kit.count==sale.before.held,
+					"one timed station bar, paper and wallet still pending"):
+				return false
+			sale.duration = j.hotel.unload_duration
+			sale.progress = g.hud.unload_value.text
+			if not await shot(sale.tag+"-unloading"):
+				return false
+		"sale":
+			if not await _sale_done():
+				return false
+			var before: int = j.kit.cash
+			if pilot.deposits==1:
+				var first: Dictionary = sales.back().before
+				if not check(first.held in [50015,50016] and first.held==first.slots and first.bag==5 \
+						and first.motor==3 and first.pending==first.held and first.removed==first.held,"first full Ballroom bag"):
+					return false
+				if not await _shop(["bag","motor","shock"]):
+					return false
+				details.first_ballroom = {"sale":sales.back(),"loadout":_balance(),"pulses":pilot.pulses}
+			elif pilot.deposits in [2,3,4]:
+				if not await _shop(["bag"]):
+					return false
+			elif not check(pilot.deposits==5 and j.removed()==1000000,"last Ballroom sale"):
+				return false
+			pilot.spent += before-j.kit.cash
+		"q-ready":
+			if not check(j.kit.belt.charge==30 and pilot.pulses-details.first_ballroom.pulses>=30 \
+					and j.kit.belt.ready("shock") and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),"30 actual charge pulses"):
+				return false
+			chapter("Sunrise Ballroom / Q charged")
+			await h.ticks(20)
+			if not await shot("ballroom-q-ready"):
+				return false
+		"q-fired":
+			var fired := ticks
+			details.burst = pilot.shock.duplicate()
+			details.burst.tick = fired
+			details.burst.pulses_since_purchase = pilot.pulses-details.first_ballroom.pulses
+			chapter("Sunrise Ballroom / Paid Shockwave")
+			for target: int in [2,9,18,31]:
+				await h.ticks(maxi(1,fired+target-ticks))
+				if not await shot("ballroom-q-%02d"%target):
+					return false
+			print("C06_BURST ",JSON.stringify(details.burst))
+		"finish":
+			chapter("Sunrise Ballroom / One million paid")
+			if not await shot("ballroom-clear") or not await _booth(true):
+				return false
+	return not failed
+
+
+func _ballroom() -> bool:
+	if not check(g is Game and _play_ok() and j.current==2 and j.kit.serviced and j.kit.capacity()==50015 \
+			and j.kit.level("motor")==3 and j.kit.level("bag")==5 and j.kit.level("find")==1 \
+			and g.field.fringe and not g.hunt.found and not g.hunt.placed and not g.field.lost_key,"earned Sunrise loadout"):
+		return false
+	var start: int = j.kit.cash
+	var actor := Sweep.new()
+	actor.progress = _floor_progress
+	actor.checkpoint = _floor_checkpoint
+	var result := await actor.drive(g)
+	details.floor = result
+	if not check(result.ok,"Ballroom pilot "+str(result.fault)):
+		return false
+	var tip: int = g.lost_key.value if g.field.lost_key else 0
+	details.key_tip = tip
+	return check(_captured_held and _captured_seventy and result.station_paid==1000000 and result.deposits==5 \
+			and result.initial==1000000 and result.live==0 and result.spent==731900 and j.pace().cash_paid==1000000 \
+			and j.pace().shock_uses==1 and j.pace().shock_times().size()==1 and result.shock.shock_us==j.pace().shock_times()[0] \
+			and j.kit.cash==start+1000000+tip-result.spent and j.kit.level("bag")==9 and j.kit.level("motor")==4 \
+			and not j.kit.count and not j.kit.carry and not g.save_failed and g.field.lost_key and j.kit.items.has("key101") \
+			and j.milestone.lifetime==1001900 and not j.can_travel(3),"all Ballroom sales, reward, Q and still-locked gallery")
+
+
+func _tour_door(door, target: int) -> bool:
+	if not await _walk(door.approach()) or not await _look(door.global_position+Vector3.UP*1.6-g.eye.global_position):
+		return false
+	return check(g.doors.facing(g.eye)==door and door.destination==j.title(target) \
+			and door.unlocked==j.can_travel(target),"facing "+door.destination)
+
+
+func _gallery() -> bool:
+	if not await _tour_door(g.doors.forward,3):
+		return false
+	await h.tap(KEY_E)
+	if not check(_play_ok() and not j.can_travel(3),"three paintings still required") or not await shot("portraits-required"):
+		return false
+	for id: int in [2,1,0]:
+		var p: Vector2 = g.hunt.sites[id]
+		if not await _walk(p+Vector2(0,-1.05)) or not await _look(Vector3(p.x,0.03,p.y)-g.eye.position):
+			return false
+		chapter("Sunrise Ballroom / Lift portrait "+str(id+1))
+		if not await shot("uncovered-"+str(id)):
+			return false
+		var found: int = g.hunt.found
+		await h.tap(KEY_E)
+		if not check(g.hunt.found==(found | (1<<id)) and not g.hunt.placed,"lift portrait "+str(id)):
+			return false
+		await h.ticks(26)
+	for p: Vector2 in [Vector2(8.9,8.85),Vector2(16.25,8.85)]:
+		if not await _walk(p):
+			return false
+	for id: int in [2,1,0]:
+		var panel: Node3D = g.gallery.panels[id]
+		if not await _walk(Vector2(16.25,panel.global_position.z)) or not await _look(panel.global_position-g.eye.global_position):
+			return false
+		chapter("Sunrise Ballroom / Hang portrait "+str(id+1))
+		var mask: int = g.hunt.placed | (1<<id)
+		var expected := Voices.id_for(id)
+		var started_at := ticks
+		await h.tap(KEY_E)
+		if not check(g.hunt.placed==mask and g.gallery.inspected==mask and g.voices.placed_mask()==mask \
+				and g.doors.forward.unlocked==(mask==7),"place portrait "+str(id)):
+			return false
+		if not check(await h.wait_until(func(): return g.voices.current_id==expected and g.voices.is_speaking(),260),"gallery line "+str(id)):
+			return false
+		var note := {"id":id,"found":g.hunt.found,"placed":mask,"inspected":g.gallery.inspected,
+			"voice":str(g.voices.current_id),"caption":g.voices.caption(),"tick":started_at,"speaking":ticks}
+		await h.ticks(44)
+		if not await shot("portrait-"+str(id)):
+			return false
+		if not check(await h.wait_until(func(): return not g.voices.has_work(),400),"finish placement line"):
+			return false
+		note.ended = ticks
+		portraits.append(note)
+	for p: Vector2 in [Vector2(16.25,-8.85),Vector2(8.9,-8.85)]:
+		if not await _walk(p):
+			return false
+	if not await _tour_door(g.doors.forward,3) or not await shot("ballroom-gallery-door"):
+		return false
+	if not await _report(3,"report-ballroom",true):
+		return false
+	if not await _tour_door(g.doors.lobby,0) or not await shot("ballroom-lobby-door"):
+		return false
+	return await _report(0,"report-ballroom-return",false,true)
+
+
+func _facts() -> Dictionary:
+	var k = j.kit
+	var f: Dictionary = j.rooms.get("2",{})
+	var hotel := []
+	var clocks := []
+	for room in 3:
+		clocks.append(j.clocks[room].snapshot())
+		if room<2:
+			var field: Paper = j.hotel.fields[room]
+			hotel.append({"layout":field.layout,"left":field.left,"mask":Marshalls.raw_to_base64(field.alive).sha256_text()})
+	return {"collection":j.collection,"kit":k.collection,"current":j.current,"away":j.last_away,"visited":j.visited,
+		"lifetime":j.milestone.lifetime,"cash":k.cash,"levels":k.levels.duplicate(),"items":k.items.duplicate(),
+		"count":k.count,"pending":k.pending(),"carry":k.carry,"slots":k.capacity(),"base":k.base_slots(),"wall":k.wall_slots(),
+		"service":k.serviced,"charge":k.belt.charge,"hotel":hotel,"cleared":j.hotel.cleared.duplicate(),
+		"fan":j.hotel.fan,"ending":j.hotel.ending,"clocks":clocks,"found":f.get("gallery_found",-1),
+		"placed":f.get("gallery_mask",-1),"live":f.get("live",-1),"fringe":f.get("fringe",-1),
+		"columns":str(f.get("columns","")).sha256_text(),"low":j.hotel.settings.low_graphics}
+
+
+func _finished() -> bool:
+	var f: Dictionary = j.rooms.get("2",{})
+	return check(_play_ok() and g is Hotel and j.collection and j.kit.collection and j.current==0 and j.can_travel(2) \
+			and j.last_away==2 and j.hotel_clean() and j.kit.serviced and j.milestone.lifetime==1001900 \
+			and j.kit.level("bag")==9 and j.kit.level("motor")==4 and j.kit.level("shock")==1 and j.kit.capacity()==1000016 \
+			and j.kit.items.has("key101") and not j.kit.count and not j.kit.pending() and not j.kit.carry \
+			and f.get("gallery_mask")==7 and f.get("gallery_found")==7 and f.get("live")==0 and f.get("fringe")==2 \
+			and j.clocks[2].shock_uses==1 and j.clocks[2].cash_paid==1000000 and not j.blocked and j.warning.is_empty(),"Lobby return intact")
+
+
+func _fresh() -> bool:
+	if not await h.select_campaign(false) or not await _lobby() or not await _hotel_door(1):
+		return false
+	if not await _club() or not await _hotel_door(2):
+		return false
+	if not await _ballroom() or not await _gallery() or not _finished():
+		return false
+	chapter("Hotel Lobby / Returned with all three portraits")
+	await h.ticks(48)
+	if not await shot("lobby-return"):
+		return false
+	await h.tap(KEY_ESCAPE)
+	if not check(g.pages.mode=="pause","pause after return") or not await shot("lobby-saved"):
+		return false
+	if not await _select(g.pages.menus,"TitleButton"):
+		return false
+	await h.ticks(14)
+	if not check(g.mode=="title" and not g.dirty and g.campaign_error.is_empty() and not tree.has_meta("journey_session"),"saved return to title"):
+		return false
+	details.resume = _facts()
+	details.sales = sales
+	details.purchases = purchases
+	details.reports = reports
+	details.portraits = portraits
+	return check(sales.size()==13 and purchases.size()==16 and reports.size()==5 and portraits.size()==3,"complete evidence") \
+			and await shot("lobby-title")
+
+
+func _resume() -> bool:
+	var receipt := folder.get_base_dir().path_join("c06/campaign.json")
+	if not check(FileAccess.file_exists(receipt),"matching first run receipt"):
+		return false
+	var first: Variant = JSON.parse_string(FileAccess.get_file_as_string(receipt))
+	if not check(first is Dictionary and first.get("pass")==true and first.get("route")=="c06" and first.get("low")==low \
+			and first.get("staged")==false and first.get("assisted")==true and first.get("details",{}).has("resume"),"verified sibling run"):
+		return false
+	chapter("Hotel Lobby / Cold Resume")
+	if not await h.select_campaign(true) or not await _bind() or not _finished():
+		return false
+	await h.ticks(52)
+	details.resume = _facts()
+	details.prior_receipt_sha256 = FileAccess.get_sha256(receipt)
+	# Normalize the in-memory integer values exactly as the prior JSON reader did.
+	var normalized: Variant = JSON.parse_string(JSON.stringify(details.resume))
+	if not check(normalized==first.details.resume,"fresh process restored balances, tier, masks, clocks, Q and portraits"):
+		return false
+	if not await shot("cold-resume"):
+		return false
+	await h.tap(KEY_ESCAPE)
+	if not check(g.pages.mode=="pause" and g.pages.menus.get_button("ReturnAwayButton")!=null,"return link still available"):
+		return false
+	await h.ticks(20)
+	if not await shot("cold-rooms"):
+		return false
+	await h.tap(KEY_ESCAPE)
+	await h.ticks(20)
+	return _finished() and await shot("cold-play")
+
+
+func run() -> void:
+	if not await _bind():
+		return
+	var cold := route=="c06-resume"
+	if not check(g is Hotel and g.mode=="title" and j.started==cold and j.collection and j.kit.collection \
+			and not g.walkthrough and not g.bench and not g.native_proof,"clean Campaign title or saved second process"):
+		return
+	if not cold and not await _preset():
+		return
+	chapter("Saved title" if cold else "Fresh title")
+	await h.ticks(18)
+	if not await shot("00-title"):
+		return
+	var ok := false
+	if cold:
+		ok = await _resume()
+	else:
+		ok = await _fresh()
+		if ok:
+			# Observe a stable saved title past its transition. Keep a full
+			# stretch of Master samples after the last room and no new input.
+			await h.ticks(900)
+			if not check(g.mode=="title" and not g.dirty and g.campaign_error.is_empty()
+					and not tree.has_meta("journey_session") and details.resume==_facts(),
+					"saved title holds the same shift for 15 seconds"):
+				return
+	if _fixed and not check(ticks<=int(0.061*(Time.get_ticks_msec()-started))+6,"recording outpaced the mixer"):
+		return
+	if not check(ok and safe() and not h.broken,"route "+route):
+		return
+	var file := FileAccess.open(folder+"/campaign.json",FileAccess.WRITE)
+	if not check(file!=null,"save receipt"):
+		return
+	var ended_us := Time.get_ticks_usec()
+	file.store_string(JSON.stringify({"started_us":started_us,"ended_us":ended_us,"events":events,"seconds":seconds,
+		"pass":true,"low":low,"route":route,"shots":shots,"chapters":tags,"ticks":ticks,"wall_ms":(ended_us-started_us)/1000,"marks":h.marks,"staged":false,"timescale":Engine.time_scale,"details":details,"fixed":_fixed,"excess_us":_gap,"assisted":true},"\t"))
+	file.close()
+	print(route.to_upper()," PASS ",ticks)
+	if get_tree().current_scene is Hotel:
+		get_tree().current_scene.shutdown()
+	else:
+		get_tree().quit()

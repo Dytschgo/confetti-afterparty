@@ -1,0 +1,165 @@
+pass,place,room,start_s,end_s,file
+before,0,Lobby,0.80,3.76,night_shift/start.mp3
+before,0,Lobby,4.20,12.12,narrator/hand_pickup.mp3
+before,0,Lobby,18.20,24.68,narrator/station_unload.mp3
+before,0,Lobby,33.90,42.70,narrator/buy_vacuum.mp3
+before,0,Lobby,49.20,57.76,narrator/vacuum_sweep.mp3
+before,0,Lobby,58.10,61.70,night_shift/vacuum.mp3
+before,0,Lobby,92.00,94.32,night_shift/bark_sparkle.mp3
+before,0,Lobby,96.00,101.52,narrator/nar_boost_02.mp3
+before,0,Lobby,128.00,135.68,narrator/nar_key_05.mp3
+before,0,Lobby,172.00,175.92,night_shift/bark_neon_10.mp3
+before,1,After Hours,1.60,4.32,night_shift/dance.mp3
+before,1,After Hours,35.40,38.36,night_shift/skate.mp3
+before,1,After Hours,70.00,72.88,night_shift/bark_touch_up.mp3
+before,1,After Hours,80.40,82.72,night_shift/remote.mp3
+before,1,After Hours,87.40,90.28,night_shift/fan.mp3
+before,1,After Hours,96.00,101.04,narrator/nar_boost_01.mp3
+before,1,After Hours,128.00,134.56,narrator/nar_key_04.mp3
+before,1,After Hours,164.00,169.92,night_shift/bark_neon_07.mp3
+before,1,After Hours,170.00,172.88,night_shift/ending.mp3
+before,2,Sunrise Ballroom,0.00,8.00,narrator/tour_0.mp3
+before,2,Sunrise Ballroom,24.00,29.52,narrator/nar_boost_02.mp3
+before,2,Sunrise Ballroom,46.00,53.68,narrator/nar_key_05.mp3
+before,2,Sunrise Ballroom,62.00,65.52,gallery/place_popper.mp3
+before,2,Sunrise Ballroom,68.00,71.28,night_shift/bark_overtime.mp3
+before,2,Sunrise Ballroom,132.00,136.72,gallery/place_monocle.mp3
+before,2,Sunrise Ballroom,174.00,178.96,night_shift/room_sunrise_01.mp3
+before,2,Sunrise Ballroom,214.00,217.92,gallery/place_broom.mp3
+before,2,Sunrise Ballroom,257.30,260.58,night_shift/clear_08.mp3
+before,3,Winter Garden,0.00,5.76,narrator/tour_1.mp3
+before,3,Winter Garden,7.10,12.48,night_shift/story_winter.mp3
+before,3,Winter Garden,24.00,29.04,narrator/nar_boost_01.mp3
+before,3,Winter Garden,46.00,52.24,narrator/nar_key_02.mp3
+before,3,Winter Garden,68.00,72.16,night_shift/room_winter_04.mp3
+before,3,Winter Garden,178.00,180.16,night_shift/bark_foil.mp3
+before,3,Winter Garden,257.30,260.26,night_shift/clear_01.mp3
+before,4,Ocean Terminal,0.00,5.52,narrator/tour_2.mp3
+before,4,Ocean Terminal,6.90,10.19,night_shift/story_ocean.mp3
+before,4,Ocean Terminal,24.00,29.52,narrator/nar_boost_02.mp3
+before,4,Ocean Terminal,46.00,53.68,narrator/nar_key_05.mp3
+before,4,Ocean Terminal,62.00,68.82,narrator/story_minigame_win.mp3
+before,4,Ocean Terminal,69.10,73.26,night_shift/mg_ocean_departures_b.mp3
+before,4,Ocean Terminal,104.00,106.88,night_shift/bark_confetti_tip.mp3
+before,4,Ocean Terminal,132.20,136.28,night_shift/mg_ocean_freight_a.mp3
+before,4,Ocean Terminal,186.00,190.72,night_shift/bark_neon_03.mp3
+before,4,Ocean Terminal,214.20,218.28,night_shift/mg_ocean_island_a.mp3
+before,4,Ocean Terminal,257.30,261.06,night_shift/clear_07.mp3
+before,5,Neon Arena,0.00,4.96,narrator/tour_3.mp3
+before,5,Neon Arena,6.30,10.25,night_shift/story_neon.mp3
+before,5,Neon Arena,24.00,29.04,narrator/nar_boost_01.mp3
+before,5,Neon Arena,46.00,52.24,narrator/nar_key_02.mp3
+before,5,Neon Arena,62.00,68.82,narrator/story_minigame_win.mp3
+before,5,Neon Arena,69.10,72.22,night_shift/mg_neon_drums_b.mp3
+before,5,Neon Arena,104.00,107.60,night_shift/room_neon_04.mp3
+before,5,Neon Arena,132.20,135.48,night_shift/mg_neon_kart_b.mp3
+before,5,Neon Arena,190.00,196.24,night_shift/room_neon_03.mp3
+before,5,Neon Arena,214.20,219.32,night_shift/mg_neon_pinball_b.mp3
+before,5,Neon Arena,257.30,260.58,night_shift/clear_08.mp3
+before,6,Orbital Pavilion,0.00,5.44,narrator/tour_4.mp3
+before,6,Orbital Pavilion,6.80,10.33,night_shift/story_orbital.mp3
+before,6,Orbital Pavilion,24.00,29.52,narrator/nar_boost_02.mp3
+before,6,Orbital Pavilion,46.00,53.68,narrator/nar_key_05.mp3
+before,6,Orbital Pavilion,62.00,68.82,narrator/story_minigame_win.mp3
+before,6,Orbital Pavilion,69.10,72.70,night_shift/mg_orbital_ice_b.mp3
+before,6,Orbital Pavilion,104.00,109.60,night_shift/bark_muse_04.mp3
+before,6,Orbital Pavilion,132.20,136.76,night_shift/mg_orbital_eclipse_a.mp3
+before,6,Orbital Pavilion,206.00,211.84,night_shift/room_orbit_01.mp3
+before,6,Orbital Pavilion,214.20,218.12,night_shift/mg_orbital_twins_a.mp3
+before,6,Orbital Pavilion,257.30,262.74,night_shift/clear_06.mp3
+before,7,Aurora Grand Finale,0.00,4.88,narrator/tour_5.mp3
+before,7,Aurora Grand Finale,6.20,10.38,night_shift/story_aurora.mp3
+before,7,Aurora Grand Finale,24.00,29.04,narrator/nar_boost_01.mp3
+before,7,Aurora Grand Finale,46.00,51.76,narrator/nar_key_03.mp3
+before,7,Aurora Grand Finale,68.00,72.80,night_shift/bark_neon_04.mp3
+before,7,Aurora Grand Finale,150.00,153.68,night_shift/bark_muse_06.mp3
+before,7,Aurora Grand Finale,232.00,236.08,night_shift/bark_neon_01.mp3
+before,7,Aurora Grand Finale,257.30,261.22,night_shift/clear_05.mp3
+before,8,Ember Foundry,0.00,6.16,narrator/tour_6.mp3
+before,8,Ember Foundry,7.50,10.95,night_shift/story_foundry.mp3
+before,8,Ember Foundry,24.00,29.04,narrator/nar_boost_01.mp3
+before,8,Ember Foundry,46.00,51.68,narrator/nar_key_01.mp3
+before,8,Ember Foundry,62.00,68.82,narrator/story_minigame_win.mp3
+before,8,Ember Foundry,69.10,75.34,night_shift/mg_foundry_glassworks_a.mp3
+before,8,Ember Foundry,106.00,111.20,night_shift/room_foundry_01.mp3
+before,8,Ember Foundry,132.20,136.44,night_shift/mg_foundry_sunpress_b.mp3
+before,8,Ember Foundry,206.00,208.08,night_shift/bark_more.mp3
+before,8,Ember Foundry,214.20,218.84,night_shift/mg_foundry_crane_a.mp3
+before,8,Ember Foundry,257.30,260.58,night_shift/clear_08.mp3
+before,9,Tidal Observatory,0.00,5.52,narrator/tour_7.mp3
+before,9,Tidal Observatory,6.90,10.19,night_shift/story_tidal.mp3
+before,9,Tidal Observatory,24.00,29.04,narrator/nar_boost_01.mp3
+before,9,Tidal Observatory,46.00,51.76,narrator/nar_key_03.mp3
+before,9,Tidal Observatory,62.00,68.82,narrator/story_minigame_win.mp3
+before,9,Tidal Observatory,69.10,72.78,night_shift/mg_tidal_whale_b.mp3
+before,9,Tidal Observatory,104.00,108.96,night_shift/room_tidal_02.mp3
+before,9,Tidal Observatory,132.20,137.00,night_shift/mg_tidal_pearl_b.mp3
+before,9,Tidal Observatory,190.00,194.48,night_shift/room_tidal_05.mp3
+before,9,Tidal Observatory,214.20,218.76,night_shift/mg_tidal_wreck_a.mp3
+before,9,Tidal Observatory,257.30,261.22,night_shift/clear_04.mp3
+before,10,Midnight Express,0.00,5.84,narrator/tour_8.mp3
+before,10,Midnight Express,7.20,10.88,night_shift/story_express.mp3
+before,10,Midnight Express,24.00,29.04,narrator/nar_boost_01.mp3
+before,10,Midnight Express,46.00,51.76,narrator/nar_key_03.mp3
+before,10,Midnight Express,62.00,68.82,narrator/story_minigame_win.mp3
+before,10,Midnight Express,69.10,74.06,night_shift/mg_express_junction_a.mp3
+before,10,Midnight Express,106.00,111.68,night_shift/room_express_01.mp3
+before,10,Midnight Express,132.20,137.40,night_shift/mg_express_velvet_a.mp3
+before,10,Midnight Express,204.00,206.88,night_shift/bark_touch_up.mp3
+before,10,Midnight Express,214.20,218.44,night_shift/mg_express_summit_b.mp3
+before,10,Midnight Express,257.30,261.06,night_shift/clear_07.mp3
+before,11,Confetti Works,1.20,4.88,night_shift/story_valley_arrive.mp3
+before,12,Proprietor,14.00,16.48,night_shift/boss_hit.mp3
+before,12,Proprietor,47.00,49.74,night_shift/boss_danger.mp3
+before,12,Proprietor,164.00,166.82,night_shift/boss_victory.mp3
+before,12,Proprietor,166.90,171.00,narrator/boss_victory.mp3
+after,0,Lobby,0.80,3.76,night_shift/start.mp3
+after,0,Lobby,6.20,14.12,narrator/hand_pickup.mp3
+after,0,Lobby,22.50,28.98,narrator/station_unload.mp3
+after,0,Lobby,33.90,42.70,narrator/buy_vacuum.mp3
+after,0,Lobby,51.10,59.66,narrator/vacuum_sweep.mp3
+after,0,Lobby,61.70,65.30,night_shift/vacuum.mp3
+after,0,Lobby,156.00,158.32,night_shift/bark_sparkle.mp3
+after,1,After Hours,1.60,4.32,night_shift/dance.mp3
+after,1,After Hours,87.40,90.28,night_shift/fan.mp3
+after,1,After Hours,166.00,168.88,night_shift/bark_touch_up.mp3
+after,2,Sunrise Ballroom,0.00,8.00,narrator/tour_0.mp3
+after,2,Sunrise Ballroom,102.00,105.28,night_shift/bark_overtime.mp3
+after,2,Sunrise Ballroom,208.00,212.96,night_shift/room_sunrise_01.mp3
+after,3,Winter Garden,0.00,5.76,narrator/tour_1.mp3
+after,3,Winter Garden,7.90,13.28,night_shift/story_winter.mp3
+after,3,Winter Garden,94.00,98.16,night_shift/room_winter_04.mp3
+after,3,Winter Garden,185.60,188.48,night_shift/garden_bloom.mp3
+after,4,Ocean Terminal,0.00,5.52,narrator/tour_2.mp3
+after,4,Ocean Terminal,7.70,10.99,night_shift/story_ocean.mp3
+after,4,Ocean Terminal,104.00,107.92,night_shift/bark_neon_10.mp3
+after,4,Ocean Terminal,204.00,209.60,night_shift/room_ocean_04.mp3
+after,5,Neon Arena,0.00,4.96,narrator/tour_3.mp3
+after,5,Neon Arena,7.10,11.05,night_shift/story_neon.mp3
+after,5,Neon Arena,106.00,110.32,night_shift/bark_muse_01.mp3
+after,5,Neon Arena,206.00,210.40,night_shift/bark_muse_05.mp3
+after,6,Orbital Pavilion,0.00,5.44,narrator/tour_4.mp3
+after,6,Orbital Pavilion,7.60,11.13,night_shift/story_orbital.mp3
+after,6,Orbital Pavilion,92.00,95.84,night_shift/room_orbit_02.mp3
+after,6,Orbital Pavilion,178.00,182.64,night_shift/room_orbit_04.mp3
+after,6,Orbital Pavilion,257.30,260.58,night_shift/clear_08.mp3
+after,7,Aurora Grand Finale,0.00,4.88,narrator/tour_5.mp3
+after,7,Aurora Grand Finale,7.00,11.18,night_shift/story_aurora.mp3
+after,7,Aurora Grand Finale,110.00,114.80,night_shift/bark_neon_04.mp3
+after,7,Aurora Grand Finale,210.00,213.68,night_shift/bark_muse_06.mp3
+after,8,Ember Foundry,0.00,6.16,narrator/tour_6.mp3
+after,8,Ember Foundry,8.30,11.75,night_shift/story_foundry.mp3
+after,8,Ember Foundry,106.00,107.92,night_shift/bark_moving.mp3
+after,8,Ember Foundry,204.00,208.08,night_shift/bark_muse_08.mp3
+after,9,Tidal Observatory,0.00,5.52,narrator/tour_7.mp3
+after,9,Tidal Observatory,7.70,10.99,night_shift/story_tidal.mp3
+after,9,Tidal Observatory,100.00,102.88,night_shift/bark_confetti_tip.mp3
+after,9,Tidal Observatory,208.00,214.24,night_shift/room_tidal_03.mp3
+after,10,Midnight Express,0.00,5.84,narrator/tour_8.mp3
+after,10,Midnight Express,8.00,11.68,night_shift/story_express.mp3
+after,10,Midnight Express,100.00,104.72,night_shift/bark_neon_03.mp3
+after,10,Midnight Express,198.00,201.84,night_shift/bark_muse_09.mp3
+after,11,Confetti Works,1.20,4.88,night_shift/story_valley_arrive.mp3
+after,12,Proprietor,14.00,16.48,night_shift/boss_hit.mp3
+after,12,Proprietor,164.00,166.82,night_shift/boss_victory.mp3
+after,12,Proprietor,166.90,171.00,narrator/boss_victory.mp3

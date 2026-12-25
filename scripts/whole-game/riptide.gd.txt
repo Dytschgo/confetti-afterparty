@@ -1,0 +1,367 @@
+
+# Append after the passages.gd.txt input prefix, before func aim().
+# Only the initial Tour contract, cash and equipment are staged.
+var path := ""
+var shots := []
+var issues := []
+var checks := 0
+var steps := []
+var jets := []
+var cues := []
+var widths := []
+var paid := 0
+
+func require(ok:bool, detail:String) -> bool:
+	checks+=1
+	if not ok:
+		issues.append(detail)
+		printerr("RIPTIDE ",ticks," ",detail)
+	return ok and not failed
+
+func mark(id:String):
+	shots.append({"name":id,"tick":ticks,"seq":g.tour.generation,"pos":str(g.eye.position),
+		"look":str(-g.eye.basis.z),"pumps":Array(g.service.live),"pearl":g.service.claimed,
+		"inside":g.service.inside,"cash":g.tour.cash,"bin":g.tour.bin,"removed":g.tour.removed,
+		"reach":g._brush_reach(true),"radius":g._brush_radius(true),"jet":g.upgrades.riptide_time,
+		"chip":g.hud.lane_label.text,"notice":g.notice,"goal":g.hud.objective_label.text})
+	snap(id)
+
+func cue(id:StringName):
+	cues.append([ticks,Time.get_ticks_msec()-started,str(id)])
+
+func load_room() -> bool:
+	g=Game.new()
+	g.origin_path=path
+	g.automated=true
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	g.sound.cue_dispatched.connect(cue)
+	return require(g.ready_to_save and g.playing and not g.save_failed and g.tour.root==path
+		and g.tour.stage==7 and g.tour.machine()==7 and g._near_station() and g._service_dock()
+		and g.tour.upgrade_level("wide")==4 and g.low==OS.get_cmdline_user_args().has("--low")
+		and g.field.towers and g.tour.removed+g.field.live_count==70000000,"Tidal dock")
+
+func funds() -> Array:
+	return [g.tour.cash,g.tour.bin,g.tour.removed,g.tour.tip_tenths,g.field.live_count]
+
+func reopen() -> bool:
+	var receipt := funds()
+	var seq := g.tour.generation
+	var before := g.field.remaining.duplicate()
+	var pumps := g.service.live.duplicate()
+	var pearl := g.service.claimed
+	if not require(not g.dirty and not g.save_failed and g.tour.riptide and g._near_station(),"durable dock checkpoint"):
+		return false
+	g.free()
+	await get_tree().process_frame
+	if not load_room():
+		return false
+	await advance(26)
+	return require(receipt==funds() and g.tour.generation==seq and g.field.remaining==before and g.service.live==pumps and g.service.claimed==pearl and g._riptide_powered(),"reopen cash, every column, jets and Pearl")
+
+func look(point:Vector3, weight:=1.0):
+	var d := point-g.eye.position
+	var yaw := atan2(-d.x,-d.z)
+	var pitch := atan2(d.y,Vector2(d.x,d.z).length())
+	var e := InputEventMouseMotion.new()
+	e.relative = Vector2(angle_difference(yaw,g.eye.rotation.y),g.eye.rotation.x-pitch)*weight/(0.0023*g.sensitivity)
+	e.screen_relative=e.relative
+	g.automated=false
+	g.get_viewport().push_input(e,true)
+	g.automated=true
+
+func turn(point:Vector3,n:=25):
+	for i in n:
+		look(point,1.0/(n-i))
+		await advance()
+
+func here() -> Vector2:
+	return g.service.local_point(g.eye.position)
+
+func walk(dest:Vector2) -> bool:
+	var start := here()
+	if start.distance_to(dest)<0.09:
+		return true
+	var point := g.service.to_global(Vector3(dest.x,1.64,dest.y))
+	await turn(point-Vector3.UP*0.14*start.distance_to(dest))
+	var begin := ticks
+	key(KEY_W,true)
+	for i in 370:
+		if failed or here().distance_to(dest)<0.09:
+			break
+		look(point-Vector3.UP*0.14*here().distance_to(dest))
+		await advance()
+	key(KEY_W,false)
+	steps.append({"from":str(start),"to":str(here()),"ticks":ticks-begin})
+	return require(g.service.inside and here().distance_to(dest)<0.09 and here().distance_to(start)<=(ticks-begin)*3.4*DT+0.01,"W walk to "+str(dest))
+
+func route(goal:Vector2,stop:float) -> bool:
+	for i in 10:
+		var p:=here()
+		var dest := g.service.Guide.next_step(g.service.bounds,p,goal)
+		if dest==goal:
+			if p.distance_to(goal)<=stop:
+				return true
+			return await walk(goal.move_toward(p,stop))
+		if not require(dest!=p,"disconnected lane") or not await walk(dest):
+			return false
+	return require(false,"too many waypoints")
+
+func pump(site:int) -> bool:
+	var v:=g.service
+	var before:=funds()
+	chapter("Tidal | restart pump %d"%(site+1))
+	if not require(v.live[site]==640 and g._brush_reach(true)==8.0,"untouched pump, normal reach") or not await route(v.sites[site],1.45):
+		return false
+	await turn(v.point(site))
+	await advance(15)
+	suction(true)
+	for i in 90:
+		await advance()
+		if v.live[site]==0:
+			break
+	suction(false)
+	await turn(v.to_global(Vector3(signf(v.sites[site].x)*8.94,1.65,v.sites[site].y)))
+	await advance(20)
+	return require(v.live[site]==0 and funds()==before and not v.claimed and not g.save_failed,"maintenance changes no money or contract paper")
+
+func cross_lane() -> bool:
+	chapter("Tidal | G to enter, W down the western catwalk")
+	tap(KEY_G)
+	await advance(40)
+	if not require(g._inside_service(),"enter maintenance deck"):
+		return false
+	mark("02-south-port")
+	if not await pump(0):
+		return false
+	mark("03-west-pump")
+	if not await pump(1):
+		return false
+	mark("04-north-pump")
+	var south:=Vector2(0,-4)
+	var north:=Vector2(0,-13)
+	if not require(g.service.live==PackedInt32Array([0,0,640]) and g.service.space._current.visible and not g.service.space._prize.visible,"lane only") or not await route(north,0):
+		return false
+	chapter("Current | walk nine metres port to port and back")
+	await turn(g.service.to_global(Vector3(0,-0.55,-4)))
+	await advance(13)
+	mark("05-north-port")
+	if not await walk(south):
+		return false
+	await turn(g.service.to_global(Vector3(0,-0.55,-13)))
+	await advance(13)
+	mark("06-current")
+	if not await walk(north) or not await walk(south) or not await walk(Vector2.ZERO):
+		return false
+	tap(KEY_G)
+	await advance(30)
+	mark("07-riptide-hint")
+	return require(g._near_station() and not g._inside_service() and not g.tour.riptide and g._brush_reach(true)==8.0 and "Riptide" in g.notice,"dock unlock")
+
+func button(id:String) -> Button:
+	return g.overlay.find_child(id,true,false) as Button
+
+# GUI still receives keyboard input with the world handler suppressed. This
+# keeps Back's call to _resume from capturing the system pointer.
+func enter():
+	for down in [true,false]:
+		var e:=InputEventKey.new()
+		e.keycode=KEY_ENTER
+		e.physical_keycode=KEY_ENTER
+		e.pressed=down
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+	await advance(6)
+
+func purchase() -> bool:
+	chapter("Workshop | two pumps unlock an optional fitting")
+	tap(KEY_B)
+	await advance(30)
+	var row:=button("Upgrade_wide")
+	if not require(g.shopping and row!=null and not row.disabled and button("BackButton").has_focus()
+		and "Riptide" in str(row.get("accessibility_name")) and (row.get_node("TierPrice") as Label).text=="$24,000","offer and safe initial focus"):
+		return false
+	mark("08-shop")
+	button("KeepShopOpen").grab_focus()
+	await enter()
+	if not require(g.shop_repeat,"stay in Supplies"):
+		return false
+	row.grab_focus()
+	await advance(42)
+	mark("09-select-big-sweep")
+	var seq:=g.tour.generation
+	chapter("Big Sweep IV | fit the jets once for $24,000")
+	await enter()
+	await advance(26)
+	var installed:=button("Upgrade_wide")
+	if not require(g.shopping and installed.disabled and installed.has_focus() and g.tour.riptide
+		and g.tour.generation==seq+1 and g.tour.cash==36000,"one fitting debit"):
+		return false
+	mark("10-fitted")
+	await enter()
+	if not require(g.shopping and g.tour.generation==seq+1 and g.tour.cash==36000 and g.tour.upgrades.wide==4,"repeat confirm cannot buy jets twice"):
+		return false
+	button("BackButton").grab_focus()
+	await enter()
+	if not require(g.playing and not g.shopping,"Back to cleaning") or not await reopen():
+		return false
+	mark("11-reloaded")
+	return require(g._brush_reach(true)==10.0 and g._brush_reach(false)==6.5 and not g.service.claimed,"only RMB receives reach")
+
+func primary(down:bool):
+	var e:=InputEventMouseButton.new()
+	e.button_index=MOUSE_BUTTON_LEFT
+	e.pressed=down
+	send(e)
+
+# Follow the real low saddle between the shoulders. Stay firmly on the
+# platform and test the aim ray against the live paper after each pull.
+func long_shot(pearl:bool) -> bool:
+	var p:=g.eye.position
+	var width:=g._brush_radius(true)
+	var expected:=g.tour.radius()*1.5+0.60+0.45*sin(g.tide_phase)+(0.8 if pearl else 0.0)
+	if not require(g.chain<6 and absf(p.y-1.64)<0.01 and g._near_station() and g._brush_reach(true)==10.0
+		and g.service.claimed==pearl and is_equal_approx(width,expected),"standing height and independent width"):
+		return false
+	widths.append(width)
+	var target:=Vector3.INF
+	for y in [0.08,0.04,0.0,-0.05,-0.10,-0.16,0.15,0.21]:
+		var d:=p.direction_to(Vector3(0,y,-1))
+		var hit:=g.field.aim(p,d,10.0)
+		if hit.is_finite() and hit.distance_to(p)>8.35 and hit.distance_to(p)<9.75 and not g.field.aim(p,d,8.0).is_finite():
+			target=Vector3(0,y,-1)
+			break
+	if not require(target.is_finite(),"no natural 8–10 m ray from "+str(p)):
+		return false
+	await turn(target,30)
+	await advance(15)
+	var ray:=-g.eye.basis.z
+	var hit:=g.field.aim(p,ray,10.0)
+	if not require(hit.is_finite() and hit.distance_to(p)>8.3 and not g.field.aim(p,ray,8.0).is_finite()
+		and not g.field.aim(p,ray,6.5).is_finite() and g.cooldown<=0.000001,"ordinary range ends before live paper"):
+		return false
+	var before:=funds()
+	var pulse:=g.field.pulse
+	primary(true)
+	await advance()
+	primary(false)
+	if not require(g.cooldown>0 and g.field.pulse==pulse and funds()==before and g.upgrades.riptide_time==0,"LMB misses at exactly this aim"):
+		return false
+	await advance(20)
+	mark("19-pearl-aim" if pearl else "12-ordinary-miss")
+	chapter("Pearl + jets | wider long shot" if pearl else "Central lane | RMB reaches past eight metres")
+	suction(true)
+	await advance()
+	suction(false)
+	var count:=g.tour.removed-int(before[2])
+	var dist:=p.distance_to(g.field.last_hit)
+	if not require(g.field.pulse==pulse+1 and count>0 and g.tour.bin==before[1]+count and g.tour.cash==before[0]
+		and g.field.live_count+count==before[4] and g.field.last_hit.distance_to(hit)<0.005 and g.field.last_eye.distance_to(p)<0.001
+		and is_equal_approx(g.pull_radius,width) and dist>8 and dist<=10.001 and g.upgrades.riptide_time>0,"exact extended hit, width, jet and ledger"):
+		return false
+	jets.append({"tick":ticks,"count":count,"start":str(p),"hit":str(hit),"distance":dist,"width":width,"pearl":pearl})
+	print("RIPTIDE HIT ",jets.back())
+	await advance(4)
+	if not require("Riptide" in g.hud.lane_label.text,"reach HUD"):
+		return false
+	mark("20-pearl-jet" if pearl else "13-jet")
+	await advance(8)
+	if not pearl:
+		mark("14-in-flight")
+	await advance(32)
+	if not pearl:
+		mark("15-release")
+	return require(g.field.pulse==pulse+1 and g.upgrades.riptide_time==0.0 and g.eye.position.distance_to(p)<0.001,"one pulse and release")
+
+func pearl_job() -> bool:
+	chapter("East catwalk | clear the last pump")
+	var before:=funds()
+	tap(KEY_G)
+	await advance(32)
+	if not require(g.service.inside and g._brush_reach(true)==8.0,"jets dormant inside") or not await pump(2):
+		return false
+	mark("16-east-pump")
+	var v:=g.service
+	var goal:Vector2=v.space.discovery()
+	if not await route(goal,1.3):
+		return false
+	await turn(v.to_global(Vector3(goal.x,1,goal.y)))
+	await advance(32)
+	if not require(v.can_claim(g.eye.position) and v.live.count(0)==3,"Pearl is reachable"):
+		return false
+	mark("17-pearl")
+	chapter("Tidal Pearl | inspect and keep the wider tide")
+	tap(KEY_E)
+	await advance(65)
+	if not require(v.claimed and g.finds.current!=null,"Pearl inspection"):
+		return false
+	for i in 8:
+		tap(KEY_RIGHT)
+		await advance(5)
+	mark("18-pearl-inspection")
+	tap(KEY_ENTER)
+	await advance(26)
+	if not require(g.playing and not g.finds.current,"inspection closed") or not await route(Vector2.ZERO,0.0):
+		return false
+	tap(KEY_G)
+	await advance(30)
+	if not require(not v.inside and funds()==before and v.claimed,"Pearl gives no cash or paper") or not await reopen():
+		return false
+	return require(is_equal_approx(g._brush_radius(true),float(widths[0])+0.80) and g._brush_reach(true)==10.0,"Pearl adds width while Riptide keeps reach")
+
+func exercise() -> bool:
+	path=folder+"/isolated/tidal"
+	var t:=Tour.new()
+	t.root=path
+	t.stage=7
+	t.rank=5
+	t.skills=[2,2,1]
+	t.motor=4
+	t.medals=127
+	for id in t.upgrades:
+		t.upgrades[id]=4
+	t.cash=60000 # Enough to pay twice. The duplicate guard must stop the second debit.
+	if not require(t.save({}),"staged kit") or not load_room():
+		return false
+	chapter("STAGED | untouched 70M Tidal, Big Sweep IV, $60,000")
+	await advance(40)
+	mark("01-dock")
+	if not await cross_lane() or not await purchase() or not await long_shot(false):
+		return false
+	if not await pearl_job() or not await long_shot(true):
+		return false
+	chapter("Service dock | unload both pulls once")
+	await turn(g.station.slot)
+	var held:=g.tour.bin
+	var tenths:=floori(held/1000.0)*14
+	paid=floori(tenths/10.0)
+	if not require(held==g.tour.removed and held==jets[0].count+jets[1].count and paid==g.tour.pending_cash() and paid>0,"independent sale calculation"):
+		return false
+	tap(KEY_E)
+	await advance(50)
+	mark("21-paid")
+	if not require(g.tour.bin==0 and g.tour.cash==36000+paid and g.tour.tip_tenths==tenths%10,"paid once") or not await reopen():
+		return false
+	var seq:=g.tour.generation
+	tap(KEY_E)
+	await advance(24)
+	mark("22-reopened")
+	return require(g.tour.generation==seq and g.tour.cash==36000+paid and not g.tour.bin and g.tour.removed==held
+		and g.service.claimed and is_equal_approx(g._brush_radius(true),float(widths[0])+0.8)
+		and g._brush_reach(true)==10.0 and safe(),"empty E after reload never duplicates the payout")
+
+func run():
+	var ok:=await exercise()
+	if not ok or failed or shots.size()!=22:
+		fail("RIPTIDE "+str(issues))
+		return
+	var totals:={"cash":g.tour.cash,"paid":paid,"held":g.tour.bin,"sold":g.tour.removed,"left":g.field.live_count,
+		"pumps":g.service.live.count(0),"pearl":g.service.claimed,"jets":g.tour.riptide,"widths":widths,
+		"counts":[jets[0].count,jets[1].count],"ticks":ticks}
+	var file:=FileAccess.open(folder+"/riptide.json",FileAccess.WRITE)
+	file.store_string(JSON.stringify({"issues":issues,"checks":checks,"low":g.low,"totals":totals,"shots":shots,
+		"steps":steps,"jets":jets,"cues":cues,"staged":"rank 5, skills 2/2/1, no mastery, motor and fittings IV, $60000, full 70M"},"  "))
+	file.close()
+	print("RIPTIDE PASS ",totals)
+	g.free()
+	get_tree().quit(0)

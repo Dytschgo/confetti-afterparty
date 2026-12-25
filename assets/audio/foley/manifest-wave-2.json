@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "scope": "Confetti Afterparty second-wave foley",
+  "format": "24 kHz mono signed 16-bit PCM WAV, one-shot",
+  "source": {
+    "type": "original procedural synthesis",
+    "recipe": "build_bank.py --build",
+    "edit": "Seeded filtered noise and oscillator bursts, level-normalized and endpoint-faded over 5 ms.",
+    "provenance": "Authored in this repository. No recordings, generated takes, or external samples were used."
+  },
+  "cues": {
+    "paper": [
+      {"file": "hand_paper.wav", "seconds": 0.155, "peak_dbfs": -19},
+      {"file": "hand_paper_02.wav", "seconds": 0.175, "peak_dbfs": -19},
+      {"file": "hand_paper_03.wav", "seconds": 0.195, "peak_dbfs": -19}
+    ],
+    "full": [{"file": "bag_full.wav", "seconds": 0.235, "peak_dbfs": -13}],
+    "unload": [{"file": "station_dock.wav", "seconds": 0.325, "peak_dbfs": -14}],
+    "money": [{"file": "cash_commit.wav", "seconds": 0.290, "peak_dbfs": -15}],
+    "relic_found": [{"file": "relic_found.wav", "seconds": 0.300, "peak_dbfs": -16}],
+    "photo_complete": [{"file": "photo_complete.wav", "seconds": 0.205, "peak_dbfs": -17}],
+    "fan": [{"file": "fan_blast.wav", "seconds": 2.800, "peak_dbfs": -10}]
+  },
+  "fan_design_seconds": {
+    "relay_onset": 0.008,
+    "spool_onset": 0.034,
+    "air_onset": 0.170,
+    "steady_rotor_onset": 0.614,
+    "rotor_tail_onset": 2.260,
+    "rotor_tail_end": 2.760
+  }
+}

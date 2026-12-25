@@ -1,0 +1,232 @@
+extends Node
+## Run only on a copied embedded candidate with copies of its own private saves.
+const Hotel = preload("res://game/main.gd")
+const Driver = preload("res://verify/driver.gd")
+var driver := Driver.new()
+var folder := ""
+var low := false
+var hotel: Hotel
+var started := 0
+var events := []
+var steps := []
+var failed := false
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	if DisplayServer.get_name()!="Windows" or not OS.has_feature("template") or AudioServer.get_driver_name()!="Dummy" or (args.size()!=2 and args.size()!=3):
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/")
+	low = args.size()==3
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not safe() or not folder.is_absolute_path() or args[1]!="--save-dir="+folder+"/shift" or (low and args[2]!="--low") or not FileAccess.file_exists(folder+"/shift/shift-1.save") or FileAccess.file_exists(folder+"/hotel-ui.json"):
+		get_tree().quit(2)
+		return
+	Engine.max_fps=60
+	add_child(driver)
+	started=Time.get_ticks_msec()
+	run.call_deferred()
+
+func safe() -> bool:
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode==Input.MOUSE_MODE_VISIBLE
+
+func _process(_delta: float) -> void:
+	if not safe() or Time.get_ticks_msec()-started>65000:
+		fail("pointer, window or time guard")
+
+func fail(detail: String) -> bool:
+	if not failed:
+		failed=true
+		printerr("HOTEL UI FAILED ",detail," keys=",events)
+		get_tree().quit(1)
+	return false
+
+func focus_id() -> String:
+	var focused := get_viewport().gui_get_focus_owner()
+	return str(focused.name) if focused and focused.is_visible_in_tree() else ""
+
+func expect(mode: String, focus: String) -> bool:
+	if failed or not is_instance_valid(hotel) or not safe():
+		return fail("scene or pointer")
+	if hotel.mode!=mode or hotel.ui.current_mode()!=mode or focus_id()!=focus:
+		return fail("wanted %s / %s, have %s / %s"%[mode,focus,hotel.mode,focus_id()])
+	return true
+
+func press(code: Key, mode: String, focus := "") -> bool:
+	if code==KEY_ENTER and focus_id() in ["ConfirmButton","QuitButton",""]:
+		return fail("unsafe activation prevented")
+	events.append(OS.get_keycode_string(code))
+	# Godot built-in UI actions may filter the device used by the isolated walk.
+	for down in [true,false]:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.physical_keycode = code
+		e.pressed = down
+		e.window_id = get_window().get_window_id()
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+		await driver.ticks(2)
+	await driver.frames(3)
+	return expect(mode,focus)
+
+func shot(label: String) -> bool:
+	await driver.ticks(12)
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	if not safe() or img.get_size()!=Vector2i(1280,720) or img.save_png(folder+"/"+label+".png")!=OK:
+		return fail("image "+label)
+	steps.append({"label":label,"focus":focus_id(),"mode":hotel.mode,"preset_low":hotel.ledger.settings.low_graphics,"ms":Time.get_ticks_msec()-started})
+	print("CHAPTER ",label," ",steps[-1])
+	await driver.ticks(28)
+	return not failed
+
+func title() -> bool:
+	await driver.frames(10)
+	hotel=get_tree().current_scene as Hotel
+	if not hotel or hotel.ledger.save_dir!=folder+"/shift" or not hotel.ledger.ending or hotel.ledger.room!=1 or not hotel.ledger.cleared[0] or hotel.ledger.cleared[1]:
+		return fail("need hotel walk ending with lobby clear and dance unfinished")
+	# As in handoff.gd, after _ready so no --walk driver starts.
+	hotel.walkthrough=true
+	driver.game=hotel
+	return expect("title","ResumeButton")
+
+func checkpoint() -> Dictionary:
+	var state := {"ledger":hotel.ledger.snapshot().duplicate(true)}
+	for name in DirAccess.get_files_at(hotel.ledger.save_dir):
+		state[name]=FileAccess.get_sha256(hotel.ledger.save_dir.path_join(name))
+	return state
+
+func preset_ok() -> bool:
+	return bool(hotel.ledger.settings.low_graphics)==low and hotel.paper.low==low and hotel.spotlight.visible!=low and hotel.venue.accent_lights.visible!=low and get_viewport().msaa_3d==(Viewport.MSAA_2X if low else Viewport.MSAA_4X)
+
+func album(index: int) -> bool:
+	if hotel.photo_room!=index or hotel.ui._album_title.text!=Hotel.ROOMS[index] or hotel.ui.hud.visible:
+		return fail("album title, selection or HUD")
+	for key in ["before","after"]:
+		var frame: Dictionary=hotel.ui._prints[key]
+		var view:=frame.picture as TextureRect
+		var empty:=frame.empty as Label
+		var file:=hotel.photo_path(index,key)
+		var expected_missing: bool = index==1 and key=="after"
+		if expected_missing:
+			var n: int=hotel.ledger.fields[1].left
+			if n<=0 or view.texture!=null or not empty.is_visible_in_tree() or empty.text!="%s left to clean for this photo"%n or FileAccess.file_exists(file):
+				return fail("missing dance photo must display the real count")
+			continue
+		if view.texture==null or not view.is_visible_in_tree() or empty.is_visible_in_tree() or not FileAccess.file_exists(file):
+			return fail("missing print "+file)
+		var displayed:=view.texture.get_image()
+		var original:=Image.load_from_file(file)
+		if displayed==null or original==null or displayed.get_size()!=Vector2i(960,540) or displayed.get_size()!=original.get_size():
+			return fail("print size")
+		displayed.convert(Image.FORMAT_RGB8)
+		original.convert(Image.FORMAT_RGB8)
+		if displayed.get_data()!=original.get_data():
+			return fail("print does not match "+file)
+	return true
+
+func run() -> void:
+	if not await title() or not await shot("01-title"):
+		return
+	var base: Dictionary=hotel.ledger.settings.duplicate(true)
+	if not await press(KEY_DOWN,"title","SettingsButton") or not await press(KEY_ENTER,"settings","VolumeSlider"):
+		return
+	if not await shot("02-settings"):
+		return
+	for row in ["NarratorSlider","CleanerSlider","SensitivitySlider"]:
+		if not await press(KEY_DOWN,"settings",row):
+			return
+	# Change exactly one real step and check persistence later via reload.
+	var key:=KEY_RIGHT if float(base.sensitivity)<1.9 else KEY_LEFT
+	var changed:=float(base.sensitivity)+(.05 if key==KEY_RIGHT else -.05)
+	if not await press(key,"settings","SensitivitySlider"):
+		return
+	if not is_equal_approx(float(hotel.ledger.settings.sensitivity),changed):
+		fail("sensitivity did not take one keyboard step")
+		return
+	if not await press(KEY_DOWN,"settings","LowGraphicsToggle"):
+		return
+	# Exercise the switch in both recordings and finish in the requested preset.
+	if not await press(KEY_SPACE,"settings","LowGraphicsToggle"):
+		return
+	if bool(hotel.ledger.settings.low_graphics)==bool(base.low_graphics):
+		fail("Low toggle did not change")
+		return
+	if bool(hotel.ledger.settings.low_graphics)!=low and not await press(KEY_SPACE,"settings","LowGraphicsToggle"):
+		return
+	if not preset_ok():
+		fail("lighting, paper, MSAA or stored preset")
+		return
+	if not await shot("03-selected-preset") or not await press(KEY_DOWN,"settings","VSyncToggle") or not await press(KEY_DOWN,"settings","BackButton") or not await press(KEY_DOWN,"settings","VolumeSlider"):
+		return
+	if not await press(KEY_ESCAPE,"title","SettingsButton") or not await press(KEY_UP,"title","ResumeButton") or not await shot("04-continue"):
+		return
+	if not await press(KEY_ENTER,"play") or not await shot("05-after-hours"):
+		return
+	if not await press(KEY_ESCAPE,"pause","ResumeButton"):
+		return
+	var position: Vector3=hotel.ledger.position
+	var elapsed: float=hotel.elapsed
+	events.append("W (20 paused ticks)")
+	driver.key_event(KEY_W,true)
+	await driver.ticks(20)
+	driver.key_event(KEY_W,false)
+	await driver.frames(4)
+	if hotel.elapsed!=elapsed or hotel.ledger.position!=position or hotel.mode!="pause":
+		fail("movement leaked through pause")
+		return
+	if not await shot("06-pause") or not await press(KEY_UP,"pause","QuitButton") or not await press(KEY_DOWN,"pause","ResumeButton"):
+		return
+	if not await press(KEY_DOWN,"pause","SettingsButton") or not await press(KEY_ENTER,"settings","VolumeSlider") or not await shot("07-pause-settings"):
+		return
+	if not await press(KEY_UP,"settings","BackButton") or not await press(KEY_ENTER,"pause","SettingsButton"):
+		return
+	if not await press(KEY_DOWN,"pause","PhotosButton") or not await press(KEY_ENTER,"photos","BackButton"):
+		return
+	if not album(1) or not await shot("08-dance-incomplete"):
+		return
+	if not await press(KEY_LEFT,"photos","DanceAlbum") or not await press(KEY_LEFT,"photos","LobbyAlbum") or not await press(KEY_ENTER,"photos","LobbyAlbum"):
+		return
+	if not album(0) or not await shot("09-lobby-pair"):
+		return
+	if not await press(KEY_RIGHT,"photos","DanceAlbum") or not await press(KEY_ENTER,"photos","DanceAlbum") or not album(1) or not await shot("10-dance-restored"):
+		return
+	if not await press(KEY_ESCAPE,"pause","PhotosButton") or not await shot("11-focus-restored"):
+		return
+	if not await press(KEY_ESCAPE,"play") or not await press(KEY_P,"photos","BackButton") or not album(1) or not await shot("12-keyboard-album"):
+		return
+	if not await press(KEY_ENTER,"play") or not await shot("13-resumed"):
+		return
+	if hotel.elapsed<=elapsed or hotel.dirty or not preset_ok():
+		fail("resume or settings checkpoint")
+		return
+	driver.game=null
+	if get_tree().reload_current_scene()!=OK:
+		fail("reload request")
+		return
+	if not await title():
+		return
+	if not preset_ok() or not is_equal_approx(float(hotel.ledger.settings.sensitivity),changed):
+		fail("settings did not persist across reload")
+		return
+	var before_cancel := checkpoint()
+	if not await press(KEY_UP,"title","StartButton") or not await press(KEY_ENTER,"confirm_new","CancelButton"):
+		return
+	if not await shot("13b-new-game-cancel") or not await press(KEY_ESCAPE,"title","ResumeButton"):
+		return
+	if checkpoint()!=before_cancel:
+		fail("cancel changed loaded progress, save slots or album files")
+		return
+	if not await press(KEY_ENTER,"play") or not await press(KEY_P,"photos","BackButton") or not album(1):
+		return
+	if not await press(KEY_LEFT,"photos","DanceAlbum") or not await press(KEY_LEFT,"photos","LobbyAlbum") or not await press(KEY_ENTER,"photos","LobbyAlbum") or not album(0) or not await shot("14-reopened-pair"):
+		return
+	var report:=FileAccess.open(folder+"/hotel-ui.json",FileAccess.WRITE)
+	if not report:
+		fail("report")
+		return
+	report.store_string(JSON.stringify({"events":events,"steps":steps,"low":low,"sensitivity":changed,"dance_left":hotel.ledger.fields[1].left,"pause_W_ticks":20,"reload":true,"new_game_cancelled":true},"  "))
+	report.close()
+	if not failed:
+		print("HOTEL UI PASS")
+		hotel.shutdown(0)

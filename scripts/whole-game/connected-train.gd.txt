@@ -1,0 +1,37 @@
+# Inserted into an external train observer. All progress below is synthetic.
+const Connected = preload("res://game/campaign/journey.gd")
+
+func _attach(tree: SceneTree, actor: Game, low: bool, path: String, seated: bool) -> bool:
+	if not path.is_absolute_path() or DirAccess.dir_exists_absolute(path) or tree.has_meta("journey_session"):
+		return false
+	var profile := Connected.Campaign.new()
+	profile.open(path,true)
+	var hotel := Connected.Ledger.new()
+	if not hotel.setup(4819,profile.hotel_path):
+		return false
+	profile.check_hotel(hotel)
+	var j := Connected.new()
+	if not j.open(profile,hotel) or not j.begin():
+		return false
+	j.kit.levels.merge({"vacuum":1,"motor":11,"wide":4,"speed":4,"bag":4},true)
+	j.kit.serviced = true
+	j.visited |= 1 << 10
+	j._select(10)
+	j.hotel.settings.low_graphics = low
+	tree.set_meta("journey_session",j)
+	actor.automated = true
+	report["load"]["game_ready"] = Time.get_ticks_usec()
+	report["load"]["stage_start"] = Time.get_ticks_usec()
+	tree.root.add_child(actor)
+	actor.set_physics_process(false)
+	report["connected"] = {"room":j.current,"levels":j.kit.levels.duplicate(),"seed":j.tour.seed_value(),
+		"interval":j.tour.sweep_interval(),"capacity":j.tour.capacity(),
+		"protocol":"held-left" if seated else "scheduled-alt","staged":true}
+	return actor.journey == j and actor.tour == j.tour and j.tour.stage == 8 and j.tour.machine() == 8 \
+		and j.kit.level("motor") == 11 and j.tour.bin == 0 and j.tour.power() == 66528 \
+		and is_equal_approx(j.tour.sweep_interval(),0.06) and actor.low == low and actor.playing \
+		and actor.ready_to_save and not actor.express_playtest and not actor.dirty
+
+# Bound catch-up to one attempt per draw without changing the simulation clock.
+func _deadline(attempt: int) -> int:
+	return ceili(attempt * float(report.connected.interval) * HZ - 0.000001)

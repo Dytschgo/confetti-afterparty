@@ -1,0 +1,296 @@
+extends "res://verify/focused/first_prestige.gd"
+## Rank-zero Aurora. Stage a reproducible wallet and common kit, then use
+## normal input and the real ledger. Record simulated ticks, never hardware time.
+class Metered extends Game:
+	var observed_downs := 0
+	var hold_downs := 0
+	var repeats := 0
+	var manual := 0
+	var charge_errors := 0
+	var earned := 0
+	var spent := 0
+	var key_event := false
+
+	func _input(event: InputEvent) -> void:
+		key_event = event is InputEventKey and event.keycode == KEY_Q and event.pressed and not event.echo
+		if key_event:
+			observed_downs += 1
+			if tour.removed >= 25000000:
+				hold_downs += 1
+		super._input(event)
+		key_event = false
+
+	func _discharge() -> void:
+		var before := charge
+		var prior := tour.removed
+		super._discharge()
+		var hit := tour.removed>prior
+		var debit := _charge_cost() if hit else 0
+		charge_errors += int(charge!=before-debit)
+		spent += debit
+		if hit:
+			if key_event:
+				manual += 1
+			else:
+				repeats += 1
+				charge_errors += int(not Input.is_key_pressed(KEY_Q) or not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or prior<25000000)
+
+	var attempts := [0,0]
+	var landed := [0,0]
+	var by_action := [0,0]
+	var bonus_volume := 0
+	var bonus_hits := 0
+
+	func _sweep(alt: bool, burst := false) -> int:
+		var bonus := transfer_boost>0.0
+		var old_charge := charge
+		var n := super._sweep(alt,burst)
+		# This rank-zero kit has one storage slot. The ordinary pull after
+		# a repeat is independently credited only when it takes paper.
+		var credit := int(not burst and n>0 and old_charge<_charge_cost())
+		charge_errors += int(charge!=old_charge+credit)
+		earned += credit
+		var k := int(burst)
+		attempts[k] += 1
+		landed[k] += int(n>0)
+		by_action[k] += n
+		if bonus:
+			bonus_volume += n
+			bonus_hits += int(n>0)
+		return n
+
+var hold_mode := false
+var q_downs := 0
+var interrupts := 0
+var target_loads := 3
+var shock := 3
+var run_root := ""
+var trips := []
+var simulated := 0
+var simulation_clock := 0
+var tier_ticks := []
+var history := PackedStringArray()
+var unlock := {}
+var last_tier := 0
+var boost_ticks := 0
+
+func _initialize() -> void:
+	var base := Fixture.arg("save-dir").replace("\\","/").simplify_path()
+	var parent := ProjectSettings.globalize_path("res://evidence/aurora-relay").replace("\\","/").simplify_path()
+	hold_mode = Fixture.arg("mode","tap") == "hold"
+	shock = Fixture.arg("tier","3").to_int()
+	target_loads = Fixture.arg("loads","3").to_int()
+	if DisplayServer.get_name()!="headless" or AudioServer.get_driver_name()!="Dummy" \
+			or base.get_base_dir()!=parent or not base.get_file().begins_with("trial-") \
+			or shock not in [3,4] or target_loads not in range(5,17) or DirAccess.dir_exists_absolute(base):
+		printerr("Require Dummy headless, fresh absolute trial-* under evidence/aurora-relay, tier 3 or 4, loads 5..16")
+		quit(2)
+		return
+	run_root = base
+	t = Fixture.new("aurora-depot")
+	_drive.call_deferred()
+
+func _advance_tick(g: Game) -> void:
+	# The inherited 70% first-room quota assertion does not apply on Aurora.
+	boost_ticks += int(g.transfer_boost>0.0 and not g.transfer_armed)
+	_step(g)
+	simulation_clock += 1
+	_record(g,"tick")
+	if g.finds.current:
+		interrupts += 1
+		_inspect(g)
+
+func _record(g: Game, source: String) -> void:
+	var level := g.aurora_show.tier
+	if level!=last_tier:
+		last_tier = level
+		tier_ticks.append({"tier":level,"ticks":simulation_clock,"scraps":g.tour.removed,"source":source})
+	if not unlock.is_empty():
+		return
+	history.append(JSON.stringify([source,simulation_clock,q_downs,g.tour.removed,g.tour.bin,g.tour.cash,
+		g.charge,g.cooldown,g.pulse_time,g.eye.position,g.eye.rotation,moving]))
+	if g.tour.removed >= 25000000:
+		unlock = {"load":trips.size()+1,"tick":simulation_clock,"source":source,"tier":level,
+			"removed":g.tour.removed,"presses":q_downs,"records":history.size(),
+			"history_sha256":"\n".join(history).sha256_text(),
+			"columns_sha256":str(g.field.snapshot().columns).sha256_text()}
+		print("AURORA_UNLOCK ",JSON.stringify(unlock))
+		history.clear()
+
+func _seed(path: String) -> bool:
+	var seed := Tour.new()
+	seed.root = path
+	# Exactly 70% of the first five rooms sold at the base rate. This
+	# intentionally ignores tips, overshoot, key earnings and prior mastery.
+	for i in 5:
+		seed.stage = i
+		seed.cash += seed.quota()/1000
+	seed.stage = 5
+	if not t.check(seed.cash==72800,"conservative synthetic budget from five early exits"):
+		return false
+	for id: String in Tour.UPGRADE_IDS:
+		for lvl in (4 if id in ["motor","bag"] else 3):
+			if not seed.buy_upgrade(id):
+				return t.check(false,"common equipment unaffordable: "+id)
+	return t.check(seed.rank==0 and seed.motor==4 and seed.capacity()==6400000 and seed.save({}),"common rank-zero kit saved")
+
+func _choice(g: Metered) -> bool:
+	var initial := g.tour.cash
+	if not t.check(g.playing and g._near_station() and _position(g)==START and g.tour.stage==5 and g.tour.rank==0
+			and g.tour.elite==[0,0,0] and g.field.towers and g.field.live_count==100000000
+			and g.tour.upgrade_cost("shock")==24000 and initial>=24000,"fresh rank-zero Aurora can buy IV"):
+		return false
+	if shock==4:
+		_tap(KEY_B)
+		var row := g.overlay.find_child("Upgrade_shock",true,false) as Button
+		if not t.check(g.shopping and row!=null and not row.disabled,"B shows affordable Shockwave IV"):
+			return false
+		row.pressed.emit()
+		if g.shopping:
+			_tap(KEY_ESCAPE)
+	return t.check(g.playing and g.tour.cash==initial-24000*(shock-3) and g.tour.upgrade_level("shock")==shock,"correct purchase or hold")
+
+func _sweep_bag(g: Game) -> bool:
+	var last := ticks
+	var holding := false
+	_primary(true)
+	while g.playing and g.field.live_count and g.tour.bin<g.tour.capacity() and ticks<LIMIT and ticks-last<480:
+		var before := g.tour.removed
+		if moving or g.cooldown<=DT+0.000001 or g.charge>=g._charge_cost():
+			var next := g.field.nearest(g.eye.position)
+			# Approach perimeter paper along the aisle inside the booth
+			# line; sweep the last metres from there without pushing into seats.
+			var approach := Vector3(clampf(next.x,-9.4,9.4),next.y,clampf(next.z,-9.1,9.1))
+			var walk := next.distance_to(g.eye.position)>3.0 and _position(g).distance_to(Vector2(approach.x,approach.z))>0.1
+			_look_at(g,approach if walk else next)
+			_forward(walk)
+			if not walk and g.charge>=g._charge_cost() and g.pulse_time<=0:
+				if hold_mode and g.tour.removed>=25000000:
+					# A fresh press is required after an inspection. Do not hold
+					# before the unlock or turn on autofire in the control arm.
+					if not holding:
+						_key(KEY_Q,true)
+						q_downs += 1
+						holding = true
+				else:
+					_tap(KEY_Q)
+					q_downs += 1
+				_record(g,"tap")
+				bursts += int(g.tour.removed>before)
+		var before_inspection := interrupts
+		_advance_tick(g)
+		if holding and interrupts != before_inspection:
+			_key(KEY_Q,false)
+			holding = false
+		if g.tour.removed>before:
+			last = ticks
+	if holding:
+		_key(KEY_Q,false)
+	_primary(false)
+	_forward(false)
+	if g.tour.bin<g.tour.capacity() and g.field.live_count:
+		print("PRESTIGE stalled ",ticks," ",g.tour.removed," ",g.eye.position," target ",g.field.nearest(g.eye.position))
+	return t.check(g.playing and (not g.field.live_count or g.tour.bin==g.tour.capacity()),"clean to full bag or bare floor")
+
+func _trip(g: Metered,index: int) -> bool:
+	# Reset the inherited 36,000-tick watchdog per trip, not the live game.
+	ticks = 0
+	walked_m = 0
+	stalled = 0
+	boost_ticks = 0
+	g.attempts = [0,0]
+	g.landed = [0,0]
+	g.by_action = [0,0]
+	g.bonus_volume = 0
+	g.bonus_hits = 0
+	var initial := g.tour.removed
+	var wallet := g.tour.cash
+	var initial_tenths := g.tour.tip_tenths
+	var start_downs := q_downs
+	if not _sweep_bag(g):
+		return false
+	var filled := ticks
+	var outbound := walked_m
+	var bag := g.tour.bin
+	if not t.check(bag==mini(6400000,100000000-initial) and bag==g.by_action[0]+g.by_action[1]
+			and g.tour.removed-initial==bag and g.tour.removed+g.field.live_count==100000000,
+			"bag equals real primary and shockwave receipts"):
+		return false
+	if not _travel(g,START) or not g._near_station():
+		return false
+	var station := ticks
+	var due := g.tour.pending_cash()
+	var units := g.tour.removed/1000-initial/1000
+	var tenths := initial_tenths + units*13
+	var before := g.tour.cash
+	_tap(KEY_E)
+	_advance_tick(g)
+	_tap(KEY_E)
+	if not t.check(due>0 and due==tenths/10 and g.tour.cash==before+due and g.tour.tip_tenths==tenths%10
+			and not g.tour.bin and g.transfer_armed and g._checkpoint(),"two station E taps pay once and arm Easy Empty"):
+		return false
+	var disk := Tour.new()
+	if not t.check(disk.restore(g.origin_path) and disk.removed==g.tour.removed and disk.cash==g.tour.cash
+			and disk.tip_tenths==g.tour.tip_tenths and disk.rank==0 and not disk.bin
+			and disk.saved_field.get("columns")==g.field.snapshot().columns,"both wallet and field persisted"):
+		return false
+	simulated += ticks
+	var receipt := {"q_presses":q_downs-start_downs,"index":index+1,"ticks":ticks,"fill_s":filled*DT,"return_s":(station-filled)*DT,
+		"walk_m":walked_m,"return_m":walked_m-outbound,"stalled_ticks":stalled,
+		"primary_attempts":g.attempts[0],"primary_misses":g.attempts[0]-g.landed[0],"primary_taken":g.by_action[0],
+		"q_attempts":g.attempts[1],"q_misses":g.attempts[1]-g.landed[1],"q_taken":g.by_action[1],
+		"bonus_hits":g.bonus_hits,"bonus_active_ticks":boost_ticks,"bonus_window_taken":g.bonus_volume,
+		"load":bag,"remaining":g.field.live_count,"paid":due,"other_cash":before-wallet,"cash":g.tour.cash}
+	trips.append(receipt)
+	print("AURORA_LOAD ",JSON.stringify(receipt))
+	return true
+
+func _drive() -> void:
+	var path := run_root.path_join("isolated")
+	if not _seed(path):
+		t.finish(self)
+		return
+	var g := Metered.new()
+	g.automated = true
+	g.origin_path = path
+	root.add_child(g)
+	g.set_physics_process(false)
+	g.automated = false
+	var ok := _choice(g)
+	var start_cash := g.tour.cash
+	for index in target_loads:
+		if not ok or not _trip(g,index):
+			ok = false
+			break
+		await process_frame
+	_primary(false)
+	_forward(false)
+	var state := g.field.snapshot()
+	var removed := g.tour.removed
+	var wallet := g.tour.cash
+	var src := FileAccess.get_file_as_string("res://game/scale/grand_tour.gd").replace("\r\n","\n")
+	var result := {"hold":hold_mode,"game_sha256":src.sha256_text(),"unlock":unlock,
+		"observed_downs":g.observed_downs,"post_unlock_downs":g.hold_downs,"repeats":g.repeats,
+		"manual":g.manual,"charge_errors":g.charge_errors,"spent":g.spent,"earned":g.earned,"charge":g.charge,
+		"q_presses":q_downs,"interruptions":interrupts,"scope":"Adaptive assisted policy at 60 Hz. Aim at nearest live paper, walk when far, tap charged Q when close. In hold mode from 25M, hold from the next such tap through each load or interruption. Repeats may fire while moving. No human timing or hardware inference.",
+		"seed":g.tour.seed_value(),"rank":g.tour.rank,"shock":shock,"motor":g.tour.motor,
+		"levels":g.tour.upgrades,"start_cash":start_cash,"cash":wallet,"removed":removed,
+		"target_loads":target_loads,"simulation_s":simulated*DT,"ticks":simulated,
+		"partial_ticks":simulation_clock-simulated,"aurora":tier_ticks,"loads":trips}
+	g.free()
+	await process_frame
+	if ok:
+		var again := _open_gallery(path)
+		_tap(KEY_E)
+		t.check(again.tour.rank==0 and again.tour.cash==wallet and again.tour.removed==removed
+			and again.field.snapshot().columns==state.columns and again.tour.upgrade_level("shock")==shock
+			and again.tour.capacity()==6400000 and again.tour.bin==0,"full room reopen and station replay preserve progress")
+		again.free()
+	t.check(ok and trips.size()==target_loads and simulated==simulation_clock and removed==mini(100000000,target_loads*6400000),
+		"planned stretch completed")
+	result["passed"] = t.failures==0
+	var file := FileAccess.open(run_root.path_join("summary.json"),FileAccess.WRITE)
+	file.store_string(JSON.stringify(result,"  "))
+	file.close()
+	await create_timer(0.3).timeout
+	t.finish(self)

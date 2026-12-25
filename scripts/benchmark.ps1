@@ -1,6 +1,7 @@
 param(
     [string] $Exe,
     [string] $Revision,
+    [string] $EvidenceRoot,
     [ValidateRange(1, 10)] [int] $Repeats = 3,
     [switch] $Low,
     [switch] $Dense
@@ -18,7 +19,12 @@ if (-not $Revision -and (Test-Path -LiteralPath $manifest)) {
 $pieces = if ($Dense) { 0 } else { 50000 }
 $resolution = if ($Low) { '1280x720' } else { '1920x1080' }
 for ($trial = 1; $trial -le $Repeats; $trial++) {
-    $evidence = New-Evidence "bench-$pieces-$trial"
+    $evidence = if ($EvidenceRoot) {
+        $trialPath = Join-Path $EvidenceRoot "$pieces-$resolution-$trial"
+        (New-Item -ItemType Directory -Path $trialPath).FullName
+    } else {
+        New-Evidence "bench-$pieces-$trial"
+    }
     Run-Benchmark -Exe $Exe -OutputDir $evidence -Pieces $pieces -Resolution $resolution -Revision $Revision -Low:$Low
 }
 

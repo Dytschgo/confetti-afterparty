@@ -1,0 +1,270 @@
+extends Node
+## Supplemental economy/choice probe for the private Windows desktop.
+## Route endpoints staged. All credit comes from real field pulls. No real
+## player data, synthetic currency, or writes to the enclosing walkthrough.
+const Game = preload("res://game/scale/grand_tour.gd")
+const Tour = preload("res://game/scale/tour.gd")
+const Hotel = preload("res://game/ledger.gd")
+var folder := ""
+var g: Game
+var checks := []
+var events := []
+var quotas := []
+var source := "fixture-width-1"
+
+func _ready():
+	var args := OS.get_cmdline_user_args()
+	if DisplayServer.get_name()!="Windows" or AudioServer.get_driver_name()!="Dummy" or not OS.has_feature("template") or args.size()<2:
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/")
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not folder.is_absolute_path() or args[1]!="--save-dir="+folder+"/shift" or DirAccess.dir_exists_absolute(folder+"/alternate") or not FileAccess.file_exists(folder+"/earned/tour-1.save") or not safe():
+		get_tree().quit(2)
+		return
+	get_tree().set_meta("tour_settings",{"volume":0.0,"low_graphics":args.has("--low")})
+	run.call_deferred()
+
+func safe():
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED
+
+func check(ok, text):
+	if not ok or not safe():
+		printerr("BRANCH FAILED ",text)
+		get_tree().quit(1)
+		return false
+	checks.append(text)
+	print("BRANCH PASS ",text)
+	return true
+
+func shot(label):
+	for i in 3:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var capture := get_viewport().get_texture().get_image()
+	var saved := capture.save_png(folder+"/"+label+".png")
+	await get_tree().process_frame
+	return check(saved==OK,label)
+
+func open_game(name_part):
+	if g:
+		g.free()
+	g = Game.new()
+	g.automated = true
+	g.origin_path = folder+"/"+name_part
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	return check(g.playing and g.ready_to_save and not g.save_failed,"open "+name_part)
+
+func press(prefix):
+	for button in g.overlay.find_children("*","Button",true,false):
+		if button.is_visible_in_tree() and not button.disabled and button.text.begins_with(prefix):
+			button.pressed.emit()
+			return check(true,"activated "+prefix)
+	return check(false,"missing "+prefix)
+
+func gate():
+	g.eye.position = Vector3(g.gate.position.x,1.64,-9.0)
+	return check(g._try_gate() and g.menu_at_exit and not g.playing,"open door "+str(g.tour.stage))
+
+func buy(id):
+	g.eye.position = Vector3(0,1.64,8)
+	if not g.shopping:
+		g._workbench()
+	var row := g.overlay.find_child("Upgrade_"+id,true,false) as Button
+	var price := g.tour.upgrade_cost(id)
+	var pre := g.tour.cash
+	var level := g.tour.upgrade_level(id)
+	if not check(row!=null and row.is_visible_in_tree() and not row.disabled and price>0 and pre>=price,"available "+id):
+		return false
+	row.pressed.emit()
+	var saved := Tour.new()
+	return check(saved.restore(g.origin_path) and saved.cash==pre-price and saved.upgrade_level(id)==level+1 and g.tour.cash==saved.cash,"committed "+id+" "+str(level+1))
+
+func transfer():
+	var item := g.tour
+	var cents := item.tip_tenths+(item.removed/1000-(item.removed-item.bin)/1000)*(10+int(item.upgrades.tips))
+	var cash := item.cash
+	var payout := item.unload()
+	return payout==cents/10 and item.cash==cash+payout and item.tip_tenths==cents%10 and item.bin==0 and item.unload()==0 and item.cash==cash+payout
+
+func collect_to(goal):
+	var f := g.field
+	var item := g.tour
+	var batches := 0
+	for cell in f.CELLS:
+		if item.removed==goal:
+			break
+		var at := f.center(cell)
+		while f.remaining[cell] and item.removed<goal:
+			if item.bin==item.capacity() and not transfer():
+				return check(false,"transfer")
+			var limit := mini(item.capacity()-item.bin,goal-item.removed)
+			var n := f.pull(Vector3(at.x,3.1,at.y),Vector3.DOWN,limit,1.5)
+			batches += 1
+			if not item.collect(n) or batches>20000:
+				return check(false,"pull")
+	g.dirty = true
+	return check(item.removed==goal and f.live_count+goal==item.total() and g._checkpoint(),"earned "+str(goal))
+
+func lap(path):
+	var old := g.tour
+	var lap_id := old.laps
+	var upgrades := old.upgrades.duplicate()
+	var medals := old.medals
+	var elite := old.elite.duplicate()
+	var seed := old.seed_value()
+	if not gate() or not press("New tour") or not press("Back"):
+		return false
+	if not check(g.tour.laps==lap_id and g.tour.seed_value()==seed and not g.confirming,"cancel preserves ending"):
+		return false
+	if not press("New tour") or not await shot(path+"-confirm") or not press("Start a new tour"):
+		return false
+	if not open_game(path):
+		return false
+	var next := g.tour
+	if not check(next.laps==lap_id+1 and next.stage==0 and next.skills==[2,2,2] and next.rank==5 and next.elite==elite and next.medals==medals and next.upgrades==upgrades and next.cash==0 and next.motor==0 and next.tip_tenths==0 and next.bin==0 and next.removed==0 and g.field.live_count==1000000,"new lap "+path+" reload, reset and final skill"):
+		return false
+	return await shot(path+"-reopened")
+
+func quota_route():
+	# Copied at the Pavilion after four earned promotions. Carry rather
+	# than prestige at the Pavilion and Aurora to reach Ember at rank 4.
+	if not open_game("catchup") or not collect_to(100000000) or not transfer():
+		return false
+	g.dirty = true
+	if not gate() or not press("Enter Ember Foundry") or not press("Continue"):
+		return false
+	for stage in [6,7]:
+		var quota := 28000000 if stage==6 else 49000000
+		var full := 40000000 if stage==6 else 70000000
+		var target := 60000000 if stage==6 else 70000000
+		if not check(g.tour.stage==stage and g.tour.rank==4 and g.tour.quota()==quota and g.tour.prestige_target()==target,"rank 4 thresholds "+str(stage)):
+			return false
+		if not collect_to(quota-1) or not open_game("catchup"):
+			return false
+		# Use a real sweep across the threshold. Never write to removed,
+		# the field mask, or the toast. Retain exact overshoot in the receipt.
+		var aim := g.field.nearest(g.eye.position)
+		var pos := Vector2(aim.x,aim.z).clamp(Vector2(-9.6,-9.4),Vector2(9.6,9.4))
+		g.eye.position = Vector3(pos.x,1.64+g.field.footing(pos),pos.y+0.03)
+		g.eye.look_at(aim)
+		if not check(g._sweep(false)>0 and g.tour.removed>=quota and g.tour.removed<full and not g.tour.can_prestige(),"quota sweep "+str(stage)):
+			return false
+		var toast := g.notice
+		var offer := "keep sweeping for prestige" in toast.to_lower()
+		var row := {"stage":stage,"rank":g.tour.rank,"quota":quota,"actual":g.tour.removed,"toast":toast,"false_prestige_offer":offer and full<target,"target":target}
+		quotas.append(row)
+		print("QUOTA ",JSON.stringify(row))
+		g._update_hud()
+		if not await shot("quota-%d"%stage) or not gate():
+			return false
+		var message := ""
+		for label in g.overlay.find_children("*","Label",true,false):
+			if "prestige" in label.text.to_lower():
+				message += label.text+" "
+		row["gate"] = message
+		if not await shot("quota-gate-%d"%stage):
+			return false
+		g._resume()
+		if not collect_to(full) or not transfer():
+			return false
+		g.dirty = true
+		if not g._checkpoint() or not open_game("catchup") or not check(g.tour.can_prestige()==(stage==7),"full eligibility "+str(full)):
+			return false
+		row["full"] = full
+		row["can_prestige_full"] = g.tour.can_prestige()
+		if not gate() or not await shot("full-gate-%d"%stage):
+			return false
+		if stage==6:
+			if not press("Enter Tidal Observatory") or not press("Continue"):
+				return false
+		else:
+			if not press("Reach two metres farther") or not press("Confirm prestige") or not open_game("catchup"):
+				return false
+			return check(g.tour.stage==8 and g.tour.rank==5 and g.tour.machine()==8,"Tidal catch-up awards Night Piston")
+	return false
+
+func run():
+	if not open_game("earned") or not check(g.tour.stage==8 and g.tour.medals==511 and g.tour.rank==5 and g.tour.elite==[3,3,3] and g.field.live_count==0,"verified last stop"):
+		return
+	g._workbench()
+	var keep := g.overlay.find_child("KeepShopOpen",true,false) as Button
+	if not check(keep!=null and not keep.button_pressed,"repeat switch"):
+		return
+	keep.button_pressed = true
+	for id in ["tips","motor"]:
+		while g.tour.upgrade_level(id)<4:
+			if not buy(id):
+				return
+		var row := g.overlay.find_child("Upgrade_"+id,true,false) as Button
+		if not check(row!=null and row.disabled and g.shopping,"capped "+id):
+			return
+		var cash := g.tour.cash
+		row.pressed.emit()
+		if not check(g.tour.cash==cash and g.tour.upgrade_level(id)==4,"duplicate refused "+id):
+			return
+	if not await shot("express-maxed") or not press("Back to cleaning") or not await lap("earned"):
+		return
+	var fittings := {"width":1,"vacuum":1}
+	if DirAccess.dir_exists_absolute(folder+"/hotel"):
+		var hotel := Hotel.new()
+		if not check(hotel.setup(4819,folder+"/hotel") and hotel.ending and hotel.level("width")>0,"copied hotel ending"):
+			return
+		source = "copied-walk-save"
+		fittings = hotel.levels.duplicate()
+	get_tree().set_meta("hotel_fittings",fittings)
+	if not open_game("alternate") or not check(g.tour.upgrades.wide==int(fittings.width) and not get_tree().has_meta("hotel_fittings"),"hotel fitting inheritance"):
+		return
+	if not collect_to(699999) or not check(not g.tour.advance(-1),"quota minus one locked") or not collect_to(700000):
+		return
+	if not gate() or not check(not g.tour.can_prestige() and not g.tour.advance(-1),"quota with unsold bag blocked"):
+		return
+	g._resume()
+	if not transfer() or not buy("tips") or not buy("motor"):
+		return
+	var fork := Tour.new()
+	if not check(fork.restore(g.origin_path) and fork.advance(-1) and fork.motor==1 and fork.cash==g.tour.cash and fork.rank==0 and fork.medals==0,"70% no-prestige carry branch"):
+		return
+	if not collect_to(701000) or not check(transfer() and g.tour.tip_tenths==1,"tip remainder"):
+		return
+	g.dirty = true
+	if not g._checkpoint() or not open_game("alternate") or not check(g.tour.tip_tenths==1,"tip remainder reload"):
+		return
+	# Alternate branch order exercises every skill, with nonzero motor
+	# and unsold credit at every prestige. No stage/currency edits.
+	for stage in 6:
+		if not collect_to(g.tour.total()):
+			return
+		if stage==5:
+			break
+		if stage>0 and not buy("motor"):
+			return
+		var branch: int = [0,1,2,0,2][stage]
+		var before := g.tour
+		if stage==4:
+			var carry := Tour.new()
+			if not carry.restore(g.origin_path):
+				return check(false,"Pavilion branch restore")
+			carry.unload()
+			carry.root = folder+"/catchup"
+			if not check(carry.rank==4 and carry.advance(-1) and carry.save({}),"rank four Pavilion carry"):
+				return
+		var skills := before.skills.duplicate()
+		var label: String = Game.BENEFITS[branch][skills[branch]]
+		skills[branch] += 1
+		if not check(before.motor==1 and before.bin>0 and before.cash>0 and before.can_prestige(),"funded promotion "+str(stage+1)):
+			return
+		events.append({"stage":stage,"cash":before.cash,"unsold":before.bin,"motor":before.motor,"choice":label})
+		if not gate() or not press(label) or not press("Confirm prestige") or not open_game("alternate"):
+			return
+		var next := g.tour
+		if not check(next.stage==stage+1 and next.rank==stage+1 and next.skills==skills and next.upgrades==before.upgrades and next.cash==0 and next.tip_tenths==0 and next.motor==0 and next.bin==0 and next.removed==0 and g.field.live_count==next.total(),"prestige reload "+str(stage+1)):
+			return
+	if not await lap("alternate") or not await quota_route():
+		return
+	var data := {"checks":checks,"promotions":events,"quota_cases":quotas,"fittings_source":source,"limits":"Staged station/gate. Button signals. Bulk field pulls. New tour from both Aurora and Midnight Express."}
+	FileAccess.open(folder+"/branches.json",FileAccess.WRITE).store_string(JSON.stringify(data,"  "))
+	g.free()
+	print("TOUR BRANCHES PASS")
+	get_tree().quit()

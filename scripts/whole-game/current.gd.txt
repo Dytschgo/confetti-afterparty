@@ -1,0 +1,39 @@
+# Staged Tidal loadout. Walk both directions before cleaning pump three.
+func run():
+	if not open_stage(7):
+		fail("Tidal load")
+		return
+	chapter("Tidal Observatory | island station")
+	await advance(40)
+	tap(KEY_G)
+	await advance(45)
+	if not g._inside_service():
+		fail("service entry")
+		return
+	var v := g.service
+	var south := Vector2(0,-4)
+	var north := Vector2(0,-13)
+	for i in 2:
+		await site_job(7,i)
+		if failed or not await route(south,0.0):
+			fail("return to southern grate")
+			return
+		await aim(v.to_global(Vector3(0,-0.55,-13)))
+		await advance(20)
+		snap("grate-%d"%(i+1))
+	if v.claimed or v.live.count(0)!=2 or not v.space._current.visible or v.space._prize.visible:
+		fail("expected two live pumps, lane only")
+		return
+	chapter("Central current | outbound and return")
+	for dest in [north,south]:
+		if not await step_walk(dest):
+			fail("central crossing")
+			return
+		snap("end-%d"%int(-dest.y))
+		print("CROSSING ",v.local_point(g.eye.position)," live=",v.live)
+	if g.tour.removed != 0 or v.live[2]!=640:
+		fail("side job affected contract or third site")
+		return
+	print("CURRENT PASS ",ticks," ticks")
+	g.free()
+	get_tree().quit(0)

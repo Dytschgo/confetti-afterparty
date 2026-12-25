@@ -1,0 +1,52 @@
+{
+  "version": "TC1",
+  "baseline": "56d904866a968827a9ccd98bdf3a70d571cdb1ab",
+  "profiles": {
+    "base": [
+      40,
+      25,
+      20,
+      15
+    ],
+    "ux": [
+      55,
+      20,
+      15,
+      10
+    ],
+    "qa": [
+      30,
+      35,
+      15,
+      20
+    ]
+  },
+  "criteria": "docs/tour-climb.md",
+  "anchors": [
+    "1110?",
+    "1110?",
+    "110??",
+    "11110"
+  ],
+  "candidates": [
+    "T4",
+    "R5",
+    "P4",
+    "F3"
+  ],
+  "manifest": {
+    "T": {
+      "command": "pwsh -NoProfile -File scripts/verify-focused.ps1 -Case tour-entry,core,scale-field,tour-motion -SkipImport -Jobs 1",
+      "repeats": 3,
+      "median_s": 15
+    },
+    "B": {
+      "command": "python scripts/benchmark-tour.py <verified-exe>",
+      "repeats": 3,
+      "p95_ms": 16.67,
+      "p99_ms": 25
+    },
+    "full": "pwsh -NoProfile -File scripts/verify.ps1",
+    "fault": "pwsh -NoProfile -File scripts/verify-focused.ps1 -Case tour-recovery -SkipImport"
+  }
+}

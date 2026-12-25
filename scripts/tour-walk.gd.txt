@@ -1,0 +1,252 @@
+extends Node
+## External autoload for a disposable copy of the release executable.
+## Opening and last sweeps use real input and game physics. The middle
+## uses tour_scenes' bounded overhead field pulls, followed by a reload.
+const Game = preload("res://game/scale/grand_tour.gd")
+const Tour = preload("res://game/scale/tour.gd")
+const BRANCH := [2,2,0,0,1,-1,-1,-1]
+const BUY := ["shock","shock","shock","shock","wide","speed","bag","empty","motor"]
+var g: Game
+var folder := ""
+var capture := AudioEffectCapture.new()
+var mix: FileAccess
+var frames := []
+var chapters := []
+var summary := []
+var samples := 0
+var rate := 0
+var last_frame := -1
+var failed := false
+
+func _ready():
+	var args := OS.get_cmdline_user_args()
+	if DisplayServer.get_name()!="Windows" or AudioServer.get_driver_name()!="Dummy" or not OS.has_feature("template") or args.size()<2:
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/")
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not safe() or not folder.is_absolute_path() or args[1]!="--save-dir="+folder+"/shift" or not DirAccess.dir_exists_absolute(folder+"/frames") or DirAccess.dir_exists_absolute(folder+"/isolated") or FileAccess.file_exists(folder+"/master.f32"):
+		get_tree().quit(2)
+		return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 60
+	get_tree().set_meta("tour_settings",{"volume":0.75,"low_graphics":args.has("--low")})
+	run.call_deferred()
+
+func safe():
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED
+
+func fail(reason):
+	failed = true
+	printerr("TOUR FAILED ",reason," at ",frames.size())
+	get_tree().quit(1)
+	return false
+
+func reopen():
+	if g:
+		g.free()
+	g = Game.new()
+	g.automated = true
+	g.origin_path = folder+"/isolated"
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	return g.playing and g.ready_to_save and not g.save_failed
+
+func drain():
+	var n := capture.get_frames_available()
+	if n>0:
+		mix.store_buffer(capture.get_buffer(n).to_byte_array())
+		samples += n
+
+func chapter(title):
+	drain()
+	chapters.append({"name":title,"sample":samples,"frame":frames.size()})
+	print("CHAPTER ",title," at sample ",samples)
+
+func key(code: Key):
+	# Input is injected into this isolated SceneTree only. Resume and
+	# purchase calls always run automated, preserving the free pointer.
+	for pressed in [true,false]:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.physical_keycode = code
+		e.pressed = pressed
+		g.automated = false
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+		g.automated = true
+
+func hold(on: bool, alt := false):
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_RIGHT if alt else MOUSE_BUTTON_LEFT
+	e.pressed = on
+	g.automated = false
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	g.automated = true
+
+func film(ticks: int):
+	for i in ticks:
+		if failed:
+			return
+		if g.playing:
+			g.automated = false
+			g._physics_process(1.0/60.0)
+			g.automated = true
+		await RenderingServer.frame_post_draw
+		drain()
+		if not safe() or capture.get_discarded_frames() or mix.get_error()!=OK:
+			fail("window or audio capture")
+			return
+		if last_frame>=0 and samples-last_frame<rate/40:
+			continue
+		var image := get_viewport().get_texture().get_image()
+		if frames.size()>=4800 or image.save_jpg(folder+"/frames/%05d.jpg"%frames.size(),0.91)!=OK:
+			fail("frame limit or write")
+			return
+		frames.append(samples)
+		last_frame = samples
+
+func bulk():
+	var field := g.field
+	var n := 0
+	var deposits := 0
+	for cell in field.CELLS:
+		if field.live_count<=1:
+			break
+		var at := field.center(cell)
+		while field.remaining[cell]>0 and field.live_count>1:
+			if g.tour.bin==g.tour.capacity():
+				var due := g.tour.pending_cash()
+				if g.tour.unload()!=due:
+					return fail("bulk payment")
+				deposits += 1
+			var limit := mini(g.tour.capacity()-g.tour.bin,field.live_count-1)
+			var count := field.pull(Vector3(at.x,3.1,at.y),Vector3.DOWN,limit,1.5)
+			n += 1
+			if not g.tour.collect(count) or n>20000 or g.tour.removed+field.live_count!=g.tour.total():
+				return fail("bounded overhead sweep")
+	g.dirty = true
+	summary.back().merge({"overhead_pulls":n,"overhead_deposits":deposits})
+	return field.live_count==1 and g._checkpoint()
+
+func contract(stage: int):
+	if not g.playing or g.tour.stage!=stage or g.tour.rank!=mini(stage,5) or g.tour.removed or g.field.live_count!=g.tour.total():
+		return fail("fresh contract %d"%stage)
+	var name_room: String = Tour.NAMES[stage]
+	var cash := g.tour.cash
+	summary.append({"stage":stage,"name":name_room,"total":g.tour.total(),"cash_initial":cash,"rank":g.tour.rank})
+	chapter(name_room+" | Arrival and suction")
+	await film(40)
+	var alt := stage>=2
+	key(KEY_F)
+	hold(true,alt)
+	for i in 12:
+		if i>0 and i%3==0:
+			key(KEY_F)
+		await film(9)
+	hold(false,alt)
+	if g.charge>=g._charge_cost():
+		key(KEY_F)
+		key(KEY_Q)
+	summary.back()["shock"] = g.pulse_time>0
+	await film(44)
+	if failed or g.tour.removed<=0 or g.tour.removed+g.field.live_count!=g.tour.total():
+		return fail("opening sweep")
+	summary.back()["live_opening"] = g.tour.removed
+	await get_tree().process_frame
+	chapter(name_room+" | Accelerated field pulls and reload")
+	if not bulk():
+		return fail("save before last piece")
+	var expected := [g.tour.removed,g.tour.bin,g.tour.cash,g.tour.rank,g.tour.upgrades.duplicate(),g.tour.motor]
+	if not reopen() or g.field.live_count!=1 or expected!=[g.tour.removed,g.tour.bin,g.tour.cash,g.tour.rank,g.tour.upgrades,g.tour.motor]:
+		return fail("near-clear reload")
+	var target := g.field.nearest(g.eye.position)
+	var stand := Vector2(target.x,target.z).clamp(Vector2(-9.65,-9.4),Vector2(9.65,9.4))
+	stand = stand.move_toward(Vector2.ZERO,0.85)
+	g.eye.position = Vector3(stand.x,1.64,stand.y)
+	key(KEY_F)
+	chapter(name_room+" | Last scrap")
+	await film(15)
+	hold(true)
+	await film(16)
+	hold(false)
+	await film(42)
+	if failed or g.field.live_count or g.tour.removed!=g.tour.total() or g.tour.stars()!=1:
+		return fail("final sweep and medal")
+	g.eye.position = Vector3(0,1.64,8)
+	g.eye.look_at(g.station.slot)
+	chapter(name_room+" | Station and workshop")
+	await film(12)
+	var due := g.tour.pending_cash()
+	var before := g.tour.cash
+	key(KEY_E)
+	await film(44)
+	key(KEY_E)
+	if g.tour.bin or g.tour.cash!=before+due or g.tour.cash!=cash+int(g.tour.total()/1000):
+		return fail("payout conservation")
+	key(KEY_B)
+	await film(48)
+	var id: String = BUY[stage]
+	var cost := g.tour.upgrade_cost(id)
+	var level := g.tour.upgrade_level(id)
+	var balance := g.tour.cash
+	if not g.shopping or cost<=0 or balance<cost:
+		return fail("shop unavailable")
+	g._buy_upgrade(id)
+	if not g.playing or g.save_failed or g.tour.cash!=balance-cost or g.tour.upgrade_level(id)!=level+1:
+		return fail("purchase")
+	summary.back().merge({"paid":balance-cash,"upgrade":id,"cost":cost,"cash_final":g.tour.cash})
+	await film(22)
+	g.eye.position = Vector3(g.gate.position.x,1.64,-9.0)
+	g.eye.rotation = Vector3(-0.12,0,0)
+	chapter(name_room+" | Mastery and exit")
+	await film(15)
+	key(KEY_E)
+	await film(38)
+	if g.playing or not g.menu_at_exit:
+		return fail("exit")
+	g._mastery()
+	g._learn(stage%3)
+	await film(27)
+	if g.tour.stars()!=0:
+		return fail("mastery")
+	g._menu(true)
+	if stage<Tour.LAST:
+		var branch: int = BRANCH[stage]
+		g._confirm(branch)
+		await film(36)
+		g._advance(branch)
+		if g.tour.stage!=stage+1 or g.tour.upgrade_level(id)!=(0 if id=="motor" and branch>=0 else level+1):
+			return fail("prestige or transition")
+	else:
+		await film(70)
+	return not failed
+
+func run():
+	rate = int(AudioServer.get_mix_rate())
+	mix = FileAccess.open(folder+"/master.f32",FileAccess.WRITE)
+	if not mix or not reopen():
+		fail("initialization")
+		return
+	capture.buffer_length = 12.0
+	var slot := AudioServer.get_bus_effect_count(0)
+	AudioServer.add_bus_effect(0,capture)
+	for stage in 9:
+		if not await contract(stage):
+			return
+	drain()
+	await get_tree().process_frame
+	AudioServer.remove_bus_effect(0,slot)
+	mix.close()
+	if not reopen() or g.tour.rank!=5 or g.tour.medals!=511 or g.tour.elite!=[3,3,3] or g.tour.removed!=100000000 or g.field.live_count!=0 or g.tour.bin!=0 or g.tour.cash!=summary.back().cash_final:
+		fail("completed tour reload")
+		return
+	if samples<rate*20 or frames.size()<200 or capture.get_discarded_frames():
+		fail("short recording")
+		return
+	var report := {"rate":rate,"samples":samples,"frame_samples":frames,"chapters":chapters,"rooms":summary,"medals":g.tour.medals,"mastery":g.tour.elite,"prestige":g.tour.rank,"reload":true,"limits":"Staged cameras, accelerated overhead middle and menu callbacks. Frames follow captured mix sample positions. No frame-time claims."}
+	FileAccess.open(folder+"/tour.json",FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
+	g.free()
+	print("WHOLE TOUR PASS")
+	get_tree().quit()

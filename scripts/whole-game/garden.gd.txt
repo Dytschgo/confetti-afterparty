@@ -1,0 +1,108 @@
+# Appended to the shared private passage driver by run-extra.py.
+# One staged empty Winter contract. Movement, discovery, pickup, rides and
+# selling stay on normal key paths. Recreate the game from its own saves.
+func reopen(path: String) -> bool:
+	if g:
+		g.free()
+	g = Game.new()
+	g.automated = true
+	g.origin_path = path
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	return g.ready_to_save and g.playing and g.tour.stage == 1 and g.garden_pass != null
+
+func to_arch(side: int) -> bool:
+	tap(KEY_G)
+	await advance(35)
+	if g.garden_pass.guide_side != side:
+		return false
+	snap("guide-%s-%s"%[side,ticks])
+	key(KEY_W,true)
+	for i in 125:
+		if g.garden_pass.endpoint(g.eye.position) == side or failed:
+			break
+		await advance()
+	key(KEY_W,false)
+	await advance(9)
+	print("BOARD side=",side," position=",g.eye.position," cash=",g.tour.cash," bin=",g.tour.bin)
+	return not failed and g.garden_pass.endpoint(g.eye.position) == side
+
+func run():
+	var seed := Tour.new()
+	seed.root = folder+"/isolated/stage-1"
+	seed.stage = 1
+	if not seed.save({}) or DirAccess.make_dir_recursive_absolute(folder+"/initial") != OK or DirAccess.copy_absolute(seed.root+"/tour-1.save",folder+"/initial/tour-1.save") != OK or not reopen(seed.root):
+		fail("staged Winter load")
+		return
+	chapter("Winter Garden | first entrance")
+	await advance(60)
+	snap("arrival")
+	if g.garden_pass.discovered or g.charge or not await to_arch(1):
+		fail("first approach")
+		return
+	chapter("Glasshouse Express | free shockwave")
+	tap(KEY_G)
+	await advance(42)
+	snap("first-ride")
+	if not g.garden_pass.discovered or g.charge != g._charge_cost() or g.eye.position.z >= 0 or g.save_failed:
+		fail("first boarding")
+		return
+	var disk := Tour.new()
+	if not disk.restore(seed.root) or not disk.saved_field.get("garden_pass",false) or disk.removed or disk.bin:
+		fail("discovery was not saved before pickup")
+		return
+	chapter("North garden | clean and return")
+	tap(KEY_F)
+	await advance(15)
+	var button := InputEventMouseButton.new()
+	button.button_index = MOUSE_BUTTON_LEFT
+	button.pressed = true
+	send(button)
+	await advance(55)
+	button = InputEventMouseButton.new()
+	button.button_index = MOUSE_BUTTON_LEFT
+	button.pressed = false
+	send(button)
+	await advance(20)
+	var amount := g.tour.bin
+	if amount < 1000 or amount != g.tour.removed or not await to_arch(0):
+		fail("load or north arch, bag "+str(amount))
+		return
+	tap(KEY_G)
+	await advance(34)
+	snap("station-loaded")
+	if not g._near_station() or g.tour.bin != amount or g.tour.cash != 0:
+		fail("incorrect landing")
+		return
+	tap(KEY_ESCAPE)
+	await advance(5)
+	if g.playing or g.save_failed or not reopen(seed.root):
+		fail("checkpoint or reopen")
+		return
+	chapter("Reopen | unpaid load and no repeat reward")
+	await advance(25)
+	if not g.garden_pass.discovered or g.tour.bin != amount or g.tour.cash or g.charge or not await to_arch(1):
+		fail("saved bag or repeat ride")
+		return
+	tap(KEY_G)
+	await advance(20)
+	if g.charge or not await to_arch(0):
+		fail("repeat reward or return")
+		return
+	tap(KEY_G)
+	await advance(20)
+	if not g._near_station() or g.charge or g.tour.bin != amount:
+		fail("repeat trip changed balance")
+		return
+	chapter("Station | sell once")
+	tap(KEY_E)
+	await advance(60)
+	snap("paid")
+	tap(KEY_E)
+	await advance(12)
+	if not reopen(seed.root) or g.tour.cash != floori(amount/1000.0) or g.tour.bin or g.tour.removed != amount or not g.garden_pass.discovered:
+		fail("duplicate sale, missing sale or restore")
+		return
+	print("GARDEN PASS ", ticks," ticks, collected=",amount," cash=",g.tour.cash," live=",g.field.live_count)
+	g.free()
+	get_tree().quit(0)

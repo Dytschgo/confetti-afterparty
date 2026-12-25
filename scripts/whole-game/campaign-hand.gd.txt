@@ -1,0 +1,146 @@
+# Append to campaign-walk.gd.txt for the fixed-tick "hand" review only.
+# The host enforces a fresh disposable profile, Windows passthrough and Dummy.
+func _hand_stage() -> bool:
+	if not j.begin():
+		return false
+	for room in 2:
+		if room==1:
+			j.earn("remote")
+			j.earn("skate")
+			if not j.hotel.fan_on():
+				return false
+		var cursor := 0
+		while cursor<j.TOTALS[room]:
+			var n := mini(j.kit.capacity(),j.TOTALS[room]-cursor)
+			if n<=0 or j.hotel._commit_pickup(PackedInt32Array(range(cursor,cursor+n))).size()!=n:
+				return false
+			j.tick(0.1)
+			if not j.hotel.begin_unload() or j.hotel.step_unload(3.0,true)!=n:
+				return false
+			cursor+=n
+		if j.hotel.reward_clear()!=(350 if room else 150) or not j.travel(room+1):
+			return false
+	return j.current==2 and j.milestone.lifetime==1900 and not j.kit.count and j.kit.affordable("vacuum") \
+		and not j.kit.level("vacuum") and not j.kit.serviced
+
+func _hand_snap(id: String) -> bool:
+	if not await shot(id):
+		return false
+	var g=h.game
+	var tool=g.tool
+	var pinch: float=tool.fingers.get_blend_shape_value(1) if tool.fingers!=null else -1.0
+	details.hand.append({"shot":id,"tick":ticks,"age":tool.pickup_time,"pinch":pinch,
+		"glove":tool.fingers!=null and tool.fingers.is_visible_in_tree(),"hose":tool.hose.is_visible_in_tree(),
+		"motor":g.sound._held,"suction":tool.suction_pose,"serviced":j.kit.serviced,"bag":j.kit.count,
+		"field":g.field.live_count,"cash":j.kit.cash})
+	return check(not j.kit.serviced and not j.kit.level("motor") and not g.save_failed,"no service or motor "+id)
+
+func _hand_demo() -> bool:
+	details.staging="Direct hotel ID commits, timed ledger unloads, relics, settled fan, bonuses, travel and Ballroom aim staged. No gear or cash grants. Live B, focused Enter and LMB. Fixed 60 Hz."
+	details.hand=[]
+	details.hand_cues=[]
+	chapter("Staged hotel clears / stock hand kit")
+	if not check(_fixed and _hand_stage(),"both hotel ledgers sold / gear untouched"):
+		return false
+	h.game._open_tour()
+	await h.frames(12)
+	var g=get_tree().current_scene
+	h.game=g
+	if not check(g is Game and g.playing and g.journey==j and g.low==low,"Ballroom attached"):
+		return false
+	var k=j.kit
+	var cash: int=k.cash
+	var live: int=g.field.live_count
+	var tool=g.tool
+	var aim:=get_viewport().get_visible_rect().get_center()
+	var cues: Array=[]
+	g.sound.cue_dispatched.connect(func(id):
+		cues.append(id)
+		details.hand_cues.append({"tick":ticks,"cue":str(id)}))
+	g.eye.position=Vector3(4,1.64+g.field.footing(Vector2(4,-2)),-2)
+	g.eye.rotation=Vector3(-1.1,0,0)
+	await h.frames(48)
+	chapter("B / optional service left unclaimed")
+	await h.tap(KEY_B)
+	var shop=g.pages.shop
+	var service=shop.find_child("Buy_service",true,false)
+	if not check(g.pages.mode=="shop" and service.is_visible_in_tree() and not service.disabled,"optional service"):
+		return false
+	service.grab_focus()
+	await h.frames(15)
+	if not await _hand_snap("01-service"):
+		return false
+	await h.frames(80)
+	await h.tap(KEY_B)
+	chapter("Ballroom / by hand")
+	await h.frames(40)
+	if not await _hand_snap("02-glove"):
+		return false
+	if not check(g.playing and k.cash==cash and k.power()==1 and tool.fingers!=null \
+			and tool.fingers.is_visible_in_tree() and not tool.hose.is_visible_in_tree(),"unpaid visible pickup glove"):
+		return false
+	await h.frames(30)
+	cues.clear()
+	chapter("Held LMB / two single scraps")
+	h.button_event(true,aim)
+	var press:=ticks
+	for offset in [5,11,16,32,62]:
+		# shot() waits for one process frame before sampling the drawn viewport.
+		while ticks<press+offset-1:
+			await h.frames(1)
+		if not await _hand_snap("03-hand-%02d"%offset):
+			return false
+		var n:=2 if offset>50 else 1
+		if not check(k.count==n and g.field.live_count==live-n and tool.fingers.is_visible_in_tree() \
+				and not tool.hose.is_visible_in_tree() and not tool.suction_active and not g.sound._held \
+				and not g.sound._idle.playing and not g.sound._loaded.playing,"single scraps without motor "+str(offset)):
+			return false
+		if offset in [11,62] and not check(tool.fingers.get_blend_shape_value(1)>0.5 \
+				and not tool.hand.transform.is_equal_approx(tool.hand_rest),"closing fingers "+str(offset)):
+			return false
+	h.button_event(false,aim)
+	await h.frames(45)
+	if not await _hand_snap("04-release") or not check(k.count==2 and tool.hand.transform.is_equal_approx(tool.hand_rest) \
+			and cues.count(&"paper")==2 and not cues.any(func(id): return str(id).begins_with("vac_")),"two rustles and no vacuum cues"):
+		return false
+	chapter("Supplies / Lobby Vac $108")
+	await h.tap(KEY_B)
+	var vac=shop.find_child("Buy_vacuum",true,false)
+	if not check(g.pages.mode=="shop" and k.price("vacuum")==108 and vac.is_visible_in_tree() and not vac.disabled,"vacuum price"):
+		return false
+	vac.grab_focus()
+	await h.frames(14)
+	if not await _hand_snap("05-price"):
+		return false
+	await h.frames(78)
+	if not await _pick(shop,"Buy_vacuum"):
+		return false
+	await h.frames(10)
+	if not await _hand_snap("06-paid") or not check(g.pages.mode=="shop" and k.cash==cash-108 and k.level("vacuum")==1 \
+			and cues.count(&"shop_vac_buy")==1,"paid once"):
+		return false
+	await h.frames(76)
+	chapter("Stock Lobby Vac / equip and pull")
+	await h.tap(KEY_B)
+	if not await _hand_snap("07-lift"):
+		return false
+	await h.frames(45)
+	if not await _hand_snap("08-stock") or not check(g.playing and tool.hose.is_visible_in_tree() \
+			and not tool.fingers.is_visible_in_tree() and k.count==2 and k.power()==6,"stock model and power"):
+		return false
+	cues.clear()
+	h.button_event(true,aim)
+	await h.frames(5)
+	if not await _hand_snap("09-suction"):
+		return false
+	if not check(k.count==8 and g.field.live_count==live-8 and g.sound._held and tool.suction_active \
+			and tool.suction_pose>0.0,"one six-piece vacuum pull"):
+		return false
+	h.button_event(false,aim)
+	await h.frames(53)
+	if not await _hand_snap("10-rest"):
+		return false
+	await h.frames(36)
+	return check(k.count==8 and g.field.live_count==live-8 and k.cash==cash-108 and not g.sound._held \
+		and not tool.suction_active and cues.count(&"vac_idle")==1 and cues.count(&"vac_stop")==1 \
+		and not cues.has(&"paper") and not k.serviced and safe(),"stock vacuum released / bag and wallet conserved")

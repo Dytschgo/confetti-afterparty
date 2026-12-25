@@ -1,0 +1,200 @@
+extends RefCounted
+## External observer. Only campaign-side's isolated pre-Resume staging writes a profile.
+const STAGES := {"arena":3,"aurora":5,"forge":6}
+var s # Reuse the side routes’ input driver and fresh-save guard.
+var g
+var h
+var payout := 0
+var base_reach: float
+var rings := 0
+
+func _resume(label: String) -> bool:
+	if not s._check(s.g.mode=="title" and not s.tree.has_meta("journey_session") and s.tree.reload_current_scene()==OK,"reload title"):
+		return false
+	await s.tree.scene_changed
+	if not await s._bind() or not await s._snap(label+"-title",12):
+		return false
+	if not await s._choose(s.g.ui,"ResumeButton") or not await s._bind():
+		return false
+	g = s.g
+	return s._check(g.playing and g.journey.current==s.stage+2 and g.journey.warning.is_empty()
+		and not g.save_failed and g.tour.machine()==s.stage and g.upgrades._level==s.stage
+		and g.mount.is_visible_in_tree(),label+" restored venue and equipped machine")
+
+func _cue(id: StringName) -> void:
+	if id==&"forge":
+		rings += 1
+
+func _sweep() -> bool:
+	var arena: bool = s.stage==3
+	if not await s._walk(Vector2(1 if arena else -1.4,4.0)) or not await s._look(Vector3(0,-0.86,-1)):
+		return false
+	if not await s._snap("field"):
+		return false
+	s._primary(true)
+	h.key_event(KEY_W,true)
+	var ok := true
+	var filmed := false
+	for tick in 420:
+		await s.tree.physics_frame
+		if not s._safe() or not g.playing:
+			ok = false
+			break
+		if (g.arena_show.discovered if arena else g.aurora_show.tier>0):
+			break
+		if tick==45:
+			ok = await s._snap("sweeping",0)
+			filmed = ok
+			if not ok:
+				break
+	h.key_event(KEY_W,false)
+	s._primary(false)
+	if not ok or not s._check(filmed,"held sweep recorded"):
+		return false
+	if arena:
+		if not s._check(g.arena_show.discovered and g.arena_show.hits==24 and g.arena_chime._used,"24-pull Encore"):
+			return false
+		if not await s._snap("encore",6):
+			return false
+	else:
+		if not s._check(g.aurora_show.tier==1 and g.aurora_show.curtain.visible and g.tour.removed>=1000000 and g.polar.seconds>0 and g.tour.feats & 1 != 0,"million under stored wind"):
+			return false
+		if not await s._snap("million",6):
+			return false
+	if not await s._look(Vector3(0,0.42 if arena else 0.8,-1)) or not await s._snap("ceiling",20):
+		return false
+	if arena:
+		if not await s._snap("marquee",150):
+			return false
+		return s._check(g.arena_show.wave==1.0 and g.arena_show.caption.text=="ENCORE","complete marquee animation")
+	return true
+
+func _ice() -> bool:
+	var p = g.polar
+	if not await s._walk(Vector2(3.71,8.5)) or not await s._look(Vector3(0,0.1,1)) or not await s._snap("beacon"):
+		return false
+	var heading: Basis = g.eye.basis
+	await h.tap(KEY_E)
+	var paused_at: float = g.journey.pace().seconds
+	if not s._check(g.eye.basis.is_equal_approx(heading) and p.outside and not p.charged,"entered shelf") or not await s._snap("shelf",30):
+		return false
+	var origin := Vector2(p.ORIGIN.x,p.ORIGIN.z)
+	if not await s._walk(origin+Vector2(4,3)) or not await s._look(Vector3(4,1.5,-21)) or not await s._snap("approach"):
+		return false
+	if not await s._walk(origin+p.WEATHER+Vector2(0,2)) or not await s._look(Vector3(0,0.5,-1)):
+		return false
+	await h.tap(KEY_E)
+	if not s._check(p.charged and p.wind.visible,"wind stored") or not await s._snap("wind",12):
+		return false
+	if not await s._walk(origin+Vector2(4,3)) or not await s._walk(origin+p.HOME-Vector2(0,2)):
+		return false
+	if not await s._walk(origin+p.HOME+Vector2(0,0.55)) or not await s._look(Vector3(0,0.1,1)):
+		return false
+	if not s._check(p.crossed(g.eye.position) and g.link.prompt()=="E  Return inside"
+			and g.journey.pace().seconds==paused_at,"walk through beacon without travelling or advancing hall clock") or not await s._snap("home"):
+		return false
+	heading = g.eye.basis
+	await h.tap(KEY_E)
+	return s._check(g.eye.basis.is_equal_approx(heading) and not p.outside and not p.charged and p.seconds>59 and not g.tour.removed,"returned with boost") and await s._snap("inside",18)
+
+func _seal(index: int) -> bool:
+	var site: Vector2 = g.forge.SITES[index]
+	var bit := 1<<index
+	var before: int = g.tour.removed
+	var prior := rings
+	s.host.chapter(s._name+" / Brass seal "+str(index+1))
+	if not await s._walk(site+Vector2(0,0.9)) or not await s._look(g.forge_show.beacon(index)-g.eye.position):
+		return false
+	if not await s._snap("pin-"+str(index+1)):
+		return false
+	s._primary(true)
+	var ok := true
+	for aim in 65:
+		await h.ticks(6)
+		if g.forge.mask & bit:
+			break
+		if not s._safe() or not g.playing or not await s._look(g.forge_show.beacon(index)-g.eye.position):
+			ok = false
+			break
+	s._primary(false)
+	if not ok or not s._check(g.forge.mask & bit != 0 and g.tour.removed>before and rings==prior+1,"lit seal and one cue "+str(index)):
+		return false
+	return await s._snap("lit-"+str(index+1),7)
+
+func _forge() -> bool:
+	g.sound.cue_dispatched.connect(_cue)
+	if not s._check(g.forge.mask==0 and not g.foundry_bays,"untouched main Foundry"):
+		return false
+	for index in [0,1,2]:
+		if not await _seal(index):
+			return false
+	s.host.chapter(s._name+" / Night Key and earned Shockwave")
+	if not await s._look(g.forge_show._key.global_position-g.eye.position) or not await s._snap("casting",22) or not await s._snap("night-key",85):
+		return false
+	if not s._check(g.forge.mask==7 and g.forge_show._key.visible and is_equal_approx(g._shock_radius(),base_reach+1.0) and g.journey.kit.belt.ready("shock"),"Night Key plus one metre and earned Q"):
+		return false
+	if not await s._walk(Vector2(3.8,-4.1)) or not await s._look(Vector3(0,-0.95,1)):
+		return false
+	var before: int = g.tour.removed
+	await h.tap(KEY_Q)
+	return s._check(g.tour.removed>before and not g.journey.kit.belt.ready("shock"),"Q spent on real paper") and await s._snap("shock",9)
+
+func _settle() -> bool:
+	s.host.chapter(s._name+" / Sale and reload")
+	if not await s._walk(Vector2(0,8.3)) or not await s._look(Vector3(0,1.35,10.17)-g.eye.position):
+		return false
+	var k = g.journey.kit
+	var removed: int = g.tour.removed
+	payout = k.pending()
+	if not s._check("Unload" in g.link.prompt() and removed==k.count and payout>0 and payout==removed and k.cash==0,"unpaid freight"):
+		return false
+	await h.tap(KEY_E)
+	if not s._check(not k.count and k.cash==payout and k.carry==0,"sale amount and carry") or not await s._snap("paid",18):
+		return false
+	var wallet: Array = s._wallet()
+	print("MACHINE SALE ",s.stage," collected=",removed," cash=",payout," carry=",k.carry)
+	await h.tap(KEY_ESCAPE)
+	if not await s._choose(g.pages.menus,"TitleButton") or not await s._bind() or not await _resume("reopen"):
+		return false
+	var restored := false
+	match s.stage:
+		3: restored = g.arena_show.discovered and g.arena_chime._used
+		5: restored = g.aurora_show.tier==1 and not g.polar.outside and g.polar.seconds==0 and g.tour.feats & 1 != 0
+		6: restored = g.forge.mask==7 and g.forge_show._key.visible and is_equal_approx(g._shock_radius(),base_reach+1.0)
+	return s._check(restored and wallet==s._wallet() and g.field.live_count+removed==g.tour.total() and g.journey.milestone.lifetime==removed,"discovery and wallet restored, transient wind expired") and await s._snap("restored",15)
+
+func run(observer, route: String) -> bool:
+	if not route in STAGES:
+		return false
+	s = load(get_script().resource_path.get_base_dir().path_join("campaign-side.gd")).new()
+	s.host = observer
+	h = observer.h
+	s.h = h
+	s.tree = observer.get_tree()
+	s.stage = STAGES[route]
+	s._tag = "machine-"+route
+	s._name = "Staged "+s._tag
+	observer.chapter(s._name+" / Disposable room and equipment")
+	if not is_equal_approx(Engine.time_scale,1.0) or not await s._bind() or not s._stage() or not await _resume("staged"):
+		return false
+	if not s._check(not g.tour.removed and g.field.live_count==g.tour.total() and not g.journey.kit.count,"untouched hall"):
+		return false
+	base_reach = g._shock_radius()
+	if not s._check((not g.arena_show or (not g.arena_show.discovered and not g.arena_chime._used))
+			and (not g.aurora_show or (not g.aurora_show.tier and not g.tour.feats))
+			and not g.journey.kit.belt.ready("shock"),"no starting discovery, feat or charged cast"):
+		return false
+	if not await s._walk(Vector2(0,8.3)):
+		return false
+	if route=="forge":
+		if not await _forge():
+			return false
+	else:
+		if route=="aurora":
+			observer.chapter(s._name+" / Arctic Shelf and wind mast")
+			if not await _ice():
+				return false
+		observer.chapter(s._name+(" / 24-pull Encore" if route=="arena" else " / First aurora"))
+		if not await _sweep():
+			return false
+	return await _settle()

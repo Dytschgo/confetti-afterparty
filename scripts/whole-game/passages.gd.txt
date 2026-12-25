@@ -1,0 +1,302 @@
+extends Node
+## Real-time passage walkthrough. Initial loadouts and two marine camera
+## inserts are staged. Walks, suction, rewards and turns use engine input.
+const Game = preload("res://game/scale/grand_tour.gd")
+const Tour = preload("res://game/scale/tour.gd")
+const DT := 1.0/60.0
+var g: Game
+var folder: String
+var failed := false
+var ticks := 0
+var started := 0
+
+func _ready():
+	var args := OS.get_cmdline_user_args()
+	if args.is_empty() or DisplayServer.get_name()!="Windows" or AudioServer.get_driver_name()!="Dummy" or not OS.has_feature("template") or not ProjectSettings.get_setting("display/window/size/no_focus",false):
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/")
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not safe() or not folder.is_absolute_path() or not DirAccess.dir_exists_absolute(folder) or DirAccess.dir_exists_absolute(folder+"/isolated") or FileAccess.file_exists(folder+"/000.jpg"):
+		get_tree().quit(2)
+		return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 60
+	get_tree().set_meta("tour_settings",{"low_graphics":args.has("--low") or folder.contains("low")})
+	started = Time.get_ticks_msec()
+	run.call_deferred()
+
+func safe() -> bool:
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED
+
+func fail(reason: String):
+	failed = true
+	printerr("PASSAGES FAILED ",reason," at tick ",ticks)
+	get_tree().quit(1)
+
+func chapter(title: String):
+	print("CHAPTER ",title," at tick ",ticks," wall_ms ",Time.get_ticks_msec()-started)
+
+
+# Grab the last fully drawn frame without holding the action for extra ticks.
+func snap(id: String):
+	var image := get_viewport().get_texture().get_image()
+	if not safe() or image.save_png(folder+"/"+id+".png")!=OK:
+		fail("capture "+id)
+	print("SNAP ",id," ",image.get_size())
+
+func advance(n := 1):
+	for i in n:
+		if failed:
+			return
+		if not safe() or Time.get_ticks_msec()-started > 115000:
+			fail("window guard or time bound")
+			return
+		if g.playing:
+			g.automated = false
+			g._physics_process(DT)
+			g.automated = true
+		ticks += 1
+		await RenderingServer.frame_post_draw
+
+func send(event: InputEvent):
+	g.automated = g.finds.current != null
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+	g.automated = true
+
+func key(code: Key, pressed: bool):
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = pressed
+	send(e)
+
+func tap(code: Key):
+	key(code,true)
+	key(code,false)
+
+func suction(down: bool):
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_RIGHT
+	e.pressed = down
+	send(e)
+
+func aim(point: Vector3, frames := 22):
+	var start := g.eye.rotation
+	var offset := point - g.eye.position
+	var yaw := atan2(-offset.x,-offset.z)
+	var pitch := atan2(offset.y,Vector2(offset.x,offset.z).length())
+	for frame in frames:
+		var u := smoothstep(0.0,1.0,float(frame+1)/frames)
+		g.eye.rotation = Vector3(lerpf(start.x,pitch,u),lerp_angle(start.y,yaw,u),0)
+		await advance()
+
+func step_walk(goal: Vector2) -> bool:
+	var v := g.service
+	var gap := goal-v.local_point(g.eye.position)
+	if gap.length()<0.11:
+		return true
+	await aim(v.to_global(Vector3(goal.x,1.64-gap.length()*0.12,goal.y)),24)
+	key(KEY_W,true)
+	for i in 320:
+		gap = goal-v.local_point(g.eye.position)
+		if failed or gap.length()<0.11:
+			break
+		g.eye.rotation = Vector3(-0.12,atan2(-gap.x,-gap.y),0)
+		await advance()
+	key(KEY_W,false)
+	if gap.length()>=0.11:
+		print("STOP ",goal," at ",v.local_point(g.eye.position))
+	return not failed and gap.length()<0.11
+
+func route(goal: Vector2, stand_off: float) -> bool:
+	var v := g.service
+	for i in 10:
+		var from := v.local_point(g.eye.position)
+		var dest := v.Guide.next_step(v.bounds,from,goal)
+		if dest==goal:
+			if from.distance_to(dest)<=stand_off:
+				return true
+			return await step_walk(dest.move_toward(from,stand_off))
+		if dest==from or not await step_walk(dest):
+			return false
+	return false
+
+func open_stage(stage: int) -> bool:
+	var seed := Tour.new()
+	seed.root = folder+"/isolated/stage-"+str(stage)
+	seed.stage = stage
+	seed.rank = mini(stage,5)
+	seed.skills = [2,1,seed.rank-3]
+	seed.motor = 4
+	seed.medals = (1<<stage)-1
+	seed.elite = [3,3,2] if stage==8 else [0,0,0]
+	if not seed.save({}):
+		return false
+	g = Game.new()
+	g.automated = true
+	g.origin_path = seed.root
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	return g.playing and g.tour.stage==stage and g.ready_to_save
+
+func marine():
+	# Above the north door, forward of the jellyfish at z=-8. The window
+	# arches end at y=6.82. No advancement of the run or changes to the kit.
+	var player := g.eye.transform
+	var reef := g.room.reef
+	g.hud.hide()
+	g.mount.hide()
+	chapter("Tidal | staged north whale glide")
+	for frame in 312:
+		var u := smoothstep(0.0,1.0,frame/311.0)
+		g.eye.position = Vector3(1.45+u*3.6,8.37+0.12*sin(u*PI),-9.68)
+		var center := reef.whales[0].global_position.lerp(reef.whales[1].global_position,0.40)
+		g.eye.look_at(center)
+		ticks += 1
+		await RenderingServer.frame_post_draw
+		if not safe():
+			fail("whale isolation")
+			return
+		if frame in [30,155,299]:
+			snap("7-whale-%03d"%frame)
+	chapter("Tidal | staged east reef travelling shot")
+	# Right-wall school uses the final route. Follow its centroid as the
+	# fish turn behind the portholes, keeping the camera inside the wall.
+	var count := 3 if g.low else 5
+	for frame in 270:
+		var sum := Vector3.ZERO
+		for fish in count:
+			var pose: Transform3D = reef.school.poses[-1-fish]
+			sum += pose.origin
+		var center := sum / count
+		var u := smoothstep(0.0,1.0,frame/269.0)
+		g.eye.position = Vector3(10.45+0.48*u,2.95,clampf(center.z,-5.45,8.8))
+		g.eye.look_at(center)
+		ticks += 1
+		await RenderingServer.frame_post_draw
+		if not safe():
+			fail("reef isolation")
+			return
+		if frame in [35,135,259]:
+			snap("7-shoal-%03d"%frame)
+	g.eye.transform = player
+	g.mount.show()
+	g.hud.show()
+	await advance(28)
+
+func site_job(stage: int, site: int):
+	var v := g.service
+	chapter("%s | site %d"%[v.title,site+1])
+	if not await route(v.sites[site],1.45):
+		fail("site path")
+		return
+	var display := Vector3.ZERO
+	if stage==4:
+		display = [Vector3(-8.66,1.9,-4.5),Vector3(0,2.4,-12.87),Vector3(8.66,1.9,-4.5)][site]
+	elif stage==7:
+		var p := v.sites[site]
+		display = Vector3(signf(p.x)*8.94,1.65,p.y)
+	if stage!=8:
+		await aim(v.to_global(display))
+		await advance(12)
+		snap("%d-site-%d-off"%[stage,site])
+	await aim(v.point(site))
+	await advance(10)
+	if site==0:
+		snap("pile-%d"%stage)
+	suction(true)
+	for frame in 100:
+		await advance()
+		if not v.live[site] or failed:
+			break
+	suction(false)
+	if v.live[site]:
+		fail("site still live %d"%site)
+		return
+	await advance(12)
+	if stage!=8:
+		await aim(v.to_global(display))
+		await advance(36)
+		snap("%d-site-%d-on"%[stage,site])
+		if stage==4 and v.space.lab_lit!=(2<<site)-1:
+			fail("lab state")
+		if stage==7 and not is_equal_approx(v.space._speeds[site],2.4):
+			fail("pump state")
+	print("SITE ",stage," ",site," ",v.live)
+
+func prize(stage: int):
+	var v := g.service
+	chapter(v.title+" | bonus route")
+	if not await route(v.space.discovery(),1.27):
+		fail("prize path")
+		return
+	var goal: Vector2 = v.space.discovery()
+	await aim(v.to_global(Vector3(goal.x,1,goal.y)))
+	await advance(44)
+	snap("prize-%d"%stage)
+	if not v.can_claim(g.eye.position):
+		fail("prize unreachable")
+		return
+	chapter(v.title+" | "+v.prize)
+	tap(KEY_E)
+	await advance(50)
+	if not g.finds.current or not v.claimed:
+		fail("no turntable")
+		return
+	snap("inspect-%d"%stage)
+	for i in 12:
+		tap(KEY_RIGHT)
+		await advance(4)
+	snap("turned-%d"%stage)
+	await advance(28)
+	tap(KEY_ENTER)
+	await advance(24)
+	if not g.playing or g.finds.current:
+		fail("inspection close")
+		return
+	tap(KEY_G)
+	await advance(44)
+	snap("return-%d"%stage)
+	if v.inside or g.tour.removed or g.tour.cash or g.tour.bin or g.save_failed:
+		fail("return ledger")
+
+func run():
+	print("STAGED fresh earned kits and two marine camera inserts. All service walking, cleanup and inspection via input.")
+	for stage in [4,7,8]:
+		if not open_stage(stage):
+			fail("load "+str(stage))
+			return
+		chapter(Tour.NAMES[stage])
+		await advance(40)
+		snap("hall-%d"%stage)
+		if stage==7:
+			await marine()
+			if failed:
+				return
+		tap(KEY_G)
+		if not g._inside_service():
+			fail("boarding")
+			return
+		chapter(g.service.title+" | boarding")
+		await advance(44)
+		snap("entry-%d"%stage)
+		if stage==8:
+			chapter("Velvet Limited | passing mountains")
+			await aim(g.eye.position+Vector3(1,0.12,0),42)
+			await advance(110)
+			snap("8-landscape")
+			await advance(84)
+		for site in ([0,2,1] if stage==8 else [0,1,2]):
+			await site_job(stage,site)
+			if failed:
+				return
+		await prize(stage)
+		if failed:
+			return
+		print("PASSAGE ",stage," PASS ",g.service.prize," ",g.service.reward)
+		g.free()
+		await get_tree().process_frame
+	print("PASSAGES PASS ",ticks," ticks, ",Time.get_ticks_msec()-started," ms")
+	get_tree().quit(0)

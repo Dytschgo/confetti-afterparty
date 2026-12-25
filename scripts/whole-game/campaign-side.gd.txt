@@ -1,0 +1,384 @@
+extends RefCounted
+## Disposable, staged service job. All interactions after Resume are input events.
+const Look = preload("res://game/look_motion.gd")
+const Journey = preload("res://game/campaign/journey.gd")
+const Guide = preload("res://game/scale/service_guide.gd")
+var host
+var h
+var tree: SceneTree
+var g
+var stage: int
+var part: String
+var payout := 0
+var _tag := ""
+var _name := ""
+var base_radius: float
+var base_shock: float
+var annex_first: bool
+
+
+func _safe() -> bool:
+	return AudioServer.get_driver_name()=="Dummy" and (DisplayServer.get_name()=="headless" or (
+		DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS)
+		and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH)
+		and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED))
+
+
+func _check(ok: bool, note: String) -> bool:
+	return host.check(ok and _safe(),note)
+
+
+func _bind() -> bool:
+	await h.frames(4)
+	g = tree.current_scene
+	h.game = g
+	return _check(is_instance_valid(g) and g.is_inside_tree(),"attached live campaign scene")
+
+
+func _snap(label: String, delay := 3) -> bool:
+	await h.frames(delay)
+	return _safe() and await host.shot(_tag+"-"+label)
+
+
+func _choose(panel: Node, id: String) -> bool:
+	var b := panel.find_child(id,true,false) as Button
+	if not _check(b!=null and b.is_visible_in_tree() and not b.disabled,"available "+id):
+		return false
+	for step in 22:
+		if not _safe():
+			return false
+		if tree.root.gui_get_focus_owner()==b:
+			await h.tap(KEY_ENTER)
+			return true
+		await h.tap(KEY_TAB)
+	return _check(false,"keyboard focus did not reach "+id)
+
+
+func _look(ray: Vector3) -> bool:
+	var yaw := atan2(-ray.x,-ray.z)
+	var pitch := atan2(ray.y,Vector2(ray.x,ray.z).length())
+	var start: Vector3 = g.eye.rotation
+	var change := angle_difference(start.y,yaw)
+	var frames := clampi(ceili(maxf(absf(change),absf(start.x-pitch))*8.0),2,28)
+	for i in frames:
+		if not _safe() or not g.playing:
+			return false
+		var u := smoothstep(0.0,1.0,float(i+1)/frames)
+		var e := InputEventMouseMotion.new()
+		e.window_id = g.get_window().get_window_id()
+		e.screen_relative = Vector2(angle_difference(start.y+change*u,g.eye.rotation.y),
+				g.eye.rotation.x-lerpf(start.x,pitch,u))/(Look.RADIANS_PER_PIXEL*g.sensitivity)
+		e.relative = e.screen_relative
+		g.get_viewport().push_input(e,true)
+		await tree.physics_frame
+	return true
+
+
+func _walk(point: Vector2) -> bool:
+	var delta := point-Vector2(g.eye.position.x,g.eye.position.z)
+	if delta.length()<0.12:
+		return true
+	if not await _look(Vector3(delta.x,-0.3*delta.length(),delta.y)):
+		return false
+	h.key_event(KEY_W,true)
+	for tick in 620:
+		await tree.physics_frame
+		if not _safe() or not g.playing or Vector2(g.eye.position.x,g.eye.position.z).distance_to(point)<0.12:
+			break
+	h.key_event(KEY_W,false)
+	await tree.physics_frame
+	return _check(g.playing and Vector2(g.eye.position.x,g.eye.position.z).distance_to(point)<0.18,
+			"approach %s at %s"%[point,g.eye.position])
+
+
+
+
+func _resume(label: String) -> bool:
+	var old = g.journey
+	if not _check(g.mode=="title" and not tree.has_meta("journey_session") and tree.reload_current_scene()==OK,"reload title"):
+		return false
+	await tree.scene_changed
+	if not await _bind() or not await _snap(label+"-title",12):
+		return false
+	if not await _choose(g.ui,"ResumeButton") or not await _bind():
+		return false
+	return _check(g.journey!=old and g.journey.current==stage+2 and g.journey.warning.is_empty()
+			and g.playing and g.service!=null and not g.service.inside and not g.save_failed,label+" clean Resume")
+
+
+func _stage() -> bool:
+	var j = g.journey
+	var folder := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--save-dir="):
+			folder = arg.trim_prefix("--save-dir=")
+	if not _check(folder.is_absolute_path() and not ":" in folder.substr(2) and not folder.begins_with("user:")
+			and not folder.begins_with("res:") and folder==j.profile.hotel_path and j.profile.number==0
+			and not folder.simplify_path().to_lower().begins_with(ProjectSettings.globalize_path("user://").simplify_path().to_lower())
+			and g.mode=="title" and not j.started and not j.blocked and j.records.generation==0
+			and DirAccess.get_files_at(folder).is_empty() and DirAccess.get_directories_at(folder).is_empty() and not j.profile.has_progress(j.hotel),"isolated fresh title required"):
+		return false
+	if not _check(j.begin(),"create disposable checkpoint"):
+		return false
+	j.kit.levels.vacuum = 1
+	j.kit.levels.motor = stage+3
+	j.kit.levels.wide = 3
+	j.kit.levels.speed = 3
+	j.kit.levels.bag = 3
+	j.kit.levels.shock = 2
+	if not _check(j.kit.belt.configure(j.kit.levels),"stage earned Q tier"):
+		return false
+	j.kit.serviced = true
+	j.previous = stage+1
+	j.visited |= 1 << (stage+2)
+	j._select(stage+2)
+	return _check(j.checkpoint(),"stage only the venue and kit")
+
+
+func _primary(down: bool) -> void:
+	h.button_event(down,tree.root.get_visible_rect().size/2)
+	Input.flush_buffered_events()
+
+
+func _walk_deck(goal: Vector2, stop: float) -> bool:
+	var s = g.service
+	for leg in 16:
+		var p: Vector2 = s.local_point(g.eye.position)
+		if p.distance_to(goal)<=stop+0.15:
+			return true
+		var via := Guide.next_step(s.bounds,p,goal)
+		if via==goal:
+			via = via.move_toward(p,stop)
+		if via.distance_to(p)<0.12 or not await _walk(via+Vector2(s.OFFSET.x,0)):
+			return _check(false,"passage leg %s to %s via %s"%[p,goal,via])
+	return _check(false,"passage disconnected")
+
+
+func _clock() -> bool:
+	host.chapter(_name+" / Sweep the gold stars")
+	var c = g.orbital_clock
+	if not _check(not c.awake and c.bearing==(-1 if annex_first else 0),"clock initial state"):
+		return false
+	if not await _look(Vector3(0,0,5.65)-g.eye.position) or not await _snap("stars",18):
+		return false
+	_primary(true)
+	for cycle in 120:
+		if not _safe() or not g.playing or c.awake:
+			break
+		var star: Vector3 = c.live_star(g.field,g.eye.position)
+		if not star.is_finite() or not await _look(star-g.eye.position):
+			break
+		await h.ticks(4)
+	_primary(false)
+	if not _check(c.awake and c.seal.visible and not c.sparks.visible and c.bearing==(0 if annex_first else 1)
+			and g.tour.bin==g.tour.removed and g.tour.removed>0,"stars cleared by paid pickups"):
+		return false
+	var t: Transform3D = c.inner_orbit.transform
+	if not await _snap("clock-disc",13) or not await _look(c.inner_orbit.global_position-g.eye.global_position):
+		return false
+	return _check(t!=c.inner_orbit.transform,"clockwork moving") and await _snap("planets",22)
+
+
+func _site(i: int) -> bool:
+	var s = g.service
+	host.chapter(_name+" / "+s.clue+" "+str(i+1))
+	if not await _walk_deck(s.sites[i],1.32) or not await _look(s.point(i)-g.eye.position):
+		return false
+	if not _check(s.target(g.eye,g._brush_reach(false))==i,"clear line to pile "+str(i)):
+		return false
+	_primary(true)
+	var captured := false
+	for tick in 260:
+		await tree.physics_frame
+		if not _safe() or not g.playing or s.live[i]==0:
+			break
+		if not captured and s.live[i]<640:
+			captured = await _snap("suction-"+str(i))
+			if not captured:
+				break
+	_primary(false)
+	if not _check(captured and s.live[i]==0 and not g.save_failed and not "F to track" in g.notice,"cleared "+str(i)):
+		return false
+	await h.frames(24)
+	return true
+
+
+func _reward() -> bool:
+	if not g.journey.kit.items.has(part):
+		return false
+	match stage:
+		4: return is_equal_approx(g._shock_radius(),base_shock+1.0)
+		7: return is_equal_approx(g._brush_radius(false),base_radius+0.8)
+		8: return g._has_cam()
+	return false
+
+
+func _passage() -> bool:
+	var s = g.service
+	host.chapter(_name+" / E to board "+s.title)
+	if not await _look(g.service_beacon.aim_point()-g.eye.position):
+		return false
+	if not _check(g.link.prompt().begins_with("E") and s.title in g.link.prompt(),"service boarding prompt"):
+		return false
+	var pose: Transform3D = g.eye.transform
+	var before := _wallet()
+	await h.tap(KEY_E)
+	if not _check(s.inside and not "F to track" in g.notice and not s.claimed and s.live==PackedInt32Array([640,640,640]),"E entry") or not await _snap("entry",18):
+		return false
+	for site in 3:
+		if not await _site(site):
+			return false
+		if site==1 and stage==7:
+			if not _check(s.walkable(s.space.discovery()) and not s.claimed,"two pumps open lane"):
+				return false
+			if not await _walk_deck(Vector2(0,-13),0.0) or not await _walk_deck(s.space.discovery(),0.0):
+				return false
+			await h.tap(KEY_E)
+			if not _check(not s.claimed and not g.finds.current and s.inside,"Pearl requires third intake") or not await _snap("current"):
+				return false
+			if not await _walk_deck(Vector2(0,-4),0.0):
+				return false
+	var prize: Vector2 = s.space.discovery()
+	if not await _walk_deck(prize,1.23) or not await _look(s.OFFSET+Vector3(prize.x,1,prize.y)-g.eye.position):
+		return false
+	host.chapter(_name+" / "+s.prize)
+	if not _check(s.can_claim(g.eye.position) and s.prize in g.link.prompt(),"within prize reach") or not await _snap("discovery",24):
+		return false
+	await h.tap(KEY_E)
+	if not _check(s.claimed and g.finds.current!=null and not g.playing and not g.save_failed and _reward(),"claimed "+s.prize):
+		return false
+	var card = g.finds.current
+	var labels := []
+	for label in card.panel.get_children():
+		if label is Label and label.is_visible_in_tree():
+			labels.append(label.text)
+	var yaw: float = card.yaw
+	if not _check(s.prize in labels and s.reward in labels,"part and benefit visible"):
+		return false
+	for tick in 7:
+		await h.tap(KEY_RIGHT)
+	if not _check(card.adjusted and not is_equal_approx(yaw,card.yaw),"rotate actual prize"):
+		return false
+	if not await _snap("inspection",16):
+		return false
+	await h.tap(KEY_ENTER)
+	await h.frames(22)
+	if not _check(g.playing and not g.finds.current,"inspection closed"):
+		return false
+	await h.tap(KEY_E)
+	if not _check(g.playing and s.inside and not g.finds.current and before==_wallet(),"no repeated claim or freight"):
+		return false
+	if not await _walk_deck(Vector2.ZERO,0.4):
+		return false
+	var return_heading: Basis = g.eye.basis
+	await h.tap(KEY_E)
+	return _check(not s.inside and g.eye.position.is_equal_approx(pose.origin) and g.eye.basis.is_equal_approx(return_heading) and before==_wallet(),"return to boarding spot without steering") and await _snap("returned",24)
+
+
+func _wallet() -> Array:
+	var k = g.journey.kit
+	return [k.cash,k.count,k.carry,g.tour.removed,g.field.live_count]
+
+
+func _collector() -> bool:
+	host.chapter(_name+" / V to board and sweep")
+	await h.tap(KEY_V)
+	if not _check(g.ride.mounted and g.cab.visible,"collector boarded"):
+		return false
+	var start: Vector2 = g.ride.pos
+	h.key_event(KEY_W,true)
+	_primary(true)
+	await h.ticks(55)
+	var ok := await _snap("collector")
+	h.key_event(KEY_W,false)
+	_primary(false)
+	h.key_event(KEY_SPACE,true)
+	await h.ticks(35)
+	h.key_event(KEY_SPACE,false)
+	if not ok or not _check(start.distance_to(g.ride.pos)>1 and g.ride.step_off_point().is_finite()
+			and g.tour.bin>0,"moving pickup and brake"):
+		return false
+	var step: Vector2 = g.ride.step_off_point()
+	await h.tap(KEY_V)
+	if not _check(not g.ride.mounted and not g.cab.visible and Vector2(g.eye.position.x,g.eye.position.z).distance_to(step)<0.12,"safe dismount"):
+		return false
+	return await _snap("dismount",16) and await _walk(Vector2(step.x,8.3))
+
+
+func _sale() -> bool:
+	var k = g.journey.kit
+	if not await _walk(Vector2(0,8.3)) or not await _look(Vector3(0,1.35,10.17)-g.eye.position):
+		return false
+	host.chapter(_name+" / E station sale ahead of boarding")
+	payout = k.pending()
+	var removed: int = g.tour.removed
+	if not _check(g._service_dock() and g._near_station() and "Unload" in g.link.prompt() and removed==k.count and payout>0 and payout==removed and k.cash==0,"freight before sale"):
+		return false
+	await h.tap(KEY_E)
+	print("SIDE SALE ",stage," collected=",removed," cash=",k.cash," carry=",k.carry)
+	return _check(not g.service.inside and not k.count and k.cash==payout and k.carry==0,"exactly one sale") and await _snap("paid",16)
+
+
+func _reopen() -> bool:
+	host.chapter(_name+" / Save, title, reload")
+	var before := _wallet()
+	var lifetime: int = g.journey.milestone.lifetime
+	await h.tap(KEY_ESCAPE)
+	if not await _choose(g.pages.menus,"TitleButton") or not await _bind() or not await _resume("reopen"):
+		return false
+	var s = g.service
+	if not _check(s.claimed and s.live.count(0)==3 and _reward() and before==_wallet()
+			and g.journey.milestone.lifetime==lifetime and lifetime==g.tour.removed+1920
+			and (stage!=4 or (g.orbital_clock.awake and not g.orbital_clock.bearing)),"restored progress, benefit and counters"):
+		return false
+	if not await _walk(Vector2(0,8.3)):
+		return false
+	if not await _look(g.service_beacon.aim_point()-g.eye.position):
+		return false
+	await h.tap(KEY_E)
+	if not _check(s.inside and not s.space.get_node("Discovery").visible and not g.finds.current,"empty bag re-enters, prize hidden"):
+		return false
+	await h.tap(KEY_E)
+	return _check(not s.inside and before==_wallet() and _reward() and not g.save_failed,"no second payment") and await _snap("retained",15)
+
+
+func run(observer, stage_index: int, lens_first := false) -> bool:
+	host = observer
+	h = host.h
+	tree = host.get_tree()
+	stage = stage_index
+	annex_first = lens_first
+	if not _check(stage in [4,7,8] and (stage==4 or not annex_first) and is_equal_approx(Engine.time_scale,1.0),"supported service case"):
+		return false
+	part = Journey.PARTS[stage]
+	_tag = "side-"+str(stage)+("-annex" if annex_first else "")
+	_name = "Staged "+_tag
+	host.chapter(_name+" / Disposable room and equipment")
+	if not await _bind() or not _stage() or not await _resume("staged"):
+		return false
+	base_shock = g._shock_radius()
+	base_radius = g._brush_radius(false)
+	if not _check(not g.tour.removed and not g.journey.kit.items.has(part),"fresh service and field"):
+		return false
+	if not await _walk(Vector2(0,8.3)):
+		return false
+	if stage==4 and not annex_first:
+		if not await _clock() or not await _sale():
+			return false
+	if not await _passage():
+		return false
+	if stage==4 and annex_first and not await _clock():
+		return false
+	if stage==8 and not await _collector():
+		return false
+	if stage==7:
+		host.chapter(_name+" / Observatory freight with Pearl")
+		if not await _look(Vector3(0,0,4.4)-g.eye.position):
+			return false
+		_primary(true)
+		await h.ticks(26)
+		_primary(false)
+	if stage!=4 or annex_first:
+		if not await _sale():
+			return false
+	return await _reopen()

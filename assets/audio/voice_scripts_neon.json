@@ -1,0 +1,130 @@
+{
+  "cleaner_general_annoyed": [
+    {"id": "bark_neon_01", "text": "Who brings a confetti cannon to a hotel lobby? Honestly."},
+    {"id": "bark_neon_02", "text": "Three thousand guests, and not one of them saw a trash can."},
+    {"id": "bark_neon_03", "text": "It's in my collar, it's in my socks, it's probably in my coffee."},
+    {"id": "bark_neon_04", "text": "Ten minutes of cheering for them. Ten hours of sweeping for me."},
+    {"id": "bark_neon_05", "text": "Whoever invented metallic confetti should be legally required to vacuum it."},
+    {"id": "bark_neon_06", "text": "Nobody ever throws quiet, heavy, easy-to-pick-up party favors."},
+    {"id": "bark_neon_07", "text": "They called it the party of the century. Yeah, because cleanup takes a hundred years."},
+    {"id": "bark_neon_08", "text": "Every time I blink, two more pieces flutter down from the chandelier."},
+    {"id": "bark_neon_09", "text": "VIPs. Very Irresponsible Paper-throwers."},
+    {"id": "bark_neon_10", "text": "I'm charging extra if I find one more kazoo under this pile."}
+  ],
+  "cleaner_room_lines": {
+    "lobby": [
+      {"id": "room_lobby_01", "text": "Check-in desk is buried. Good luck finding a pen under this."},
+      {"id": "room_lobby_02", "text": "Marble floors look great until somebody coats them in rainbow dandruff."},
+      {"id": "room_lobby_03", "text": "Bellhop left his cart and ran. Honestly, smart kid."},
+      {"id": "room_lobby_04", "text": "Front lobby's supposed to make a first impression. Right now the impression is paper."},
+      {"id": "room_lobby_05", "text": "Start small, they said. Just tidy the foyer, they said."}
+    ],
+    "after_hours": [
+      {"id": "room_dance_01", "text": "Mirror ball's still spinning. Guests are gone, disco lives on."},
+      {"id": "room_dance_02", "text": "You can still smell the fog machine and bad dance moves in here."},
+      {"id": "room_dance_03", "text": "The DJ dropped the bass and apparently six crates of glitter."},
+      {"id": "room_dance_04", "text": "Half the dance floor's sticky, the other half's knee-deep in foil."},
+      {"id": "room_dance_05", "text": "At least the stage fan's pulling its weight tonight."}
+    ],
+    "sunrise": [
+      {"id": "room_sunrise_01", "text": "Sunrise Ballroom. Great name, terrible morning after."},
+      {"id": "room_sunrise_02", "text": "Gilded arches, silk drapes, and a million tiny paper dots."},
+      {"id": "room_sunrise_03", "text": "Somebody popped champagne on every balcony in this room."},
+      {"id": "room_sunrise_04", "text": "This ballroom's bigger than my whole apartment building."},
+      {"id": "room_sunrise_05", "text": "One million scraps before breakfast. Sure, why not."}
+    ],
+    "winter": [
+      {"id": "room_winter_01", "text": "A glasshouse full of orange trees and fake snow. Fancy problem."},
+      {"id": "room_winter_02", "text": "Keep finding little juice bottles under the mess. Tastes pretty good, actually."},
+      {"id": "room_winter_03", "text": "Whoever dropped paper in the fountain is off my Christmas list."},
+      {"id": "room_winter_04", "text": "At least it smells like citrus and pine instead of stale soda."},
+      {"id": "room_winter_05", "text": "Waterfall's relaxing. The three million paper flakes? Less relaxing."}
+    ],
+    "ocean": [
+      {"id": "room_ocean_01", "text": "A whole cruise liner parked indoors, and they still threw confetti off the deck."},
+      {"id": "room_ocean_02", "text": "Port mail chute's hungry. Good, it can eat half this floor."},
+      {"id": "room_ocean_03", "text": "I'm a janitor, not a dockworker, yet here I am under a gantry crane."},
+      {"id": "room_ocean_04", "text": "Baggage carousel's been spinning all night with zero suitcases and pure glitter."},
+      {"id": "room_ocean_05", "text": "Seagulls outside must think the pier is snowing rainbow."}
+    ],
+    "neon": [
+      {"id": "room_neon_01", "text": "My retinas are humming, and it's not even from the vacuum."},
+      {"id": "room_neon_02", "text": "Neon lights make every single missed speck glow like a warning sign."},
+      {"id": "room_neon_03", "text": "Rock concert afterparty. Guitar picks, earplugs, and thirty million shreds."},
+      {"id": "room_neon_04", "text": "Kind of like the synth beat in here. Don't tell management."},
+      {"id": "room_neon_05", "text": "Rooftop skyline's a great view once you stop staring at the floor."}
+    ],
+    "foundry": [
+      {"id": "room_foundry_01", "text": "How does paper even survive next to molten glass? This stuff is cursed."},
+      {"id": "room_foundry_02", "text": "Venetian canals inside a glassworks. This hotel has zero budget limits."},
+      {"id": "room_foundry_03", "text": "Sweating through my uniform while vacuuming forty million pieces. Living the dream."},
+      {"id": "room_foundry_04", "text": "At least the furnace heat keeps the floor dry. Small mercies."},
+      {"id": "room_foundry_05", "text": "Golden chandeliers overhead, paper carpet underfoot. Classic."}
+    ],
+    "orbit": [
+      {"id": "room_orbit_01", "text": "A full solar system spinning in the ceiling and somehow the confetti beats gravity."},
+      {"id": "room_orbit_02", "text": "Even the brass astrolabe's got streamers caught in the gears."},
+      {"id": "room_orbit_03", "text": "Stargazing dome. Mostly I'm gazing at sixty million tiny stars on the carpet."},
+      {"id": "room_orbit_04", "text": "Quiet up here in the library balconies. Almost feels like space."},
+      {"id": "room_orbit_05", "text": "If Saturn's rings are made of confetti too, I'm quitting."}
+    ],
+    "tidal": [
+      {"id": "room_tidal_01", "text": "Whales swimming past the windows while I push a vacuum. Normal Tuesday."},
+      {"id": "room_tidal_02", "text": "Glowing jellyfish overhead are honestly cooler than any party they threw."},
+      {"id": "room_tidal_03", "text": "Good news: the glass dome holds back an ocean. Bad news: not the confetti."},
+      {"id": "room_tidal_04", "text": "Sunken shipwreck in the tank looks tidier than this promenade."},
+      {"id": "room_tidal_05", "text": "Never thought I'd be sweeping seventy million scraps under a coral reef."}
+    ],
+    "express": [
+      {"id": "room_express_01", "text": "A steam locomotive right in the concourse. And yes, they decorated it with glitter."},
+      {"id": "room_express_02", "text": "Alpine peaks outside, velvet Pullman cars inside, paper blizzard everywhere."},
+      {"id": "room_express_03", "text": "All aboard the Midnight Express. Next stop: carpal tunnel."},
+      {"id": "room_express_04", "text": "Hundred million pieces on a train platform. Somebody emptied a freight car."},
+      {"id": "room_express_05", "text": "Honestly, I'd ride this train straight home if I wasn't clocked in."}
+    ],
+    "aurora": [
+      {"id": "room_aurora_01", "text": "Northern lights dancing across the ceiling. Okay, this room's actually gorgeous."},
+      {"id": "room_aurora_02", "text": "Final hall. One hundred million pieces, then I find whoever's printing this stuff."},
+      {"id": "room_aurora_03", "text": "Polar glacier outside, crystal chandeliers inside. They saved the biggest mess for last."},
+      {"id": "room_aurora_04", "text": "Look at that shimmer on the marble once it's clean. Almost makes it worth it."},
+      {"id": "room_aurora_05", "text": "Sweep fast, Nick. The factory door's right behind this mess."}
+    ]
+  },
+  "cleaner_minigame_happy": [
+    {"id": "mg_foundry_glassworks_a", "text": "Whoa, look at that molten gold flow! Okay, glassblowing is awesome."},
+    {"id": "mg_foundry_glassworks_b", "text": "Nailed the pipe! I'm basically a Venetian master artisan now."},
+    {"id": "mg_foundry_sunpress_a", "text": "Boom! Right on the golden seam! That press feels so good."},
+    {"id": "mg_foundry_sunpress_b", "text": "Haha, listen to that stamp ring! Give me another disc!"},
+    {"id": "mg_foundry_crane_a", "text": "Big magnet, heavy metal—now this is my kind of break."},
+    {"id": "mg_foundry_crane_b", "text": "Smooth drop! I could run this overhead crane all night."},
+    {"id": "mg_tidal_pearl_a", "text": "Ooh, catch that current! Look at those pearls glow!"},
+    {"id": "mg_tidal_pearl_b", "text": "Yes! Guided it right home—I've got a gentle touch after all."},
+    {"id": "mg_tidal_whale_a", "text": "Look at the size of that whale! Hold still, big guy—got the shot!"},
+    {"id": "mg_tidal_whale_b", "text": "Oh man, that photo's going straight on my fridge!"},
+    {"id": "mg_tidal_wreck_a", "text": "Diving claw deployed! Treasure hunting beats sweeping any day."},
+    {"id": "mg_tidal_wreck_b", "text": "Got it! Sunken hotel bell, rescued from the deep!"},
+    {"id": "mg_express_junction_a", "text": "Switch thrown, green light! Look at those trains glide right through!"},
+    {"id": "mg_express_junction_b", "text": "Zero delays on my watch! Best stationmaster in the Alps."},
+    {"id": "mg_express_velvet_a", "text": "Suitcase 101 slides right into place—satisfying like a puzzle."},
+    {"id": "mg_express_velvet_b", "text": "Hah! Packed that Pullman car tighter than a Swiss watch!"},
+    {"id": "mg_express_summit_a", "text": "Full steam ahead! Look at those snowy peaks flying past!"},
+    {"id": "mg_express_summit_b", "text": "Whoo! Hit the whistle! Best part of the entire shift!"}
+  ],
+  "narrator_lines": [
+    {"id": "nar_room_winter", "text": "Inside the Winter Garden, eternal frost meets eternal paper. The cleaner squints, undeterred."},
+    {"id": "nar_room_ocean", "text": "At the Ocean Terminal, grand ships dock—yet none carry enough cargo space for this aftermath."},
+    {"id": "nar_room_neon", "text": "Bathed in electric magenta, the cleaner discovers a rhythm he refuses to admit he enjoys."},
+    {"id": "nar_room_foundry", "text": "Even molten glass cannot deter the night shift. Remarkable heat tolerance in this species."},
+    {"id": "nar_room_orbit", "text": "Beneath brass planets and quiet stars, the humble vacuum pursues its cosmic calling."},
+    {"id": "nar_room_tidal", "text": "Deep below the waves, majestic whales glide past—watching the cleaner with quiet fascination."},
+    {"id": "nar_room_express", "text": "The Midnight Express awaits departure. First, however, someone must sweep the platform."},
+    {"id": "nar_room_aurora", "text": "At last, the Aurora Grand Finale. The sky dances, and the cleaner braces for the final push."},
+    {"id": "nar_upgrade_01", "text": "A splendid mechanical evolution. Observe how proudly he inspects his gleaming new vacuum."},
+    {"id": "nar_upgrade_02", "text": "More suction, wider sweep. Nature favors the well-equipped night shift."},
+    {"id": "nar_boost_03", "text": "A sudden burst of botanical vigor. Watch his pace quicken across the polished floor."},
+    {"id": "nar_key_04", "text": "A curious key unearthed from the drifts—and with it, a complimentary upgrade from the shop."},
+    {"id": "nar_key_05", "text": "Every key hints at the wonders beyond the next threshold. And, alas, the confetti waiting there."},
+    {"id": "nar_clear_04", "text": "Spotless. Not a single wayward sequin survives his vigilance."},
+    {"id": "nar_clear_05", "text": "Another grand hall restored to gleaming splendor. One almost wishes the guests could see it."}
+  ]
+}

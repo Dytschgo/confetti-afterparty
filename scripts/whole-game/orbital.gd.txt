@@ -1,0 +1,560 @@
+## Append to passages.gd.txt before its "func aim(" (see integration notes).
+## Two untouched 60M rooms. Kit and entry contract staged; subsequent inputs
+## include simulated mouse motion. No camera, field, charge or balance setters.
+var order := ""
+var checks := 0
+var shots := []
+var totals := {}
+var baseline := 0.0
+var path := ""
+var billed := 0
+
+func require(ok: bool, why: String) -> bool:
+	if failed:
+		return false
+	checks += 1
+	if not ok:
+		fail(order+" "+why)
+	return ok
+
+func mark(label: String):
+	var id := order+"-"+label
+	var row := {"name":id,"tick":ticks,"stage":g.tour.stage,"seq":g.tour.generation,
+			"cash":g.tour.cash,"bin":g.tour.bin,"removed":g.tour.removed,
+			"service":Array(g.service.live),"claimed":g.service.claimed,"inside":g.service.inside,
+			"awake":g.orbital_clock.awake,"bearing":g.orbital_clock.bearing,
+			"trail":g.orbital_clock.trail.is_visible_in_tree(),"radius":g._shock_radius(),
+			"charge":g.charge,"goal":g.hud.objective_label.text,"notice":g.notice,
+			"pos":str(g.eye.position),"forward":str(-g.eye.basis.z)}
+	shots.append(row)
+	print("ORBIT ",JSON.stringify(row))
+	snap(id)
+
+func fresh() -> bool:
+	path = folder+"/isolated/"+order
+	var seed := Tour.new()
+	seed.root = path
+	seed.stage = 4
+	seed.rank = 4
+	seed.medals = 15
+	seed.skills = [1,2,1]
+	seed.upgrades.shock = 4
+	seed.upgrades.speed = 2
+	billed = 0
+	return require(seed.save({}),"stage untouched Pavilion")
+
+func load_room() -> bool:
+	g = Game.new()
+	g.origin_path = path
+	g.automated = true
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	return require(g.ready_to_save and g.playing and g.tour.stage==4 and g.tour.rank==4
+		and g.tour.motor==0 and g.tour.upgrade_level("speed")==2 and g.tour.upgrade_level("shock")==4 and g.service!=null
+		and not g.service.inside and g._service_dock() and g._near_station()
+		and g.low==OS.get_cmdline_user_args().has("--low"),"load isolated Pavilion at dock")
+
+func balance() -> Array:
+	return [g.tour.removed,g.field.live_count,g.tour.bin,g.tour.cash,g.tour.tip_tenths]
+
+func persisted(label: String) -> bool:
+	var disk := Tour.new()
+	if not require(not g.save_failed and not g.dirty and disk.restore(path)
+			and disk.stage==4 and disk.generation==g.tour.generation
+			and disk.bin==g.tour.bin and disk.cash==g.tour.cash and disk.removed==g.tour.removed
+			and disk.tip_tenths==g.tour.tip_tenths and g.field.live_count+disk.removed==60000000,
+			label+" ledger checkpoint"):
+		return false
+	var columns: String = g.field.snapshot().columns
+	var job: Array = disk.saved_field.get("service",[640,640,640,false])
+	print("SAVE ",order," ",label," generation=",disk.generation," columns=",columns.sha256_text()," service=",job)
+	return require(disk.saved_field.get("columns","")==columns and job.size()==4
+			and PackedInt32Array(job.slice(0,3))==g.service.live and job[3]==g.service.claimed,
+			label+" columns and lab ownership")
+
+func reopen(label: String) -> bool:
+	if not persisted(label):
+		return false
+	var state := balance()
+	var seq := g.tour.generation
+	var mask := g.field.remaining.duplicate()
+	var labs := g.service.live.duplicate()
+	var lens := g.service.claimed
+	var clock := g.orbital_clock.awake
+	g.free()
+	await get_tree().process_frame
+	if not load_room():
+		return false
+	await advance(12)
+	return require(balance()==state and g.tour.generation==seq and mask==g.field.remaining
+		and labs==g.service.live and g.service.claimed==lens and clock==g.orbital_clock.awake
+		and is_equal_approx(g._shock_radius(),baseline+float(lens)),label+" actual reopen")
+
+func orient(p: Vector3):
+	var ray := p-g.eye.position
+	var yaw := atan2(-ray.x,-ray.z)
+	var pitch := atan2(ray.y,Vector2(ray.x,ray.z).length())
+	var motion := InputEventMouseMotion.new()
+	motion.relative = Vector2(wrapf(g.eye.rotation.y-yaw,-PI,PI),g.eye.rotation.x-pitch)/(0.0023*g.sensitivity)
+	# Calculated in viewport coordinates. Deliver the same angular input at
+	# every resolution without applying the window stretch a second time.
+	motion.screen_relative = motion.relative
+	g.automated = false
+	g.get_viewport().push_input(motion,true)
+	g.automated = true
+
+func primary(pressed: bool):
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = pressed
+	send(e)
+
+func here() -> Vector2:
+	return g.service.local_point(g.eye.position) if g.service.inside else Vector2(g.eye.position.x,g.eye.position.z)
+
+func walk_to(dest: Vector2) -> bool:
+	var gap := dest-here()
+	if gap.length()<0.11:
+		return true
+	orient(g.eye.position+Vector3(gap.x,-0.14*gap.length(),gap.y))
+	key(KEY_SHIFT,true)
+	key(KEY_W,true)
+	for i in 175:
+		gap = dest-here()
+		if failed or gap.length()<0.11:
+			break
+		orient(g.eye.position+Vector3(gap.x,-0.14*gap.length(),gap.y))
+		await advance()
+	key(KEY_W,false)
+	key(KEY_SHIFT,false)
+	return require(here().distance_to(dest)<0.11,"walk %s from %s"%[dest,here()])
+
+func along_deck(goal: Vector2, radius: float) -> bool:
+	for turn in 8:
+		var start := here()
+		var next := g.service.Guide.next_step(g.service.bounds,start,goal)
+		if next==goal:
+			if start.distance_to(goal)<=radius:
+				return true
+			return await walk_to(goal.move_toward(start,radius))
+		if not require(start!=next,"connected deck") or not await walk_to(next):
+			return false
+	return require(false,"deck step bound")
+
+# Reference the authored positions, not Guide.next_step or service.point.
+const ANNEX := Vector3(112,0,0)
+const LABS := [Vector2(-6,-4.5), Vector2(0,-11), Vector2(6,-4.5)]
+const LENS := Vector2(0,-5.5)
+
+func annex_hud(objective: String, words: Array) -> bool:
+	var actual := []
+	for label: Label in g.hud.prompt_label.find_children("*","Label",true,false):
+		if label.is_visible_in_tree():
+			actual.append(label.text)
+	return require(g.hud.room_label.text=="Orrery Annex" and g.hud.objective_label.is_visible_in_tree()
+			and g.hud.objective_label.text==objective and actual==words,
+			"Annex HUD: "+g.hud.objective_label.text+" "+str(actual))
+
+# Face away first so a disconnected F handler cannot pass. Walk on that
+# heading alone before the observer resumes assisted waypoint steering.
+func follow_f(turn: Vector2, floor_target := false) -> bool:
+	var start := here()
+	var cash := balance()
+	var live := g.service.live.duplicate()
+	var target := ANNEX+Vector3(turn.x,0.2 if floor_target else 1.48,turn.y)
+	orient(g.eye.position+Vector3(0,0,1))
+	tap(KEY_F)
+	await advance(5)
+	if not require((-g.eye.basis.z).dot(g.eye.position.direction_to(target))>0.99999,
+			"F heading to "+str(turn)):
+		return false
+	key(KEY_W,true)
+	await advance(12)
+	key(KEY_W,false)
+	var expected := start.move_toward(turn,3.4*12*DT)
+	return require(g.service.inside and here().distance_to(expected)<0.012 and balance()==cash
+			and g.service.live==live,"W follows F without collection toward "+str(turn))
+
+func links(direction: int) -> bool:
+	var c := g.orbital_clock
+	var line := g.hud.objective_label.text
+	print("LINK ",order," ",direction," ",line," tick=",ticks)
+	if direction and not require(c.trail.global_basis.z.z*direction>0.999 and c.trail.multimesh.instance_count==4,"needle heading"):
+		return false
+	if not require(c.bearing==direction and c.trail.is_visible_in_tree()==(direction!=0),"trail direction "+str(direction)):
+		return false
+	if direction==1:
+		return require(line==("G   ·   Board Orrery Annex" if g._service_dock() else "G   ·   Find Orrery Annex"),"Annex handoff "+line)
+	if direction==-1:
+		var near := g._service_dock() or here().distance_to(c.SITE)<3.5
+		return require(line==("Sweep gold stars   0%" if near else "G   ·   Find gold stars"),"clock handoff "+line)
+	return true
+
+func handoff(direction: int) -> bool:
+	chapter(order+" | remaining objective and reload")
+	orient(Vector3(0,0.1,6.7))
+	await advance(18)
+	if not links(direction):
+		return false
+	mark("dock")
+	if not await reopen("first discovery") or not links(direction):
+		return false
+	orient(Vector3(0,0.1,6.7))
+	await advance(15)
+	mark("dock-reopen")
+	if not await walk_to(Vector2(0,4.4)):
+		return false
+	orient(Vector3(0,0.1,6.7))
+	await advance(18)
+	if not require(not g._service_dock(),"undocked") or not links(direction):
+		return false
+	mark("reverse")
+	if direction==-1:
+		if not await walk_to(Vector2(0,1.82)) or not links(direction):
+			return false
+	var before := balance()
+	var guide_origin := g.eye.position
+	orient(g.eye.position+Vector3.RIGHT)
+	tap(KEY_G)
+	await advance(14)
+	if not require(not g.service.inside and balance()==before,"G away from entrance is guidance only"):
+		return false
+	var look := -g.eye.basis.z
+	if direction==1:
+		if not require(look.dot(guide_origin.direction_to(Vector3(0,1.4,8)))>0.99999,"G toward dock"):
+			return false
+	else:
+		var nearest := Vector3.INF
+		var distance := INF
+		for cell in g.field.centers.size():
+			var p := g.field.centers[cell]
+			if not g.field.remaining[cell] or p.distance_squared_to(Vector2(0,5.65))>0.52*0.52:
+				continue
+			var top := Vector3(p.x,(g.field.remaining[cell]-0.25)*g.field.rise,p.y)
+			var d := guide_origin.distance_squared_to(top)
+			if d<distance:
+				distance = d
+				nearest = top
+		if not require(nearest.is_finite() and look.dot(guide_origin.direction_to(nearest))>0.99999,"G toward nearest occupied star"):
+			return false
+	mark("guided")
+	return await walk_to(Vector2(0,8))
+
+func wake() -> bool:
+	chapter(order+" | sweep the live gold stars")
+	var c := g.orbital_clock
+	var before := g.tour.removed
+	var still := c.inner_orbit.transform
+	orient(Vector3(0,0.0,5.65))
+	await advance(16)
+	mark("stars")
+	if not require(not c.awake and still==c.inner_orbit.transform and c.sparks.visible,"dormant until swept"):
+		return false
+	primary(true)
+	for i in 480:
+		if failed or c.awake:
+			break
+		if g.cooldown<=DT+0.000001:
+			var best := -1
+			for cell in c.cells:
+				if g.field.remaining[cell]>0 and (best<0 or g.field.remaining[cell]>g.field.remaining[best]):
+					best = cell
+			if best>=0:
+				var p := g.field.centers[best]
+				orient(Vector3(p.x,g.field.height(p),p.y))
+		await advance()
+	primary(false)
+	if not require("Planets in motion" in g.notice and ("Clock linked" in g.notice)==g.service.claimed,"clock handoff receipt"):
+		return false
+	if not require(c.awake and c.seal.visible and not c.sparks.visible and g.tour.removed>before
+			and g.tour.bin==g.tour.removed and g.tour.cash==0,"clock on actual paid paper") or not persisted("disc wake"):
+		return false
+	for cell in c.cells:
+		if not require(g.field.remaining[cell]==0,"awake with no surviving marked paper"):
+			return false
+	await advance(12)
+	mark("disc")
+	var a := c.inner_orbit.transform
+	var b := c.outer_orbit.transform
+	orient(Vector3(0,5.65,-9.75))
+	await advance(40)
+	mark("planets")
+	return require(a!=c.inner_orbit.transform and b!=c.outer_orbit.transform,"clock animates after activation")
+
+func board() -> bool:
+	if not require(g._service_dock() and not g.service.inside,"board from dock"):
+		return false
+	tap(KEY_G)
+	await advance(9)
+	var v := g.service
+	return require(v.inside and g.eye.global_position.distance_to(ANNEX+Vector3.UP*1.64)<0.01
+			and v.space.get_script()==preload("res://game/scale/orbital_passage.gd")
+			and v.sites==LABS and v.space.discovery()==LENS and v.title=="Orrery Annex"
+			and v.prize=="Gravity Lens" and v.reward=="Shockwave +1 m","G boards the real Orrery Annex")
+
+func leave_unchanged(pose: Transform3D, values: Array) -> bool:
+	tap(KEY_G)
+	if not require(not g.service.inside and g.eye.transform.is_equal_approx(pose),"exact return pose"):
+		return false
+	await advance(16)
+	return require(balance()==values,"no service credits") and persisted("return to Pavilion")
+
+func inspect_lens(replay: bool) -> bool:
+	var seq := g.tour.generation
+	var before := balance()
+	tap(KEY_I if replay else KEY_E)
+	await advance(32)
+	if not require(g.finds.current!=null and g.finds.current.opened and not g.playing
+			and g.service.claimed and not g.service.space.get_node("Discovery").visible
+			and g.tour.generation==seq+(0 if replay else 1)
+			and is_equal_approx(g._shock_radius(),baseline+1.0) and balance()==before,
+			"earned Lens, exactly one persistent upgrade") or not persisted("inspection"):
+		return false
+	var card := g.finds.current
+	var labels := {}
+	for label: Label in card.panel.find_children("*","Label",true,false):
+		if label.is_visible_in_tree():
+			labels[String(label.theme_type_variation)] = label.text
+	var original := g.service.space.get_node("Discovery") as MeshInstance3D
+	var models := card.pivot.find_children("*","MeshInstance3D",true,false)
+	if not require(labels.get("Display")=="Gravity Lens" and labels.get("Heading")=="Shockwave +1 m"
+			and "Pavilion" in str(labels.get("BodyDark",""))
+			and models.size()==1 and original!=null and original.mesh!=null
+			and (models[0] as MeshInstance3D).mesh==original.mesh and (models[0] as MeshInstance3D).is_visible_in_tree(),
+			"turntable title, benefit, detail and actual Lens mesh"):
+		return false
+	var yaw := card.yaw
+	for i in 4:
+		tap(KEY_RIGHT)
+		await advance(2)
+	if not require(absf(g.finds.current.yaw-yaw)>0.1,"turnable discovery"):
+		return false
+	mark("inspect-again" if replay else "inspect")
+	tap(KEY_ENTER)
+	await advance(8)
+	return require(g.playing and not g.finds.current and g.service.inside,"dismiss back to Annex")
+
+# The locked and open challenges start at the same deck origin. Use the
+# normal 3.4 m/s walk for 32 ticks (1.81 m attempted), straight down -Z.
+func bridge(opened: bool) -> bool:
+	var v := g.service
+	var start := here()
+	var before := balance()
+	var labs := v.live.duplicate()
+	if not require(v.inside and start.length()<0.11 and v.walkable(v.space.discovery())==opened,"bridge start"):
+		return false
+	orient(g.eye.position+Vector3(0,-0.35,-1))
+	key(KEY_W,true)
+	var stop := Vector2.ZERO
+	var stayed := true
+	for i in 32:
+		await advance()
+		if i==23:
+			stop = here()
+		stayed = stayed and v.inside and v.walkable(here()) and absf(here().x-start.x)<0.01
+	key(KEY_W,false)
+	var end := here()
+	print("BRIDGE ",order," open=",opened," from=",start," at24=",stop," at32=",end)
+	if not require(stayed and balance()==before and labs==v.live,"bridge stayed on deck without collection"):
+		return false
+	if opened:
+		return require(absf(end.y-start.y+32.0*3.4*DT)<0.01 and end.y < -1.6,"unobstructed central span")
+	return require(end.y>=-1.10001 and end.y < -1.03 and end.distance_to(stop)<0.001,"closed barrier stopped W")
+
+func annex() -> bool:
+	chapter(order+" | board and clear three labs")
+	var before := balance()
+	var pose := g.eye.transform
+	var mask := g.field.remaining.duplicate()
+	if not await board():
+		return false
+	var v := g.service
+	if not require(not v.claimed and not v.walkable(v.space.discovery())
+			and v.live==PackedInt32Array([640,640,640]) and v.prize=="Gravity Lens","unearned bridge locked"):
+		return false
+	if not annex_hud("Clear three star labs   0/3",["F","Track","G","Return"]):
+		return false
+	mark("board")
+	chapter(order+" | press against the closed bridge")
+	if not await bridge(false) or not await walk_to(Vector2.ZERO):
+		return false
+	var collected := 0
+	var turns := [Vector2(-6,0),Vector2(-6,-11),Vector2(6,-11)]
+	for i in 3:
+		if not await follow_f(turns[i]):
+			return false
+		if not await along_deck(LABS[i],1.45):
+			return false
+		# Look across each platform from the same walking stance as the pull.
+		chapter(order+" | observation deck "+str(i+1))
+		orient(v.point(i)+Vector3.UP*1.2)
+		await advance(14)
+		mark("instrument-"+str(i+1))
+		await advance(22)
+		orient(v.point(i))
+		await advance(5)
+		if not require(v.target(g.eye,g._brush_reach(false))==i,"line of sight to lab "+str(i)):
+			return false
+		primary(true)
+		for frame in 150:
+			if failed or v.live[i]==0:
+				break
+			var old := v.live[i]
+			await advance()
+			collected += old-v.live[i]
+		primary(false)
+		await advance(9)
+		if not require(v.live[i]==0 and v.live.count(0)==i+1 and not v.claimed
+				and v.space.lab_lit==(2<<i)-1 and v.walkable(v.space.discovery())==(i==2)
+				and is_equal_approx(g._shock_radius(),baseline) and balance()==before,"lab unlock "+str(i)) or not persisted("lab "+str(i)):
+			return false
+		mark("lab-"+str(i+1))
+	chapter(order+" | Gravity Lens from unlocked bridge")
+	if not require(collected==1920 and g.field.remaining==mask,"1,920 lab scraps, Pavilion untouched"):
+		return false
+	# Leave the Lens unclaimed. Exercise the loaded, already open bridge
+	# before the first E, rather than assuming three lit labs grant a Lens.
+	if not await leave_unchanged(pose,before) or not await reopen("open bridge without Lens"):
+		return false
+	pose = g.eye.transform
+	if not await board():
+		return false
+	v = g.service
+	if not require(v.live.count(0)==3 and not v.claimed and v.space.lab_lit==7
+			and v.space.get_node("Discovery").is_visible_in_tree()
+			and is_equal_approx(g._shock_radius(),baseline) and g.field.remaining==mask,
+			"restored bridge open without a free Lens"):
+		return false
+	chapter(order+" | same walk onto the unlocked bridge after reload")
+	if not await bridge(true):
+		return false
+	if not annex_hud("Find Gravity Lens",["F","Track","G","Return"]) or not await follow_f(LENS,true):
+		return false
+	if not await walk_to(Vector2(0,-4.23)):
+		return false
+	var at := Vector2(v.space.discovery())
+	orient(v.to_global(Vector3(at.x,1.0,at.y)))
+	await advance(15)
+	if not require(v.can_claim(g.eye.position) and v.space.get_node("Discovery").is_visible_in_tree(),"Lens visible in reach"):
+		return false
+	if not annex_hud("Find Gravity Lens",["E","Take Gravity Lens"]) or not require(
+			(v.space.get_node("Discovery") as MeshInstance3D).global_position.distance_to(ANNEX+Vector3(0,1,-5.5))<0.01,"Lens reached on bridge"):
+		return false
+	mark("lens")
+	if not await inspect_lens(false):
+		return false
+	var seq := g.tour.generation
+	tap(KEY_E)
+	await advance(5)
+	if not require(not g.finds.current and v.inside and not v.can_claim(g.eye.position)
+			and g.tour.generation==seq and g.field.remaining==mask and balance()==before,"repeat E no duplicate"):
+		return false
+	if not await walk_to(Vector2.ZERO) or not await leave_unchanged(pose,before):
+		return false
+	if not require(g.field.remaining==mask and g.service.claimed,"crossed back with the exact paid field"):
+		return false
+	if not require(("Clock linked" if g.orbital_clock.awake else "Lens fitted") in g.notice,"Lens return receipt"):
+		return false
+	mark("return")
+	return true
+
+func settled() -> bool:
+	return require(g.orbital_clock.awake and g.service.claimed and g.service.live.count(0)==3
+			and is_equal_approx(g._shock_radius(),baseline+1.0),"both discoveries still owned") and links(0)
+
+func cast_and_bank() -> bool:
+	chapter(order+" | earn charge, cast with Lens, deposit once")
+	# Reload clears transient charge. Fill it through paid primary collection.
+	primary(true)
+	for i in 255:
+		if failed or g.charge>=g._charge_cost():
+			break
+		if g.cooldown<=DT+0.000001:
+			tap(KEY_F)
+		await advance()
+	primary(false)
+	if not require(g.charge==g._charge_cost() and g.tour.bin==g.tour.removed and g._near_station(),"earned single charge at dock"):
+		return false
+	tap(KEY_F)
+	await advance(8)
+	var start := g.tour.removed
+	tap(KEY_Q)
+	if not require(g.tour.removed>start and g.charge==0 and g.pulse_time>0
+			and is_equal_approx(g.pull_radius,baseline+1.0),"live widened burst"):
+		return false
+	var burst := g.tour.removed-start
+	await advance(12)
+	mark("burst")
+	await advance(28)
+	billed = int(g.tour.removed/1000)
+	tap(KEY_E)
+	await advance(6)
+	if not require(billed>0 and g.tour.cash==billed and g.tour.bin==0,"Pavilion payout once") or not persisted("deposit"):
+		return false
+	totals[order] = {"removed":g.tour.removed,"cash":billed,"service_scraps":1920,"radius":g.pull_radius,
+			"burst":burst,"columns":String(g.field.snapshot().columns).sha256_text()}
+	return true
+
+func journey(first: String) -> bool:
+	order = first
+	chapter(order+" | staged rank 4, fresh 60M, Shockwave IV")
+	if not fresh() or not load_room():
+		return false
+	await advance(20)
+	baseline = g._shock_radius()
+	if not require(is_equal_approx(baseline,5.0) and not g.orbital_clock.awake and not g.service.claimed
+			and balance()==[0,60000000,0,0,0],"fresh clean ledger") or not links(0):
+		return false
+	mark("entry")
+	if first=="clock":
+		if not await wake() or not await handoff(1) or not await annex():
+			return false
+	else:
+		if not await annex() or not await handoff(-1) or not await wake():
+			return false
+	if not settled() or not await reopen("both complete") or not settled():
+		return false
+	chapter(order+" | completed jobs stay completed on replay")
+	var pose := g.eye.transform
+	var before := balance()
+	if not await board():
+		return false
+	if not require(g.service.space.lab_lit==7 and g.service.walkable(g.service.space.discovery())
+			and not g.service.space.get_node("Discovery").visible,"earned bridge, no second prize"):
+		return false
+	if not annex_hud("Shockwave +1 m",["I","Inspect","G","Return"]):
+		return false
+	if not await inspect_lens(true) or not await leave_unchanged(pose,before) or not settled():
+		return false
+	mark("complete")
+	if not await cast_and_bank() or not await reopen("paid") or not settled():
+		return false
+	tap(KEY_E)
+	await advance(10)
+	if not require(g.tour.bin==0 and g.tour.cash==billed and g.tour.tip_tenths==0,"empty unload after reload"):
+		return false
+	mark("paid")
+	g.free()
+	await get_tree().process_frame
+	return true
+
+func run():
+	print("STAGED two Pavilion starts, rank 4 skills 1/2/1, four previous medals, Shockwave IV, Fast Motor II, Motor 0. All other actions synthetic input. One manual 60Hz gameplay tick per observed draw.")
+	for first in ["clock","lens"]:
+		if not await journey(first):
+			if not failed:
+				fail("aborted "+first)
+			return
+	if not require(shots.size()==44,"all both-order frames"):
+		return
+	var out := FileAccess.open(folder+"/orbital.json",FileAccess.WRITE)
+	if not require(out!=null,"create receipt"):
+		return
+	out.store_line(JSON.stringify({"staged":true,"low":OS.get_cmdline_user_args().has("--low"),"ticks":ticks,
+			"checks":checks,"totals":totals,"shots":shots,"issues":[]}))
+	out.close()
+	if not failed and safe():
+		print("ORBITAL PASS ",checks," checks ",ticks," ticks ",JSON.stringify(totals))
+		get_tree().quit(0)
+	else:
+		fail("last window check")

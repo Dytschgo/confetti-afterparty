@@ -1,0 +1,330 @@
+extends Node
+## Staged ledger and column mask, then G/F/R/W/LMB synthetic inputs only.
+const Game = preload("res://game/scale/grand_tour.gd")
+const Tour = preload("res://game/scale/tour.gd")
+const DT := 1.0/60.0
+var g: Game
+var folder: String
+var failed := false
+var ticks := 0
+var started := 0
+
+func _ready():
+	var args := OS.get_cmdline_user_args()
+	if args.is_empty() or DisplayServer.get_name()!="Windows" or AudioServer.get_driver_name()!="Dummy" or not OS.has_feature("template") or not ProjectSettings.get_setting("display/window/size/no_focus",false):
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/")
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not safe() or not folder.is_absolute_path() or not DirAccess.dir_exists_absolute(folder) or DirAccess.dir_exists_absolute(folder+"/isolated") or FileAccess.file_exists(folder+"/000000.jpg"):
+		get_tree().quit(2)
+		return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 60
+	get_tree().set_meta("tour_settings",{"low_graphics":args.has("--low") or folder.contains("low")})
+	started = Time.get_ticks_msec()
+	run.call_deferred()
+
+func safe() -> bool:
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED
+
+func fail(reason: String):
+	failed = true
+	printerr("LOCATOR FAILED ",reason," at tick ",ticks)
+	get_tree().quit(1)
+
+func chapter(title: String):
+	print("CHAPTER ",title," at tick ",ticks," wall_ms ",Time.get_ticks_msec()-started)
+
+
+# Grab the last fully drawn frame without holding the action for extra ticks.
+func snap(id: String):
+	var image := get_viewport().get_texture().get_image()
+	if not safe() or image.save_png(folder+"/"+id+".png")!=OK:
+		fail("capture "+id)
+	print("SNAP ",id," ",image.get_size())
+
+func advance(n := 1):
+	for i in n:
+		if failed:
+			return
+		if not safe() or Time.get_ticks_msec()-started > 115000:
+			fail("window guard or time bound")
+			return
+		if g.playing:
+			g.automated = false
+			g._physics_process(DT)
+			g.automated = true
+		ticks += 1
+		await RenderingServer.frame_post_draw
+
+func send(event: InputEvent):
+	g.automated = g.finds.current != null
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+	g.automated = true
+
+func key(code: Key, pressed: bool):
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = pressed
+	send(e)
+
+func tap(code: Key):
+	key(code,true)
+	key(code,false)
+
+func suction(down: bool):
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = down
+	send(e)
+
+
+const Field = preload("res://game/scale/field.gd")
+var pin: Node2D
+var single := -1
+var staged := 0
+
+func bank(t: Tour, count: int) -> bool:
+	while count > 0:
+		var portion := mini(count,t.capacity())
+		if not t.collect(portion):
+			return false
+		t.unload()
+		count -= portion
+	return true
+
+func fixture() -> bool:
+	var t := Tour.new()
+	t.root = folder+"/isolated/winter"
+	if not bank(t,t.total()) or not t.advance(2):
+		return false
+	var f := Field.new()
+	if not f.setup(t.total(),t.seed_value(),{},true,true):
+		return false
+	single = Field.cell_at(5.55,0.35)
+	for c in Field.CELLS:
+		var d := f.centers[c].distance_to(Vector2(2.15,-0.85))
+		# Clamp down only. Even the last loose scrap retains its original ID.
+		var keep := 1 if c == single else roundi(68.0*(1.0-smoothstep(0.31,0.51,d)))
+		f.remaining[c] = mini(f.remaining[c],keep)
+		staged += f.remaining[c]
+	f.live_count = staged
+	if f.remaining[single]!=1 or staged <= t.power()+1 or staged > 8000:
+		return false
+	if not bank(t,t.total()-staged) or not t.save(f.snapshot()):
+		return false
+	print("STAGED ledger-only Sunrise full clear + Deep bin, Winter mask kept ",staged," last cell ",single)
+	g = Game.new()
+	g.automated = true
+	g.origin_path = t.root
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	if not g.ready_to_save or not g.playing or g.garden_pass==null or g.tour.stage!=1 or g.tour.rank!=1 or g.tour.skills[2]!=1 or g.tour.bin or g.field.live_count!=staged or g.field.remaining!=f.remaining or g.low!=OS.get_cmdline_user_args().has("--low"):
+		return false
+	for node in g.find_children("*","Node2D",true,false):
+		if node.has_method("focus") and node.has_method("advance") and node.has_method("clear"):
+			pin = node as Node2D
+			break
+	return is_instance_valid(pin)
+
+func count_state() -> Array:
+	return [g.field.live_count,g.field.pulse,g.tour.removed,g.tour.bin,g.tour.cash,g.charge,g.field.remaining.duplicate()]
+
+func gone() -> bool:
+	return not pin.visible and pin.get("column")==-1
+
+func anchored(c: int,allow_cover:=false) -> bool:
+	if c<0 or pin.get("column")!=c or g.field.remaining[c]<1:
+		return false
+	# The number has priority over the decoration until it fades. An invisible
+	# pin is only valid when all three parts are accounted for.
+	if not pin.is_visible_in_tree() and not (allow_cover and not pin.get("parts") and g.reticle.modulate.a>0.0):
+		return false
+	var pos := g.field.centers[c]
+	var point := Vector3(pos.x,minf(g.eye.position.y,g.field.remaining[c]*g.field.rise),pos.y)
+	return pin.position.distance_to(g.eye.unproject_position(point))<1.0 and pin.get("_low")==g.low and pin.get("_near")== (g.eye.position.distance_to(point)<=g._brush_reach(false))
+
+func locate() -> bool:
+	var before := count_state()
+	var target := g.field.nearest(g.eye.position)
+	var c := Field.cell_at(target.x,target.z)
+	tap(KEY_F)
+	await advance()
+	print("F tick=",ticks," live=",g.field.live_count," cell=",c," target=",target," m=",g.eye.position.distance_to(target)," pin=",pin.position," near=",pin.get("_near"))
+	return not failed and before==count_state() and anchored(c) and (-g.eye.basis.z).dot(g.eye.position.direction_to(target))>0.99999 and g.garden_pass.guide_side<0
+
+func approach(id: String) -> bool:
+	var before := count_state()
+	var active := int(pin.get("column"))
+	key(KEY_W,true)
+	for i in 170:
+		if failed or g.eye.position.distance_to(g.field.nearest(g.eye.position))<=3.2:
+			break
+		await advance()
+		if i==29:
+			snap(id+"-walking")
+	key(KEY_W,false)
+	await advance(3)
+	if failed or before!=count_state() or g.eye.position.distance_to(g.field.nearest(g.eye.position))>3.25 or pin.get("column")!=active:
+		return false
+	if not await locate():
+		return false
+	await advance(20)
+	var hit := g.field.aim(g.eye.position,-g.eye.basis.z,g._brush_reach(false))
+	snap(id+"-in-range")
+	return pin.get("_near")==true and hit.is_finite() and g.aim_indicator.visible and g.aim_indicator.position.distance_to(hit)<0.002
+
+func clear_label() -> bool:
+	var label: Label = g.reticle
+	if not label.is_visible_in_tree() or label.modulate.a <= 0.0 or label.text.is_empty():
+		return false
+	var size := label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size"))
+	var rect := label.get_global_rect()
+	var footprint := Rect2(Vector2(rect.get_center().x-size.x*0.5,rect.position.y),size).grow(4.0+label.get_theme_constant("outline_size"))
+	for bit in [1,2,4]:
+		if int(pin.get("parts")) & bit:
+			var part: Rect2 = pin.call("_bounds",bit)
+			if footprint.intersects(Rect2(pin.position+part.position*pin.scale,part.size*pin.scale)):
+				return false
+	return true
+
+func pulse(id: String) -> bool:
+	var prior := g.field.live_count
+	var prior_pulse := g.field.pulse
+	var c := int(pin.get("column"))
+	var was := g.field.remaining[c]
+	suction(true)
+	await advance()
+	suction(false)
+	if failed or g.field.pulse!=prior_pulse+1 or g.field.live_count>=prior:
+		return false
+	if g.field.live_count>0 and (not g.aim_indicator.visible or g.aim_indicator.position.distance_to(g.field.last_hit)>0.002):
+		return false
+	if g.field.remaining[c]==0 and not gone():
+		return false
+	if id=="08-partial" and not clear_label():
+		fail("ticket interferes with the pickup number")
+		return false
+	if id!="":
+		snap(id+"-hit")
+	await advance(10)
+	var left := g.field.remaining[c]
+	print("PULL tick=",ticks," live=",g.field.live_count," tracked=",c," before=",was," now=",left," bag=",g.tour.bin)
+	if id!="":
+		snap(id+"-flight")
+	return (gone() if left==0 else anchored(c,true)) and left<was and g.tour.bin+g.field.live_count==staged and g.tour.removed+g.field.live_count==g.tour.total()
+
+func run():
+	if not fixture():
+		fail("staged Winter fixture or locator unavailable")
+		return
+	chapter("Winter Garden | synthetic keys, staged near-clear")
+	await advance(65)
+	var first := g.field.nearest(g.eye.position)
+	var distance := first.distance_to(g.eye.position)
+	var c := Field.cell_at(first.x,first.z)
+	var before := count_state()
+	if distance<8.0 or distance>10.0 or single==c or not gone():
+		fail("distant heap or stale pin")
+		return
+	snap("01-entry")
+	tap(KEY_G)
+	await advance(36)
+	snap("02-before-F-arch")
+	if g.garden_pass.guide_side<0:
+		fail("arch not guided")
+		return
+	chapter("F | replace the arch, leave the paper untouched")
+	if not await locate():
+		fail("F did not isolate the nearest heap")
+		return
+	snap("03-first-tick")
+	var place := pin.position
+	var turn := g.eye.transform
+	var idle_glyph := PackedByteArray()
+	for i in 150:
+		await advance()
+		if failed or not anchored(c) or not pin.position.is_equal_approx(place) or not g.eye.transform.is_equal_approx(turn) or pin.modulate.a<0.999:
+			fail("idle drift or early fade")
+			return
+		if i in [32,115]:
+			snap("04-static-"+str(i))
+			if g.low:
+				# Sample the core of the ticket fold, excluding moving scenery.
+				var image := get_viewport().get_texture().get_image()
+				var core := image.get_region(Rect2i(image.get_size()/2+Vector2i(-3,-48),Vector2i(6,6))).get_data()
+				if i==115 and core!=idle_glyph:
+					fail("Low ticket core changed while idle")
+					return
+				idle_glyph = core
+	await advance(50)
+	snap("05-timeout")
+	if not gone() or count_state()!=before or not await locate():
+		fail("timeout or first reacquisition")
+		return
+	chapter("R | redirect to station")
+	tap(KEY_R)
+	await advance(3)
+	snap("06-station")
+	if not gone() or g.garden_pass.guide_side>=0 or count_state()!=before or (-g.eye.basis.z).dot(g.eye.position.direction_to(g.station.slot))<0.99999:
+		fail("R left stale direction")
+		return
+	await advance(25)
+	chapter("F and walk | reach and reticle")
+	if not await locate() or not await approach("07-heap"):
+		fail("approach and refocus")
+		return
+	var dot := g.hud.get_node_or_null("AimSocket/AimPip") as ColorRect
+	if dot==null or not dot.is_visible_in_tree() or dot.get_global_rect().get_center().distance_to(g.eye.get_viewport().get_visible_rect().get_center())>1.0:
+		fail("aim pip not centered")
+		return
+	chapter("One press | surface changes beneath the marker")
+	if not await pulse("08-partial") or g.field.live_count<=1 or g.field.remaining[single]!=1:
+		fail("partial take")
+		return
+	await advance(24)
+	snap("09-settled")
+	if not anchored(int(pin.get("column"))):
+		fail("marker failed to return after pickup faded")
+		return
+	for i in 12:
+		if g.field.live_count==1:
+			break
+		if not await locate() or not await pulse("") or g.field.remaining[single]!=1:
+			fail("residual heap")
+			return
+	if g.field.live_count!=1:
+		fail("single scrap not isolated")
+		return
+	await advance(30)
+	snap("10-last-before")
+	chapter("One scrap | F, walk, vacuum")
+	if not await locate() or pin.get("column")!=single:
+		fail("final direction")
+		return
+	await advance(24)
+	snap("11-last-F")
+	if not await approach("12-last") or not await pulse("13-final"):
+		fail("single pickup")
+		return
+	await advance(40)
+	snap("14-clear")
+	var disk := Tour.new()
+	if g.save_failed or not disk.restore(g.origin_path) or disk.removed!=disk.total() or disk.bin!=staged or disk.saved_field.get("live",-1)!=0 or not gone() or g.aim_indicator.visible:
+		fail("perfect-clear checkpoint")
+		return
+	var end := count_state()
+	tap(KEY_F)
+	await advance(31)
+	if not gone() or count_state()!=end or failed:
+		fail("empty F")
+		return
+	snap("15-empty-F")
+	if failed:
+		return
+	print("LOCATOR PASS ",ticks," low=",g.low," collected=",staged," pulses=",g.field.pulse)
+	g.free()
+	get_tree().quit(0)

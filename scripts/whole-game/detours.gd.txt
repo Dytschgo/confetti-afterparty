@@ -1,0 +1,358 @@
+extends Node
+## Private packaged autoload. STAGED fresh contract, earned kit, camera stands
+## and reticle aim per room, plus the optional Foundry marker. No pre-cleared
+## columns, direct inventory adjustments, fake discoveries or fabricated sales.
+const Game = preload("res://game/scale/grand_tour.gd")
+const Tour = preload("res://game/scale/tour.gd")
+const DT := 1.0/60.0
+var g: Game
+var folder: String
+var failed := false
+var ticks := 0
+var started := 0
+
+func _ready():
+	var args := OS.get_cmdline_user_args()
+	if args.is_empty() or DisplayServer.get_name()!="Windows" or AudioServer.get_driver_name()!="Dummy" or not OS.has_feature("template") or not ProjectSettings.get_setting("display/window/size/no_focus",false):
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/")
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not safe() or not folder.is_absolute_path() or not DirAccess.dir_exists_absolute(folder) or DirAccess.dir_exists_absolute(folder+"/isolated") or FileAccess.file_exists(folder+"/000.jpg"):
+		get_tree().quit(2)
+		return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 60
+	get_tree().set_meta("tour_settings",{"low_graphics":args.has("--low") or folder.contains("low")})
+	started = Time.get_ticks_msec()
+	run.call_deferred()
+
+func safe() -> bool:
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED
+
+func fail(reason: String):
+	failed = true
+	printerr("DETOURS FAILED ",reason," at tick ",ticks)
+	get_tree().quit(1)
+
+func chapter(title: String):
+	print("CHAPTER ",title," at tick ",ticks," wall_ms ",Time.get_ticks_msec()-started)
+
+func snap(id: String):
+	for i in 6:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var image := get_viewport().get_texture().get_image()
+	if not safe() or image.save_png(folder+"/"+id+".png")!=OK:
+		fail("capture "+id)
+	print("SNAP ",id," ",image.get_size())
+
+func advance(n := 1):
+	for i in n:
+		if failed:
+			return
+		if not safe() or Time.get_ticks_msec()-started > 115000:
+			fail("window guard or time bound")
+			return
+		if g.playing:
+			g.automated = false
+			g._physics_process(DT)
+			g.automated = true
+		ticks += 1
+		await RenderingServer.frame_post_draw
+
+func send(event: InputEvent):
+	# Dismissing a turntable can call _resume(), so that input must stay automated.
+	g.automated = g.finds.current != null
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+	g.automated = true
+
+func tap(code: Key):
+	for down in [true,false]:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.physical_keycode = code
+		e.pressed = down
+		send(e)
+
+func suction(down: bool):
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = down
+	send(e)
+
+func stand(p: Vector2):
+	g.fall_speed = 0.0
+	g.eye.position = Vector3(p.x,1.64+g.field.footing(p),p.y)
+	g.eye.rotation = Vector3(-0.21,0,0)
+
+func overhead(p: Vector2):
+	stand(p)
+	g.eye.rotation.x = -1.56
+
+func open_stage(stage: int) -> bool:
+	var seed := Tour.new()
+	seed.root = folder+"/isolated/stage-"+str(stage)
+	seed.stage = stage
+	seed.rank = mini(stage,5)
+	seed.skills = [mini(2,seed.rank),clampi(seed.rank-2,0,2),maxi(0,seed.rank-4)]
+	seed.motor = 4
+	seed.medals = (1<<stage)-1
+	seed.upgrades.bag = 4
+	seed.upgrades.shock = 4
+	if not seed.save({}):
+		return false
+	if stage==6:
+		var marker := FileAccess.open(seed.root+"/foundry-bays.opt-in",FileAccess.WRITE)
+		if not marker:
+			return false
+		marker.close()
+	g = Game.new()
+	g.automated = true
+	g.origin_path = seed.root
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	return g.playing and g.tour.stage==stage and g.tour.removed==0 and g.ready_to_save
+
+func gallery():
+	chapter("Room 101 | uncover the key")
+	tap(KEY_I)
+	await advance(30)
+	var point: Vector2 = g.field.centers[g.lost_key.cell]
+	overhead(point)
+	suction(true)
+	for frame in 180:
+		if g.finds.current:
+			break
+		await advance()
+	suction(false)
+	if not g.field.lost_key or not g.finds.current:
+		fail("key pickup")
+		return
+	await advance(36)
+	await snap("0-room101")
+	tap(KEY_ENTER)
+	await advance(4)
+	if not g.playing:
+		fail("key dismissal")
+		return
+	chapter("Incident gallery | staged aisle stands")
+	for i in 3:
+		var art := g.gallery.panels[i].global_position
+		stand(Vector2(16.25,art.z))
+		g.eye.look_at(art)
+		await advance(14)
+		tap(KEY_E)
+		await advance(30)
+		await snap("0-portrait-%d"%i)
+	if g.gallery.inspected!=7 or not g.gallery_bonus:
+		fail("gallery reward")
+		return
+	overhead(Vector2(4.0,-4.0))
+	var previous := g.tour.removed
+	tap(KEY_Q)
+	await advance(12)
+	await snap("0-case-shock")
+	await advance(30)
+	if g.gallery_bonus or g.tour.removed<=previous:
+		fail("case shockwave")
+
+func winter():
+	chapter("Glasshouse Express | first ride and return")
+	stand(Vector2(-3.71,8.56))
+	g.eye.look_at(Vector3(-3.71,1.7,10.52))
+	await advance(32)
+	await snap("1-arch")
+	tap(KEY_G)
+	await advance(34)
+	await snap("1-north")
+	if not g.garden_pass.discovered or g.charge!=g._charge_cost() or g.eye.position.z>0:
+		fail("first ride")
+		return
+	stand(Vector2(-7.43,-8.59))
+	g.eye.look_at(Vector3(-7.43,1.7,-10.52))
+	tap(KEY_G)
+	await advance(32)
+	await snap("1-station")
+	if g.eye.position.z<0 or g.charge!=g._charge_cost():
+		fail("return ride")
+
+func ocean():
+	chapter("Ocean Terminal | two paid dispatches")
+	for side in [0,1]:
+		var s := -1 if side==0 else 1
+		var z := s*1.83
+		overhead(Vector2(s*7.5,z))
+		suction(true)
+		await advance(34)
+		suction(false)
+		var before := g.tour.cash
+		var due := g.tour.pending_cash()
+		tap(KEY_G)
+		await advance(33)
+		stand(Vector2(s*10.44,z))
+		g.eye.look_at(g.port_dispatch.target(side))
+		await advance(24)
+		await snap("2-chute-%d"%side)
+		tap(KEY_G)
+		await advance(10)
+		await snap("2-send-%d"%side)
+		tap(KEY_G)
+		await advance(60)
+		if due<=0 or g.tour.bin!=0 or g.tour.cash!=before+due:
+			fail("chute payment %d"%side)
+			return
+		print("DISPATCH ",side," paid ",due)
+
+func neon():
+	chapter("Neon Arena | 24 consecutive sweeps")
+	overhead(Vector2(-6,6))
+	suction(true)
+	for i in 280:
+		if g.arena_show.discovered:
+			break
+		if g.cooldown<=DT+0.000001:
+			var hit := g.field.nearest(g.eye.position)
+			if hit.is_finite():
+				overhead(Vector2(hit.x,hit.z))
+		await advance()
+	suction(false)
+	if not g.arena_show.discovered:
+		fail("arena streak "+str(g.arena_show.hits))
+		return
+	await snap("3-encore")
+	stand(Vector2(0,-4.5))
+	g.eye.look_at(Vector3(0,5.72,-10.39))
+	await advance(28)
+	await snap("3-scoreboard")
+	await advance(36)
+
+func orrery():
+	chapter("Orbital clock | clear marked columns")
+	suction(true)
+	for frame in 600:
+		if g.orbital_clock.awake:
+			break
+		if g.cooldown<=DT+0.000001:
+			var best := -1
+			for c in g.orbital_clock.cells:
+				if g.field.remaining[c]>0 and (best<0 or g.field.remaining[c]>g.field.remaining[best]):
+					best = c
+			if best>=0:
+				overhead(g.field.centers[best])
+		await advance()
+	suction(false)
+	if not g.orbital_clock.awake:
+		fail("orbital disc")
+		return
+	await advance(26)
+	await snap("4-disc")
+	stand(Vector2(0,-4.7))
+	g.eye.look_at(Vector3(0,5.65,-9.75))
+	await advance(48)
+	await snap("4-orrery")
+	await advance(48)
+
+func polar():
+	chapter("Aurora | shelf crossing and wind station")
+	stand(Vector2(3.71,8.55))
+	g.eye.look_at(Vector3(3.71,1.8,10.2))
+	await advance(34)
+	tap(KEY_G)
+	if not g._on_ice():
+		fail("shelf crossing")
+		return
+	await advance(40)
+	await snap("5-shelf")
+	g.eye.position = g.polar.ORIGIN+Vector3(8,1.64,-15.8)
+	tap(KEY_F)
+	await advance(32)
+	tap(KEY_E)
+	await advance(40)
+	await snap("5-wind")
+	if not g.polar.charged:
+		fail("wind not stored")
+		return
+	g.eye.position = g.polar.ORIGIN+Vector3(0,1.64,24.4)
+	tap(KEY_R)
+	await advance(32)
+	tap(KEY_G)
+	await advance(36)
+	await snap("5-return")
+	if g._on_ice() or g.polar.seconds<57:
+		fail("wind not restored")
+
+func foundry():
+	chapter("Ember | staged shutter variant")
+	if not g.foundry_bays or not g.forge:
+		fail("shutter setup")
+		return
+	var base := g._shock_radius()
+	for i in 3:
+		var point: Vector2 = Game.Forge.SITES[i]
+		chapter("Seal %d | staged stance, held primary"%(i+1))
+		tap(KEY_G)
+		await advance(32)
+		suction(true)
+		for frame in 420:
+			if g.forge.mask & (1<<i):
+				break
+			if g.cooldown<=DT+0.000001:
+				var hit := g.field.nearest(Vector3(point.x,0,point.y))
+				if hit.is_finite():
+					overhead(Vector2(hit.x,hit.z))
+			await advance()
+		suction(false)
+		if g.forge.mask != (1<<(i+1))-1:
+			fail("seal %d mask %d"%[i,g.forge.mask])
+			return
+		await advance(15)
+		await snap("6-seal-%d"%i)
+		if i<2:
+			var wall := 0.0 if i==0 else -4.0
+			stand(Vector2(0,wall+3.6))
+			g.eye.look_at(Vector3(0,3.2,wall))
+			await advance(19)
+			await snap("6-shutter-%d"%i)
+			await advance(54)
+			if not g.foundry_bays.is_open(i):
+				fail("shutter still closed")
+				return
+		else:
+			await advance(35)
+			stand(Vector2(0,-3.4))
+			tap(KEY_G)
+			await advance(46)
+			await snap("6-night-key")
+			await advance(34)
+	if not is_equal_approx(g._shock_radius(),base+1.0):
+		fail("seal bonus")
+
+func run():
+	print("STAGED fresh saves, motor IV, bag IV, Shockwave IV, rank min(stage,5), prior medals, camera stances and aim, Foundry shutter opt-in. Real keyboard and primary input. No pre-clears.")
+	for stage in 7:
+		if not open_stage(stage):
+			fail("load "+str(stage))
+			return
+		chapter(Tour.NAMES[stage])
+		await advance(34)
+		await snap("%d-entry"%stage)
+		match stage:
+			0: await gallery()
+			1: await winter()
+			2: await ocean()
+			3: await neon()
+			4: await orrery()
+			5: await polar()
+			6: await foundry()
+		if failed:
+			return
+		if not g.playing or not g._checkpoint() or g.save_failed or g.field.live_count+g.tour.removed!=g.tour.total():
+			fail("ledger or save "+str(stage))
+			return
+		print("DETOUR ",stage," PASS collected=",g.tour.removed," cash=",g.tour.cash," held=",g.tour.bin)
+		g.free()
+		await get_tree().process_frame
+	print("DETOURS PASS ",ticks," ticks, ",Time.get_ticks_msec()-started," ms")
+	get_tree().quit(0)

@@ -43,7 +43,8 @@
     "camera": "all-axis steady turn with varying pitch",
     "sweeping": "paced rounds of vacuum collection through seeded reachable cleaning points",
     "fan": "normal stage gust plus paper and index updates into the lane",
-    "unloading": "one standard uninterrupted payout near station"
+    "unloading": "one standard uninterrupted payout near station; after sampling ends the driver stays there until payout or a bounded physics-frame timeout",
+    "close_fan": "fixed 3.57 m approach to the running fan after unloading, with 90 settling frames and a close-fan.png capture"
   },
   "anchors": {
     "ready_time_ms": {

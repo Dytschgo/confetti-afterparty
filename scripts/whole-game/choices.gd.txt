@@ -1,0 +1,416 @@
+extends Node
+## Isolated Windows export only. Profiles and poses are staged. The last
+## portrait, last scrap, payment and gate branches use the live game.
+const Game = preload("res://game/scale/grand_tour.gd")
+const Tour = preload("res://game/scale/tour.gd")
+const Field = preload("res://game/scale/field.gd")
+const CANVAS := Rect2(0,0,1280,720)
+var folder := ""
+var g: Game
+var low := false
+var ticks := 0
+var started := 0
+var checks := 0
+var shots := []
+var issues := []
+
+func _ready():
+	var args := OS.get_cmdline_user_args()
+	if args.size()<4 or DisplayServer.get_name()!="Windows" or AudioServer.get_driver_name()!="Dummy" or not OS.has_feature("template") or not ProjectSettings.get_setting("display/window/size/no_focus",false):
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/")
+	low = args.has("--low")
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not safe() or not folder.is_absolute_path() or args[1]!="--save-dir="+folder+"/shift" or not args.has("--record="+folder) or not args.has("--walk="+folder) or not DirAccess.dir_exists_absolute(folder) or DirAccess.dir_exists_absolute(folder+"/isolated") or FileAccess.file_exists(folder+"/000000.jpg") or get_tree().has_meta("express_playtest") or get_tree().has_meta("hotel_fittings"):
+		get_tree().quit(2)
+		return
+	if DirAccess.make_dir_recursive_absolute(folder+"/isolated")!=OK:
+		get_tree().quit(2)
+		return
+	Engine.max_fps = 60
+	get_tree().set_meta("tour_settings",{"low_graphics":low})
+	started = Time.get_ticks_msec()
+	run.call_deferred()
+
+func safe() -> bool:
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED
+
+func _process(_delta):
+	if not safe() or Time.get_ticks_msec()-started>110000:
+		printerr("CHOICES FAILED window guard or timeout")
+		get_tree().quit(1)
+
+func check(ok: bool, reason: String) -> bool:
+	checks += 1
+	if not ok:
+		issues.append(reason)
+		print("CHOICES ISSUE ",reason)
+	return ok
+
+func frames(n: int):
+	for i in n:
+		ticks += 1
+		await RenderingServer.frame_post_draw
+
+func open_profile(id: String) -> bool:
+	if is_instance_valid(g):
+		g.free()
+	g = Game.new()
+	g.automated = true
+	g.origin_path = folder+"/isolated/"+id
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	return check(g.playing and g.ready_to_save and not g.save_failed and g.low==low and g.tour.root==g.origin_path and safe(),"open "+id)
+
+# Route only live in-world E/B to _input. While menus have focus leave
+# automated set, so Resume, after-sale and room transitions cannot grab the mouse.
+func key(code: Key, play := false):
+	for pressed in [true,false]:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.physical_keycode = code
+		e.pressed = pressed
+		g.automated = not play
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+		g.automated = true
+
+func pad(button: JoyButton):
+	for pressed in [true,false]:
+		var event := InputEventJoypadButton.new()
+		event.button_index = button
+		event.pressed = pressed
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+
+func focus() -> Control:
+	return get_viewport().gui_get_focus_owner()
+
+func text_in(parent: Node, part: String) -> bool:
+	for node in parent.find_children("*","Control",true,false):
+		if node.is_visible_in_tree() and (node is Label or node is Button) and part in str(node.get("text")):
+			return true
+	return false
+
+func choice(prefix: String) -> Button:
+	for node: Button in g.overlay.find_children("*","Button",true,false):
+		if node.is_visible_in_tree() and not node.disabled and node.text.begins_with(prefix):
+			return node
+	return null
+
+func select(prefix: String) -> bool:
+	var b := choice(prefix)
+	if not check(b!=null,"missing enabled button "+prefix):
+		return false
+	b.grab_focus()
+	return check(focus()==b,"could not focus "+prefix)
+
+func check_panel(tag: String) -> Array:
+	var result := []
+	check(g.overlay.size.distance_to(CANVAS.size)<0.1,tag+" expected virtual 1280x720")
+	var active := focus()
+	check(active!=null and g.overlay.is_ancestor_of(active) and active.is_visible_in_tree(),tag+" no visible menu focus")
+	for panel: PanelContainer in g.overlay.find_children("*","PanelContainer",true,false):
+		if not panel.is_visible_in_tree():
+			continue
+		var rect := panel.get_global_rect()
+		result.append([str(panel.name),rect.position.x,rect.position.y,rect.size.x,rect.size.y])
+		check(CANVAS.grow(0.51).encloses(rect),tag+" panel outside canvas "+str(rect))
+	check(not result.is_empty(),tag+" missing panel")
+	for node: Control in g.overlay.find_children("*","Control",true,false):
+		if not node.is_visible_in_tree() or not (node is Button or node is Label):
+			continue
+		var bounds := node.get_global_rect()
+		check(CANVAS.grow(0.51).encloses(bounds),tag+" control outside canvas "+str(node.name)+" "+str(bounds))
+		var line_text := str(node.get("text"))
+		if line_text.is_empty():
+			continue
+		var font := node.get_theme_font("font")
+		var fs := node.get_theme_font_size("font_size")
+		var available := bounds.size.x
+		if node is Button:
+			available -= node.get_theme_stylebox("normal").get_minimum_size().x
+		for line in line_text.split("\n"):
+			var width := font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
+			check(width<=available+1.0,tag+" horizontal overflow "+line+" %.2f > %.2f"%[width,available])
+	return result
+
+func shot(tag: String, panel := true, instant := false):
+	if not instant:
+		await frames(6)
+	var boxes: Array = check_panel(tag) if panel else []
+	var active := focus()
+	var owner := "" if not active or not panel else str(active.name)
+	var focused := str(active.get("text")) if panel and active is Button else ""
+	print("CHAPTER ",tag," at tick ",ticks," wall_ms ",Time.get_ticks_msec()-started)
+	var image := get_viewport().get_texture().get_image()
+	check(image.get_size()==(Vector2i(1280,720) if low else Vector2i(1920,1080)),tag+" framebuffer resolution")
+	check(image.save_png(folder+"/"+tag+".png")==OK,tag+" image")
+	var state := {"shot":tag,"ticks":ticks,"low":low,"panels":boxes,"focus":owner,"button":focused,
+		"cash":g.tour.cash,"bin":g.tour.bin,"motor":g.tour.motor,"rank":g.tour.rank,"stage":g.tour.stage,
+		"stamp":g.tour.claim_ticket.stamped(),"generation":g.tour.generation,"skills":g.tour.skills.duplicate(),
+		"upgrades":g.tour.upgrades.duplicate(),"removed":g.tour.removed}
+	shots.append(state)
+	print("SNAP ",JSON.stringify(state))
+	if instant:
+		var card := g.skill_reveal
+		state["reveal"] = {"age":card.age,"visible":card.is_visible_in_tree(),"alpha":card.modulate.a,
+			"rect":str(card.get_global_rect()),"title":card.title.text,"effect":card.benefit.text,"kept":card.kept.text}
+		print("REVEAL ",JSON.stringify(state.reveal))
+	else:
+		await frames(54)
+
+func shop_note(id: String, tier: String, title: String, tag: String):
+	await frames(4)
+	var row := g.overlay.find_child("Upgrade_"+id,true,false) as Button
+	var panel := g.overlay.find_child("UpgradeNotes",true,false)
+	if not check(row!=null and panel!=null,tag+" missing notes or product"):
+		return
+	check(focus()==row,tag+" keyboard/controller focus did not land on "+id)
+	var owned := row.find_child("TierOwned",true,false) as Label
+	check(owned!=null and owned.text==tier and text_in(panel,title),tag+" notes must show "+tier+" and "+title)
+	if id=="wide":
+		check("Owned 1 of 4" in str(row.get("accessibility_name")),tag+" missing Big Sweep ownership")
+	if id=="motor":
+		check(not text_in(panel,"OWNED 0/4") and not text_in(row,"Owned 0/4"),tag+" zero-tier ambiguity")
+	await shot(tag)
+
+func shop_links():
+	var cycle := ["Upgrade_motor","Upgrade_wide","Upgrade_speed","Upgrade_bag","Upgrade_tips","Upgrade_empty","Upgrade_shock","BackButton","KeepShopOpen"]
+	for i in cycle.size():
+		var node := g.overlay.find_child(cycle[i],true,false) as Control
+		if not check(node!=null,"shop control "+cycle[i]):
+			continue
+		for property in ["focus_next","focus_previous","focus_neighbor_top","focus_neighbor_bottom","focus_neighbor_left","focus_neighbor_right"]:
+			var path: NodePath = node.get(property)
+			var dest := node.get_node_or_null(path) as Control
+			if check(dest!=null and dest!=node and dest.is_visible_in_tree() and dest.focus_mode==Control.FOCUS_ALL and g.overlay.is_ancestor_of(dest),"unresolved shop link "+cycle[i]+" "+property):
+				if property=="focus_next":
+					check(dest.name==cycle[(i+1)%cycle.size()],"next "+cycle[i])
+				if property=="focus_previous":
+					check(dest.name==cycle[i-1],"previous "+cycle[i])
+
+func supplies() -> bool:
+	var starter := Tour.new()
+	starter.root = folder+"/isolated/shop"
+	starter.cash = 9999999
+	starter.upgrades.shock = 4
+	get_tree().set_meta("hotel_fittings",{"width":1})
+	if not check(starter.save({}),"save shop") or not open_profile("shop"):
+		return false
+	check(g.tour.upgrades.wide==1 and not get_tree().has_meta("hotel_fittings"),"real inherited fitting")
+	await frames(12)
+	key(KEY_B,true)
+	await frames(6)
+	if not check(g.shopping,"B opens Supplies"):
+		return false
+	shop_links()
+	await shop_note("motor","Base","NEXT 1/4","01-base-motor")
+	key(KEY_DOWN)
+	await shop_note("wide","Owned 1/4","NEXT 2/4","02-inherited-sweep")
+	pad(JOY_BUTTON_DPAD_DOWN)
+	await frames(5)
+	check(focus()==g.overlay.find_child("Upgrade_speed",true,false),"D-pad down into Fast Motor")
+	pad(JOY_BUTTON_DPAD_RIGHT)
+	await shop_note("shock","Owned 4/4","MAXED","03-capped-shockwave")
+	var seq := g.tour.generation
+	key(KEY_ENTER)
+	await frames(4)
+	check(g.shopping and g.tour.generation==seq and g.tour.cash==9999999,"capped acceptance cannot spend")
+	key(KEY_TAB)
+	await frames(4)
+	check(focus()==g.overlay.find_child("BackButton",true,false),"Tab to Back")
+	return true
+
+func gate() -> bool:
+	g.eye.position = g.gate.position + Vector3(0,1.64,2)
+	g.eye.rotation = Vector3.ZERO
+	key(KEY_E,true)
+	await frames(5)
+	return check(g.menu_at_exit and not g.playing and not g.confirming and choice("Resume")==focus(),"E opens exit with Resume focused")
+
+func stamped_start() -> bool:
+	var s := Tour.new()
+	s.root = folder+"/isolated/ballroom"
+	s.cash = 364
+	s.motor = 2
+	for id in s.upgrades:
+		s.upgrades[id] = 1
+	var f := Field.new()
+	if not check(f.setup(s.total(),s.seed_value(),{},true,true),"stage ballroom"):
+		return false
+	var cell := -1
+	for c in Field.CELLS:
+		if f.remaining[c]>0 and f.centers[c].length()<3.0:
+			cell = c
+			break
+	if not check(cell>=0,"last scrap"):
+		return false
+	var at := f.centers[cell]
+	f.remaining.fill(0)
+	f.remaining[cell] = 1
+	f.live_count = 1
+	f.lost_key = true
+	s.removed = s.total()-1
+	var data := f.snapshot()
+	data.gallery_mask = 3
+	if not check(s.save(data),"stage 999999") or not open_profile("ballroom"):
+		return false
+	var painting: Vector3 = g.gallery.panels[2].global_position
+	g.eye.position = Vector3(16.25,1.64,painting.z)
+	g.eye.look_at(painting)
+	key(KEY_E,true)
+	g._update_hud()
+	if not check(g.tour.claim_ticket.stamped() and g.gallery.inspected==7,"third portrait earns Claim 101"):
+		return false
+	await shot("04-claim-101",false)
+	g.eye.position = Vector3(at.x,1.64,at.y)
+	g.eye.rotation = Vector3(-PI/2,0,0)
+	if not check(g._sweep(false)==1 and g.tour.can_prestige() and g.tour.bin==1 and g.tour.pending_cash()==1,"real final pull crosses million"):
+		return false
+	if not await gate():
+		return false
+	check(text_in(g.overlay,"Unload for ordinary travel"),"ordinary travel needs unload, promotion remains available")
+	await shot("05-unload-choice")
+	if not select("Return to station"):
+		return false
+	key(KEY_ENTER)
+	await frames(5)
+	if not check(g.playing,"return-to-station action"):
+		return false
+	g.eye.position = Vector3(0,1.64,8)
+	key(KEY_E,true)
+	if not check(g.tour.cash==365 and g.tour.motor==2 and g.tour.bin==0 and g.tour.claim_ticket.stamped(),"live $365 tier two"):
+		return false
+	# Branch identical saved game content into independent isolated folders.
+	for id in ["carry","promote"]:
+		var copy := Tour.new()
+		if not check(copy.restore(g.origin_path),"read post-sale checkpoint"):
+			return false
+		copy.root = folder+"/isolated/"+id
+		if not check(copy.save(copy.saved_field),"fork "+id):
+			return false
+	return true
+
+func watch_arrival(promote: bool) -> bool:
+	# Source game plays unfrozen, except the existing staged driver's disabled physics.
+	# Delays are thresholds. Record actual native process age for every screenshot.
+	var card := g.skill_reveal
+	var elapsed := 0.0
+	var prefix := "10p-" if promote else "07c-"
+	var targets := [0.08,0.30,1.60,3.4]
+	for i in targets.size():
+		var target := float(targets[i])
+		while elapsed<target:
+			await frames(1)
+			elapsed += get_process_delta_time()
+			if promote and card.visible:
+				elapsed = card.age
+		var expected := promote and i<3
+		var tag: String = prefix + ["enter","settled","hold","expired"][i]
+		if not check(g.playing and g.tour.stage==1 and card.is_visible_in_tree()==expected,tag+" visibility"):
+			return false
+		if expected:
+			var rect := card.get_global_rect()
+			check(CANVAS.encloses(rect) and rect.end.x<420 and rect.end.y<325,tag+" keep sightline")
+			for other: Control in [g.hud.objective_panel,g.hud.notice_panel,g.hud.progress_panel,g.hud.prompt_panel]:
+				check(not other.is_visible_in_tree() or not rect.intersects(other.get_global_rect()),tag+" clear of "+str(other.name))
+			check(card.perk.text=="Boost" and "Claim 101" in card.kept.text and card.benefit.text==Game.BENEFITS[0][0],tag+" actual perk and ticket")
+		await shot(tag,false,true)
+		shots.back()["elapsed_process_s"] = elapsed
+	return true
+
+func branch(promote: bool) -> bool:
+	var id := "promote" if promote else "carry"
+	if not open_profile(id) or not await gate():
+		return false
+	var entry := "Enter Winter Garden"
+	check(text_in(g.overlay,"ONE PERMANENT SKILL") and text_in(g.overlay,"Motor 0/4") and text_in(g.overlay,"No new skill") and text_in(g.overlay,"Keep $365 and Motor 2/4"),"two distinct branch outcomes")
+	if not select(Game.BENEFITS[0][0] if promote else entry):
+		return false
+	await shot("09-skill-choice" if promote else "06-carry-choice")
+	key(KEY_ENTER)
+	await frames(5)
+	if not check(g.confirming and focus()==choice("Back"),"confirmation defaults to Back"):
+		return false
+	check(text_in(g.overlay,"Lose $365 cash + Motor 2/4" if promote else "Keep $365 and Motor 2/4"),"confirmation agrees with choice")
+	check(not text_in(g.overlay,"$0 unsold") and (not promote or text_in(g.overlay,"Next motor")),"no phantom loss, next motor quoted")
+	if not select("Confirm prestige" if promote else "Continue"):
+		return false
+	await shot("10-promote-confirm" if promote else "07-carry-confirm")
+	var dispatches := []
+	g.sound.cue_dispatched.connect(func(cue: StringName):
+		if cue==&"shop_upgrade" or cue==&"door_open":
+			dispatches.append([str(cue),g.sound._ui.pitch_scale,Time.get_ticks_msec()-started]))
+	key(KEY_ENTER)
+	if not await watch_arrival(promote):
+		return false
+	print("REVEAL CUES ",id," ",JSON.stringify(dispatches))
+	check(dispatches.size()==(2 if promote else 1) and dispatches[0][0]=="door_open" and (not promote or (dispatches[1][0]=="shop_upgrade" and is_equal_approx(dispatches[1][1],pow(2.0,7.0/12.0)))),"promotion-only fifth after doorway")
+	if not open_profile(id) or not check(not g.skill_reveal.visible,"no replay after reload"):
+		return false
+	check(g.tour.stage==1 and g.tour.rank==int(promote) and g.tour.skills==[int(promote),0,0] and g.tour.motor==(0 if promote else 2) and g.tour.cash==(0 if promote else 365) and g.tour.claim_ticket.stamped() and not g.tour.bin and g.tour.upgrades.values().min()==1,"new room values survive reload")
+	g._menu()
+	await shot("11-promoted-reload" if promote else "08-carry-reload")
+	return true
+
+func final_exit(rank: int) -> bool:
+	var s := Tour.new()
+	s.root = folder+"/isolated/tidal-"+str(rank)
+	s.stage = 7
+	s.rank = rank
+	s.skills = [2,2,rank-4]
+	s.medals = 255
+	s.cash = 9999999 if rank==4 else 209765
+	s.motor = 4 if rank==4 else 0
+	s.removed = s.total()
+	var f := Field.new()
+	if not check(f.setup(s.total(),s.seed_value(),{},true,true),"stage Tidal"):
+		return false
+	f.remaining.fill(0)
+	f.live_count = 0
+	f.lost_key = true
+	if not check(s.save(f.snapshot()),"stage Tidal save") or not open_profile("tidal-"+str(rank)) or not await gate():
+		return false
+	if not select("Enter Midnight Express"):
+		return false
+	if rank==5:
+		check(text_in(g.overlay,"Keep $209,765") and not text_in(g.overlay,"Keep cash and motor") and not text_in(g.overlay,"No new skill"),"max prestige with stock motor")
+		await shot("15-zero-motor")
+		return true
+	check(text_in(g.overlay,"Keep $9,999,999 and Motor 4/4") and choice(Game.BENEFITS[2][0])!=null,"last prestige and long wallet")
+	await shot("12-last-exit")
+	key(KEY_ENTER)
+	await frames(5)
+	check(g.confirming and text_in(g.overlay,"last prestige exit") and text_in(g.overlay,"Leave at 4/5"),"last skip warning")
+	await shot("13-last-skip")
+	if not select("Back"):
+		return false
+	key(KEY_ENTER)
+	await frames(5)
+	if not select(Game.BENEFITS[2][0]):
+		return false
+	key(KEY_ENTER)
+	await frames(5)
+	check(g.confirming and text_in(g.overlay,"$9,999,999 cash") and text_in(g.overlay,"Motor 4/4"),"last skill confirmation")
+	await shot("14-last-promotion")
+	return true
+
+func run():
+	print("STAGED CHOICES | initial saves and poses staged, game-local keys and D-pad, no external inputs")
+	if await supplies() and await stamped_start() and await branch(false) and await branch(true) and await final_exit(4):
+		await final_exit(5)
+	if is_instance_valid(g):
+		g.free()
+	await frames(4)
+	check(shots.size()==23,"15 choice views plus eight matched room arrivals")
+	var log_file := FileAccess.open(folder+"/choices.json",FileAccess.WRITE)
+	log_file.store_string(JSON.stringify({"checks":checks,"shots":shots,"issues":issues,"staged":true},"  "))
+	log_file.close()
+	if not issues.is_empty():
+		printerr("CHOICES FAILED ",issues)
+		get_tree().quit(1)
+		return
+	print("CHOICES PASS ",checks," checks")
+	get_tree().quit(0)

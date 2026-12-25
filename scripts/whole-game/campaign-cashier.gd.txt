@@ -1,0 +1,181 @@
+# Append to campaign-walk.gd.txt. Only isolated staged runs, never the played journey.
+# Setup uses the same hotel IDs and purchase order as uniform_sales.gd. No wallet writes.
+func _cashier_stage() -> bool:
+	if not j.begin():
+		return false
+	for room in 2:
+		if room:
+			j.earn("remote")
+			j.earn("skate")
+			if not j.hotel.fan_on():
+				return false
+		var cursor := 0
+		while cursor<j.TOTALS[room]:
+			var n := mini(j.kit.capacity(),j.TOTALS[room]-cursor)
+			if n<=0 or j.hotel._commit_pickup(PackedInt32Array(range(cursor,cursor+n))).size()!=n:
+				return false
+			j.tick(0.1)
+			if not j.hotel.begin_unload() or j.hotel.step_unload(3.0,true)!=n:
+				return false
+			cursor+=n
+			if j.kit.affordable("vacuum") and not j.hotel.buy("vacuum"):
+				return false
+		if j.hotel.reward_clear()!=(350 if room else 150) or (not room and not j.travel(1)):
+			return false
+	for id in ["motor","motor","bag","bag","wide","wide","wide","speed","speed","walk","sprint"]:
+		if not j.kit.buy(id):
+			return false
+	return j.kit.cash==392 and j.kit.capacity()==1815 and j.kit.level("bag")==2 and j.kit.level("motor")==2 \
+		and j.kit.items.has("skate") and not j.kit.serviced and not j.kit.affordable("motor") and j.travel(2)
+
+func _cashier_lot(g, n: int, sold: int) -> bool:
+	# Synthetic remote column cuts, deliberately not a visual sweep or pickup proof.
+	var f = g.field
+	if f.live_count!=1000000-sold or j.kit.count or not j.tour.collect(n):
+		return false
+	var left := n
+	for i in f.CELLS:
+		var cut := mini(left,f.remaining[i])
+		f.remaining[i]-=cut
+		f.live_count-=cut
+		left-=cut
+		if not left:
+			break
+	j.tick(0.1)
+	g.dirty=true
+	g._update_hud()
+	return not left and j.kit.count==n and j.kit.pending()==n and f.live_count+j.removed()==1000000 \
+		and j.milestone.lifetime==1900+sold+n
+
+func _cashier_frame(id: String, title: String, cash: int, bag: int, pending: int, hud=null) -> bool:
+	chapter(title)
+	await h.frames(16)
+	if not await shot(id):
+		return false
+	var k = j.kit
+	if not check(k.cash==cash and k.count==bag and k.pending()==pending and not k.carry,"cashier ledger "+id):
+		return false
+	if hud!=null:
+		var expected := {1800:"+$1,800 pending",74:"+$74 pending",0:"Bag is empty"}
+		if not check(hud.pending_label.is_visible_in_tree()==(pending>0) and hud.pending_label.text==expected[pending] \
+				and hud.cash_label.is_visible_in_tree() and hud.cash_label.text=="$"+Game.num(cash),"visible totals "+id):
+			return false
+	else:
+		var shop=h.game.pages.shop
+		var receipt=shop.find_child("Receipt",true,false)
+		var receipts={"03-paid-motor":"Motor III  −$620","04-offer":"Motor III  −$620","05-refund":"Hotel service  +$1,228","07-tip":"Tip Jar  −$120"}
+		if not check(shop.is_visible_in_tree() and shop.find_child("ShopCash",true,false).text=="$"+Game.num(cash) \
+				and receipt.is_visible_in_tree()==receipts.has(id) and (not receipts.has(id) or receipt.text==receipts[id]),"shop receipt "+id):
+			return false
+	details.cashier.append({"shot":id,"cash":k.cash,"bag":k.count,"pending":k.pending(),"capacity":k.capacity(),
+		"serviced":k.serviced,"motor":k.level("motor"),"refund":k.service_refund(),"lifetime":j.milestone.lifetime,
+		"pending_label":hud.pending_label.text if hud!=null else ""})
+	await h.frames(77)
+	return safe() and not failed
+
+func _cashier_sale(g, tag: String, sold: int, cash: int) -> bool:
+	if not check(_cashier_lot(g,1800,sold),"stage 1,800 "+tag):
+		return false
+	if not await _cashier_frame(tag+"-pending",tag+" / Staged Ballroom lot · 1,800 scraps",cash,1800,1800,g.hud):
+		return false
+	await h.tap(KEY_E)
+	if not await _cashier_frame(tag+"-paid",tag+" / E · station paid $1,800",cash+1800,0,0,g.hud):
+		return false
+	await h.tap(KEY_E)
+	return check(g.playing and j.kit.cash==cash+1800 and not j.kit.count and not j.kit.pending() and not g.save_failed,"empty E pays nothing "+tag)
+
+func _cashier() -> bool:
+	details.cashier=[]
+	details.staging="Hotel IDs, earnings, initial purchases, Ballroom column cuts and station/door positions staged. Synthetic E, B and focused Enter. Same disposable save throughout."
+	chapter("Staged hotel earnings and purchases / no free service")
+	if not check(_cashier_stage(),"stage paid Motor II, Bag II and Skate"):
+		return false
+	h.game._open_tour()
+	await h.frames(12)
+	var g=get_tree().current_scene
+	h.game=g
+	if not check(g is Game and g.playing and g.journey==j and g.low==low,"Ballroom attached"):
+		return false
+	g.eye.position=Vector3(0,1.64,8.5)
+	if not await _cashier_sale(g,"01-before-service",0,392):
+		return false
+	await h.tap(KEY_B)
+	var shop=g.pages.shop
+	var motor=shop.find_child("Buy_motor",true,false)
+	if not check(g.pages.mode=="shop" and j.kit.price("motor")==620 and j.kit.affordable("motor") \
+			and motor.get_node("Price").text=="$620" and j.kit.service_refund()==608,"Motor III eligible"):
+		return false
+	motor.grab_focus()
+	if not await _cashier_frame("02-price","Motor III / $620 before fitting",2192,0,0) or not await _pick(shop,"Buy_motor"):
+		return false
+	var service=shop.find_child("Buy_service",true,false)
+	if not check(j.kit.level("motor")==3 and not j.kit.serviced and j.kit.service_refund()==1228 \
+			and service.get_node("Refund").text=="Refund $1,228","paid III / service refund preview"):
+		return false
+	if not await _cashier_frame("03-paid-motor","Motor III paid / optional refund $1,228",1572,0,0):
+		return false
+	service.grab_focus()
+	if not await _cashier_frame("04-offer","Free service / refund Lobby Vac and Motors I–III",1572,0,0) or not await _pick(shop,"Buy_service"):
+		return false
+	if not check(j.kit.serviced and j.kit.capacity()==150015 and not j.kit.service_ready(true) and not j.kit.service_refund(),"service once"):
+		return false
+	if not await _cashier_frame("05-refund","Service returned $1,228 once",2800,0,0):
+		return false
+	await h.tap(KEY_ESCAPE)
+	if not await _cashier_sale(g,"06-after-service",1800,2800):
+		return false
+	if not check(_cashier_lot(g,37,3600),"stage 37 unsold"):
+		return false
+	await h.tap(KEY_B)
+	if not await _pick(shop,"Buy_tips") or not await _cashier_frame("07-tip","Tip Jar I / $120 · staged 37 scraps worth $74",4480,37,74):
+		return false
+	await h.tap(KEY_ESCAPE)
+	var door=g.doors.lobby
+	var p: Vector2=door.approach()
+	g.eye.position=Vector3(p.x,1.64,p.y)
+	g.eye.look_at(door.global_position+Vector3.UP*1.64)
+	if not await _cashier_frame("08-carry","Staged Lobby door approach / keep the same bag",4480,37,74,g.hud):
+		return false
+	await h.tap(KEY_E)
+	if not check(g.pages.mode=="door" and g.pages.target==0,"Lobby report") or not await _pick(g.pages.menus,"TravelButton"):
+		return false
+	await h.frames(12)
+	g=get_tree().current_scene
+	h.game=g
+	if not check(g is Hotel and g.mode=="play" and g.journey.current==0,"Lobby return"):
+		return false
+	await h.tap(KEY_ESCAPE)
+	if not await _pick(g.pages.menus,"TitleButton"):
+		return false
+	await h.frames(8)
+	var tree:=get_tree()
+	if not check(tree.current_scene.mode=="title" and not tree.has_meta("journey_session") and tree.reload_current_scene()==OK,"cold title"):
+		return false
+	await tree.scene_changed
+	await h.frames(12)
+	g=tree.current_scene
+	h.game=g
+	if not await _pick(g.ui,"ResumeButton"):
+		return false
+	await h.frames(10)
+	if not check(g.mode=="play" and g.journey!=j and g.journey.warning.is_empty() and g.journey.current==0 \
+			and g.journey.rooms["2"].live==996363 and g.journey.kit.serviced and g.journey.kit.level("tips")==1,"cold Resume with sold and pending IDs"):
+		return false
+	j=g.journey
+	var station: Vector2=g.venue.station()
+	j.hotel.position=Vector3(station.x,0,station.y-1.0)
+	j.hotel.yaw=PI
+	g.update_pose()
+	if not await _cashier_frame("09-resume","Cold scene Resume / staged station approach · 37 × $2",4480,37,74,g.ui.hud):
+		return false
+	await h.tap(KEY_E)
+	if not check(j.hotel.unload_elapsed>=0 and j.kit.cash==4480,"timed Lobby unload began"):
+		return false
+	for i in 200:
+		if not j.kit.count:
+			break
+		await h.frames(1)
+	if not await _cashier_frame("10-lobby-sale","Timed Lobby unload / $74 paid",4554,0,0,g.ui.hud):
+		return false
+	await h.tap(KEY_E)
+	return check(j.kit.cash==4554 and not j.kit.count and j.hotel.unload_elapsed<0 and j.milestone.lifetime==5537,"final empty E / no repeated credit")

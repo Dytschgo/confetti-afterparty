@@ -1,0 +1,52 @@
+extends SceneTree
+# Pass a fresh scratch directory to a headless, Dummy-only invocation.
+func _initialize() -> void:
+	if DisplayServer.get_name()!="headless" or AudioServer.get_driver_name()!="Dummy":
+		quit(2)
+		return
+	var args := OS.get_cmdline_user_args()
+	if args.size()!=1:
+		quit(3)
+		return
+	var folder := args[0].replace("\\","/")
+	if folder!=folder.simplify_path() or not folder.begins_with(ProjectSettings.globalize_path("res://evidence/")) or DirAccess.dir_exists_absolute(folder):
+		quit(4)
+		return
+	if DirAccess.make_dir_recursive_absolute(folder)!=OK:
+		quit(5)
+		return
+	var worker := GDScript.new()
+	worker.source_code = FileAccess.get_file_as_string("res://scripts/whole-game/campaign-observer.gd.txt")
+	if worker.source_code.is_empty() or worker.reload()!=OK:
+		quit(6)
+		return
+	var writer = worker.new()
+	writer.folder = folder
+	var names := []
+	var actual: Array[Color] = []
+	var ok: bool = not writer.queue_image(null,"a.jpg")
+	for i in 60:
+		var img := Image.create(640,360,false,Image.FORMAT_RGB8)
+		img.fill(Color.from_hsv(float(i)/60,1,1))
+		actual.append(img.get_pixel(0,0))
+		if i==0:
+			ok = ok and not writer.queue_image(img,"../bad.png") and not writer.queue_image(img,"bad.dat")
+		var filename := "%03d.jpg"%i if i%2 else "%03d.png"%i
+		ok = ok and writer.queue_image(img,filename)
+		names.append(filename)
+	writer._reap(true)
+	ok = ok and writer.fault.is_empty() and writer.pending.is_empty() and writer.max_pending<=writer.MAX_IN_FLIGHT
+	for i in names.size():
+		var result := Image.load_from_file(folder.path_join(names[i]))
+		if result==null or result.get_size()!=Vector2i(640,360):
+			ok = false
+			break
+		var color := result.get_pixel(0,0)
+		var desired := actual[i]
+		var diff := maxf(absf(color.r-desired.r),maxf(absf(color.g-desired.g),absf(color.b-desired.b)))
+		if diff > (0.012 if i%2 else 0.0):
+			ok = false
+			break
+	print("WRITER ", "PASS" if ok else "FAIL"," artifacts=",names.size()," pending=",writer.max_pending," waits=",writer.waits," fault=",writer.fault)
+	writer.free()
+	quit(0 if ok else 7)

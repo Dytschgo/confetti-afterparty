@@ -1,0 +1,716 @@
+extends Node
+## Isolated Guest 101 route from a copied hotel handoff. No field, progress, camera or clock staging.
+const Game = preload("res://game/scale/grand_tour.gd")
+const Tour = preload("res://game/scale/tour.gd")
+const DT := 1.0/60.0
+var g: Game
+var folder: String
+var failed := false
+var ticks := 0
+var started := 0
+
+var native := false
+var source := ""
+var through := Tour.LAST
+var skip := false
+var trace: FileAccess
+var stages := []
+var events := {}
+var stage_start := 0
+var active_limit := 360000
+var breaks := 0
+var last_seen := {}
+var stage_sales := 0
+var initial := -1
+var lap_rank := 0
+var promotions := 0
+var entry := {}
+
+func _ready():
+	var args := OS.get_cmdline_user_args()
+	native = DisplayServer.get_name()!="headless"
+	if args.is_empty() or AudioServer.get_driver_name()!="Dummy" or (native and (DisplayServer.get_name()!="Windows" or not OS.has_feature("template") or not ProjectSettings.get_setting("display/window/size/no_focus",false))):
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/").simplify_path()
+	if native:
+		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		Engine.max_fps = 60
+	var target := ""
+	for arg in args:
+		if arg.begins_with("--through="):
+			through = arg.get_slice("=",1).to_int()
+		if arg.begins_with("--from="):
+			source = arg.trim_prefix("--from=").replace("\\","/").simplify_path()
+		if arg.begins_with("--save-dir="):
+			target = arg.trim_prefix("--save-dir=").replace("\\","/").simplify_path()
+	if get_tree().has_meta("hotel_fittings") or get_tree().has_meta("express_playtest") or source=="" or args.has("--miss-first") or not safe() or not folder.is_absolute_path() or not DirAccess.dir_exists_absolute(folder) or through not in range(9) or target!=folder+"/shift" or (source!="" and not source.is_absolute_path()):
+		get_tree().quit(2)
+		return
+	for reserved in ["isolated","checkpoints","events.jsonl","summary.json","000000.jpg","shift","STOP"]:
+		if FileAccess.file_exists(folder+"/"+reserved) or DirAccess.dir_exists_absolute(folder+"/"+reserved):
+			get_tree().quit(2)
+			return
+	skip = args.has("--miss-first")
+	get_tree().set_meta("tour_settings",{"low_graphics":args.has("--low"),"volume":0.75 if native else 0.0})
+	started = Time.get_ticks_msec()
+	run.call_deferred()
+
+func safe() -> bool:
+	return not native or (DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED)
+
+func fail(reason: String):
+	if failed:
+		return
+	failed = true
+	printerr("ASSISTED FAILED ",reason," at tick ",ticks)
+	if trace:
+		record("failed",{"why":reason})
+	if is_instance_valid(g):
+		primary(false)
+		forward(false)
+	get_tree().quit(1)
+
+func chapter(title: String):
+	var observer := get_tree().root.get_node_or_null("CaptureObserver")
+	if observer and observer.has_method("chapter"):
+		observer.call("chapter",title)
+	print("CHAPTER ",title," at tick ",ticks," wall_ms ",Time.get_ticks_msec()-started)
+
+func record(kind:String, info:Dictionary={}) -> void:
+	var row := {"event":kind,"tick":ticks,"sim_s":ticks*DT,"room_tick":ticks-stage_start,"info":info}
+	if is_instance_valid(g) and g.tour and is_instance_valid(g.eye):
+		var t := g.tour
+		row.merge({"ticket":t.claim_ticket.state,"stage":t.stage,"removed":t.removed,"total":t.total(),"rank":t.rank,"bin":t.bin,"capacity":t.capacity(),"cash":t.cash,"motor":t.motor,"power":t.power(),"x":pos().x,"z":pos().y})
+	trace.store_line(JSON.stringify(row))
+	trace.flush()
+	if kind not in ["q","button"]:
+		print("ASSISTED_EVENT ",JSON.stringify(row))
+
+func copy_pair(src:String,dest:String,required:bool) -> bool:
+	if not check(DirAccess.make_dir_recursive_absolute(dest)==OK,"create "+dest):
+		return false
+	var copied := {}
+	for i in 2:
+		var file := "tour-%d.save"%i
+		var path := src.path_join(file)
+		if FileAccess.file_exists(path):
+			if not check(DirAccess.copy_absolute(path,dest.path_join(file))==OK and FileAccess.get_sha256(path)==FileAccess.get_sha256(dest.path_join(file)),"copy "+file):
+				return false
+			copied[file] = FileAccess.get_sha256(path)
+	record("files",{"dest":dest.get_file(),"sha256":copied})
+	return check(not required or not copied.is_empty(),"missing source Tour save")
+
+func checkpoint(label:String) -> bool:
+	var path := folder+"/checkpoints/%s-%d"%[label,g.tour.stage]
+	if label=="entry" and g.tour.generation==0:
+		return copy_pair(profile,path,false)
+	if not copy_pair(profile,path,true):
+		return false
+	var test := Tour.new()
+	var t := g.tour
+	return check(test.restore(path) and test.claim_ticket.state==t.claim_ticket.state and test.stage==t.stage and test.removed==t.removed and test.cash==t.cash and test.rank==t.rank and test.motor==t.motor and test.bin==t.bin and test.skills==t.skills and test.upgrades==t.upgrades and test.elite==t.elite and test.generation==t.generation,"checkpoint "+label)
+
+const START := Vector2(0,8)
+const SHOP := [["motor","tips"],["motor","speed","bag"],["wide","shock","empty"],[]]
+var moving := false
+var pulling := false
+var walked := 0.0
+var pulls := 0
+var misses := 0
+var casts := 0
+var bursts := 0
+var sales := []
+var buys := []
+var profile := ""
+var frames := 0
+
+func check(ok: bool, why: String) -> bool:
+	if not ok and not failed:
+		fail(why)
+	return ok and not failed
+
+func open_room() -> bool:
+	g = Game.new()
+	g.origin_path = profile
+	g.automated = true
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	return check(g.playing and g.ready_to_save and g.tour.root==profile and not g.save_failed and safe(),"open isolated Tour")
+
+func pos() -> Vector2:
+	return Vector2(g.eye.position.x,g.eye.position.z)
+
+func send(event: InputEvent):
+	g.automated = g.finds.current != null
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+	g.automated = true
+
+func key(code: Key, pressed: bool):
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = pressed
+	send(e)
+
+func tap(code: Key):
+	key(code,true)
+	key(code,false)
+
+func forward(down: bool):
+	if moving != down:
+		key(KEY_W,down)
+		moving = down
+
+func primary(down: bool):
+	if pulling == down:
+		return
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = down
+	send(event)
+	pulling = down
+
+# Match first_routes._look_at using the room's sensitivity and pitch clamp.
+func look(point: Vector3, fraction := 1.0):
+	var ray := point-g.eye.position
+	var yaw := atan2(-ray.x,-ray.z)
+	var pitch := atan2(ray.y,Vector2(ray.x,ray.z).length())
+	var event := InputEventMouseMotion.new()
+	event.relative = Vector2(angle_difference(yaw,g.eye.rotation.y),g.eye.rotation.x-pitch)*fraction/(0.0023*g.sensitivity)
+	g.automated = false
+	g._input(event)
+	g.automated = true
+
+func draw_frame() -> bool:
+	if native:
+		await RenderingServer.frame_post_draw
+		frames += 1
+	elif ticks%60==0:
+		await get_tree().process_frame
+	return check(safe() and Time.get_ticks_msec()-started<7200000 and ticks<active_limit and ticks-stage_start<90000 and (ticks%60!=0 or not FileAccess.file_exists(folder+"/STOP")),"guard or STOP")
+
+func paused_hold(n:int) -> bool:
+	breaks += n
+	if not check(not g.playing,"expected menu"):
+		return false
+	if not native:
+		await get_tree().process_frame
+		return not failed
+	for i in n:
+		if not await draw_frame():
+			return false
+	return true
+
+func marks() -> void:
+	var t := g.tour
+	for item in [["quota",t.quota()],["tail95",int(t.total()*0.95)],["clear",t.total()]]:
+		if t.removed>=item[1] and not events.has(item[0]):
+			events[item[0]] = ticks-stage_start
+			record(item[0])
+			chapter("%s | %s"%[Tour.NAMES[t.stage],item[0]])
+	var seen := {"key_exposed":g.field.furnished and g.lost_key.discovered,"key":g.field.lost_key,"arena":g.arena_show!=null and g.arena_show.discovered,"clock":g.orbital_clock!=null and g.orbital_clock.awake,"aurora":g.aurora_show.tier if g.aurora_show else 0,"forge":g.forge.mask if g.forge else 0}
+	for id in seen:
+		if seen[id] and seen[id]!=last_seen.get(id):
+			record("discovery",{"id":id,"state":seen[id]})
+	last_seen = seen
+
+func step() -> bool:
+	if not check(g.playing and ticks<active_limit and safe(),"gameplay tick guard"):
+		return false
+	var p := pos()
+	var wallet := g.tour.cash
+	var pulse := g.field.pulse
+	var due := pulling and not g._inside_service() and g.cooldown<=DT+0.000001 and g.tour.bin<g.tour.capacity()
+	g.automated = false
+	g._physics_process(DT)
+	g.automated = true
+	ticks += 1
+	walked += p.distance_to(pos())
+	if due and g.playing:
+		pulls += 1
+		misses += int(g.field.pulse==pulse)
+	if not await draw_frame():
+		return false
+	if g.finds.current:
+		if not await paused_hold(20):
+			return false
+		tap(KEY_RIGHT)
+		tap(KEY_ENTER)
+		record("inspection",{"key_income":g.tour.cash-wallet})
+	marks()
+	return check(g.playing and not g.save_failed and g.tour.removed+g.field.live_count==g.tour.total(),"conservation or checkpoint")
+
+func rest(count: int) -> bool:
+	for i in count:
+		if not await step():
+			return false
+	return true
+
+func turn(point: Vector3, count: int) -> bool:
+	for i in count:
+		look(point,1.0/(count-i))
+		if not await step():
+			return false
+	return true
+
+func travel(goal: Vector2) -> bool:
+	var target := Vector3(goal.x,1.64,goal.y)
+	if pos().distance_to(goal)<0.08:
+		return true
+	if not await turn(target,32):
+		return false
+	forward(true)
+	for frame in 640:
+		if pos().distance_to(goal)<0.08:
+			break
+		look(target)
+		if not await step():
+			return false
+	forward(false)
+	return check(pos().distance_to(goal)<0.08,"W route blocked to "+str(goal))
+
+func to_station() -> bool:
+	if g.parked_collector and pos().distance_to(START)>0.1:
+		if pos().x>0.0 and pos().y>4.4 and pos().y<8.15:
+			if not await travel(Vector2(pos().x,4.3 if pos().y<6.65 else 8.35)):
+				return false
+		if not await travel(Vector2(-1.4,pos().y)) or not await travel(Vector2(-1.4,8.0)):
+			return false
+	return await travel(START)
+
+func sweep_bag(target:int) -> bool:
+	chapter("%s | assisted load %d"%[Tour.NAMES[g.tour.stage],stage_sales+1])
+	if not await turn(g.field.nearest(g.eye.position),32):
+		return false
+	var last := ticks
+	primary(true)
+	if not check(Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),"LMB press"):
+		return false
+	while g.tour.removed<target and g.tour.bin<g.tour.capacity() and ticks-last<480:
+		var before := g.tour.removed
+		var next := g.field.nearest(g.eye.position)
+		if not check(next.is_finite(),"missing live target"):
+			return false
+		var approach := Vector3(clampf(next.x,-9.4,9.4),next.y,clampf(next.z,-9.1,9.1))
+		var walk := next.distance_to(g.eye.position)>3.0 and pos().distance_to(Vector2(approach.x,approach.z))>0.1
+		if moving or g.cooldown<=DT+0.000001 or g.charge>=g._charge_cost():
+			look(approach if walk else next)
+			forward(walk)
+			if not walk and g.charge>=g._charge_cost() and g.pulse_time<=0.0:
+				var charge_before := g.charge
+				tap(KEY_Q)
+				casts += 1
+				var swept := g.tour.removed-before
+				bursts += int(swept>0)
+				record("q",{"tier":g.tour.upgrade_level("shock"),"swept":swept,"charge":charge_before,"left":g.charge})
+				marks()
+		else:
+			look(approach if walk else next,1.0/maxf(1,ceilf(g.cooldown/DT)))
+		if not await step():
+			return false
+		if g.tour.removed>before:
+			last = ticks
+	primary(false)
+	forward(false)
+	return check((g.tour.removed>=target or g.tour.bin==g.tour.capacity()) and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not Input.is_physical_key_pressed(KEY_W),"stalled, next "+str(g.field.nearest(g.eye.position)))
+
+func purchase(id: String) -> bool:
+	var cost := g.tour.upgrade_cost(id)
+	var balance := g.tour.cash
+	var level := g.tour.upgrade_level(id)
+	if not g.shopping:
+		tap(KEY_B)
+	if not check(g.shopping and not g.playing and balance>=cost and cost>0,"afford "+id):
+		return false
+	var row := g.overlay.find_child("Upgrade_"+id,true,false) as Button
+	if not check(row!=null and row.is_visible_in_tree() and not row.disabled,"shop row "+id):
+		return false
+	row.grab_focus()
+	chapter("Supplies | %s %d for $%d"%[id,level+1,cost])
+	if not await paused_hold(12):
+		return false
+	record("button",{"id":id})
+	row.pressed.emit()
+	if not check(g.tour.cash==balance-cost and g.tour.upgrade_level(id)==level+1 and not g.save_failed,"purchase "+id):
+		return false
+	buys.append([ticks,id,cost,g.tour.cash])
+	record("buy",{"id":id,"tier":level+1,"debit":cost})
+	if g.shopping:
+		return await paused_hold(4)
+	return await rest(2)
+
+func fit(target:int) -> bool:
+	var plan := []
+	var t := g.tour
+	if t.stage==0:
+		for batch in mini(stage_sales,SHOP.size()):
+			for id in SHOP[batch]:
+				plan.append([id,2 if batch==1 and id=="motor" else 1])
+	else:
+		plan = [["motor",1],["tips",2],["motor",2],["shock",2],["wide",2],["speed",2],["bag",2],["empty",2],["shock",3],["shock",4],["motor",4],["tips",4],["speed",4],["wide",4],["bag",4],["empty",4]]
+	for item in plan:
+		var id := str(item[0])
+		if id=="motor" and t.removed>=target:
+			continue
+		while g.tour.upgrade_level(id)<int(item[1]):
+			var price := g.tour.upgrade_cost(id)
+			if price<=0 or price>g.tour.cash:
+				break
+			if not await purchase(id):
+				return false
+	if g.shopping:
+		var back := g.overlay.find_child("BackButton",true,false) as Button
+		if not check(back!=null and back.is_visible_in_tree(),"shop back"):
+			return false
+		record("button",{"id":"BackButton"})
+		back.pressed.emit()
+	return check(g.playing and not g.shopping,"finished shopping")
+
+func sell(target:int) -> bool:
+	var mail := g.tour.stage==2 and g.tour.claim_ticket.stamped()
+	if not await rest(24):
+		return false
+	if mail:
+		if not await mail_walk():
+			return false
+	else:
+		if not await to_station() or not check(g._near_station(),"sale location"):
+			return false
+		if not await turn(g.station.slot,26) or not await rest(20):
+			return false
+	var balance := g.tour.cash
+	var due := g.tour.pending_cash()
+	var held := g.tour.bin
+	chapter(("G | send claim 101 and sell %d scraps for $%d" if mail else "E | sell %d scraps for $%d")%[held,due])
+	tap(KEY_G if mail else KEY_E)
+	if not check(g.tour.cash==balance+due and g.tour.bin==0 and not g.save_failed,"sale debit/credit"):
+		return false
+	stage_sales += 1
+	sales.append([ticks,g.tour.removed,held,due,g.tour.cash])
+	record("sale",{"held":held,"due":due,"mail":mail})
+	if mail:
+		if not check(held>0 and due>0 and g.tour.claim_ticket.state==Ticket.SENT and Ticket.MAIL_SENT in g.notice,"paid mail and receipt"):
+			return false
+		var receipt := {"tick":ticks,"held":held,"paid":due,"message":g.notice}
+		story.mail.append(receipt)
+		record("claim_sent",receipt)
+		if not checkpoint("sent") or not await rest(86) or not await travel(Vector2(-9.2,-1.83)) or not await to_station() or not await reopen_claim():
+			return false
+		var restored := g.tour.cash
+		tap(KEY_E)
+		if not check(g.tour.cash==restored and not g.tour.bin,"repeat sale after reload"):
+			return false
+	if not await rest(20):
+		return false
+	return await fit(target)
+
+func choose(method:StringName, args:Array=[]) -> bool:
+	for b: Button in g.overlay.find_children("*","Button",true,false):
+		if not b.is_visible_in_tree() or b.disabled:
+			continue
+		for connection in b.pressed.get_connections():
+			var callback: Callable = connection.callable
+			if callback.get_object()==g and callback.get_method()==method and callback.get_bound_arguments()==args:
+				b.grab_focus()
+				if not await paused_hold(15):
+					return false
+				record("button",{"id":str(method),"args":args,"label":b.text})
+				b.pressed.emit()
+				return not failed
+	return check(false,"missing active action "+str(method)+str(args))
+
+func mastery() -> bool:
+	if g.tour.rank<5 or g.tour.stars()==0:
+		return true
+	tap(KEY_ESCAPE)
+	if not await choose(&"_mastery"):
+		return false
+	for i in [1,2,0]:
+		while g.tour.stars()>0 and g.tour.elite[i]<3:
+			var old := g.tour.stars()
+			if not await choose(&"_learn",[i]) or not check(g.tour.stars()==old-1,"mastery purchase"):
+				return false
+			record("mastery",{"branch":i,"level":g.tour.elite[i]})
+	if not await choose(&"_return_to_menu"):
+		return false
+	return await choose(&"_resume")
+
+func totals() -> Dictionary:
+	return {"ticks":ticks,"m":walked,"sales":sales.size(),"purchases":buys.size(),"pull_opportunities":pulls,"empty":misses,"casts":casts,"productive_q":bursts,"planned_paused_frames":breaks}
+
+func stage_run() -> bool:
+	var index := g.tour.stage
+	stage_start = ticks
+	events = {}
+	last_seen = {}
+	stage_sales = 0
+	entry = totals()
+	var target := g.tour.quota() if index==0 and skip else g.tour.total()
+	chapter(Tour.NAMES[index]+" | entry")
+	record("entry",{"skills":g.tour.skills,"kit":g.tour.upgrades,"target":target,"elite":g.tour.elite})
+	marks()
+	if not await mastery():
+		return false
+	if index==8 and not await coach_story():
+		return false
+	while g.tour.removed<target or g.tour.bin>0:
+		if g.tour.removed<target and g.tour.bin<g.tour.capacity() and not await sweep_bag(target):
+			return false
+		if not await sell(target):
+			return false
+		if index==0 and not g.gallery.inspected and (g.field.lost_key or g.field.remaining[g.lost_key.cell]==0):
+			if not await gallery_case():
+				return false
+	if not check(g.tour.claim_ticket.state==(Ticket.STAMPED if index<2 else Ticket.SENT),"claim lost on exit "+str(index)):
+		return false
+	if not await travel(Vector2(g.gate.position.x,-8.5)) or not check(g._at_gate(),"exit"):
+		return false
+	tap(KEY_E)
+	if not check(g.menu_at_exit and not g.playing and not g.save_failed,"door panel") or not checkpoint("end"):
+		return false
+	var branch := -1
+	if index<Tour.LAST and g.tour.rank<5 and not (skip and index==0):
+		if not check(g.tour.can_prestige(),"ineligible perfect room"):
+			return false
+		for i in [0,1,2]:
+			if g.tour.skills[i]<2:
+				branch = i
+				break
+		if not check(branch>=0,"no skill choice"):
+			return false
+	var cash := g.tour.cash
+	var motor := g.tour.motor
+	var gear := g.tour.upgrades.duplicate()
+	var rank := g.tour.rank
+	var skills := g.tour.skills.duplicate()
+	record("gate",{"branch":branch,"skills":skills,"kit":gear,"elite":g.tour.elite})
+	if index!=Tour.LAST:
+		if not await choose(&"_confirm",[branch]) or not await choose(&"_advance",[branch]):
+			return false
+		if branch>=0:
+			promotions += 1
+			skills[branch] += 1
+			rank += 1
+			motor = 0
+			cash = 0
+		if not check(g.playing and g.tour.stage==index+1 and g.tour.rank==rank and g.tour.skills==skills and g.tour.cash==cash and g.tour.motor==motor and g.tour.upgrades==gear and g.tour.bin==0 and g.tour.removed==0 and not g.save_failed,"advance") or not checkpoint("entry"):
+			return false
+		record("promotion" if branch>=0 else "ordinary",{"branch":branch})
+	var stats := totals()
+	for k in stats:
+		stats[k] -= entry[k]
+	stats.merge({"stage":index,"branch":branch,"threshold_ticks":events,"active_s":stats.ticks*DT})
+	stages.append(stats)
+	record("stage_completed",stats)
+	print("ASSISTED SPLIT PASS stage=",index," ticks=",stats.ticks," rank=",g.tour.rank)
+	return true
+
+func run():
+	profile = folder+"/isolated/assisted"
+	trace = FileAccess.open(folder+"/events.jsonl",FileAccess.WRITE)
+	if not check(trace!=null,"open events"):
+		return
+	record("setup",{"from":source,"through":through,"miss_first":skip,"native":native,"low":OS.get_cmdline_user_args().has("--low"),"policy":"assisted W LMB nearest, stationary Q taps, button focus + signals, manual bins, all perfect plus Guest 101, mail, coach and replay"})
+	if source!="":
+		if not copy_pair(source,profile,true):
+			return
+	elif not check(DirAccess.make_dir_recursive_absolute(profile)==OK,"isolated profile"):
+		return
+	if not open_room():
+		return
+	initial = g.tour.stage
+	lap_rank = g.tour.rank
+	var required := Ticket.NONE if initial==0 else (Ticket.STAMPED if initial<=2 else Ticket.SENT)
+	if not check(g.tour.claim_ticket.state==required and g.tour.upgrades.wide>=1 and g.tour.rank==mini(initial,5) and not g.tour.removed and not g.tour.bin,"expected hotel handoff or untouched story entry"):
+		return
+	if not check(initial<=through and g.tour.skills[2]<2 and (source!="" or (initial==0 and lap_rank==0 and g.tour.cash==0 and g.tour.removed==0)),"need manual bins and reachable start") or not checkpoint("entry"):
+		return
+	for i in range(initial,through+1):
+		if not check(g.tour.stage==i,"room order") or not await stage_run():
+			return
+		await get_tree().process_frame
+	if not check(g.tour.rank==lap_rank+promotions and (initial!=0 or g.tour.rank==mini(5,through+1-int(skip))) and safe(),"promotion count"):
+		return
+	if initial==0 and through==8 and not check(story.portraits.size()==3 and story.mail.size()==1 and story.service.size()==3 and story.cards.size()==2 and story.reloads==[2,8],"story count"):
+		return
+	var result := {"story":story,"entry":initial,"through":through,"miss_first":skip,"from":source,"promotions":promotions,"rank":g.tour.rank,"sim_s":ticks*DT,"totals":totals(),"stages":stages,"native_frames":frames,"sales":sales,"buys":buys,"driver_sha":str(get_script().source_code).sha256_text()}
+	var out := FileAccess.open(folder+"/summary.json",FileAccess.WRITE)
+	if not check(out!=null,"create summary"):
+		return
+	out.store_line(JSON.stringify(result,"  "))
+	out.close()
+	record("done",totals())
+	trace.close()
+	g.free()
+	await get_tree().create_timer(0.45).timeout
+	print("ASSISTED PASS ticks=",ticks," promotions=",promotions)
+	get_tree().quit(0)
+
+
+# The claim is purely an optional story flag. Use real E/G and LMB transactions.
+const Ticket := preload("res://game/scale/claim_ticket.gd")
+var story := {"portraits":[],"mail":[],"service":[],"cards":[],"reloads":[]}
+
+func gallery_case() -> bool:
+	chapter("Sunrise | the key to the east gallery")
+	if not g.field.lost_key:
+		if not await travel(g.lost_key.site) or not await rest(22):
+			return false
+	if not check(g.field.lost_key and g.gallery.inspected==0 and g.tour.claim_ticket.state==Ticket.NONE,"guest key and untouched gallery"):
+		return false
+	var cash := g.tour.cash
+	var removed := g.tour.removed
+	for point in [Vector2(9.1,-8.85),Vector2(16.25,-8.85)]:
+		if not await travel(point):
+			return false
+	for i in 3:
+		var panel := g.gallery.panels[i]
+		chapter("Guest 101 | portrait %d/3"%(i+1))
+		if not await travel(Vector2(16.25,panel.position.z)) or not await turn(panel.global_position,32) or not await rest(15):
+			return false
+		if not check(g._in_gallery() and g.gallery.facing(g.eye)==i,"portrait facing "+str(i)):
+			return false
+		tap(KEY_E)
+		if not await rest(66):
+			return false
+		var state := Ticket.STAMPED if i==2 else Ticket.NONE
+		if not check(g.gallery.inspected==(2<<i)-1 and g.tour.claim_ticket.state==state and g.tour.cash==cash and g.tour.removed==removed and not g.tour.bin,"gallery flag and ledger "+str(i)):
+			return false
+		var receipt := {"slot":i,"mask":g.gallery.inspected,"ticket":state,"caption":g.notice,"goal":g.hud.objective_label.text,"charge":g.charge,"bonus":g.gallery_bonus,"tick":ticks}
+		story.portraits.append(receipt)
+		record("portrait",receipt)
+	if not checkpoint("stamped"):
+		return false
+	for point in [Vector2(16.25,8.85),Vector2(9.1,8.85),START]:
+		if not await travel(point):
+			return false
+	return check(not g._in_gallery() and g._near_station(),"gallery return")
+
+func mail_walk() -> bool:
+	chapter("Ocean | bring the stamped claim to west Port Mail")
+	for point in [Vector2(-9.2,-1.83),Vector2(-10.44,-1.83)]:
+		if not await travel(point):
+			return false
+	if not await turn(g.port_dispatch.target(0),26) or not await rest(22):
+		return false
+	return check(g.port_dispatch.endpoint(g.eye.position)==0 and g.hud.objective_label.text==Ticket.MAIL_HINT,"mail claim objective: "+g.hud.objective_label.text)
+
+func coach_walk(goal:Vector2, stand_off:float) -> bool:
+	var v := g.service
+	for i in 12:
+		var start := v.local_point(g.eye.position)
+		var dest := v.Guide.next_step(v.bounds,start,goal)
+		var last := dest==goal
+		if last:
+			if start.distance_to(dest)<=stand_off:
+				return true
+			dest = dest.move_toward(start,stand_off)
+		var point := v.to_global(Vector3(dest.x,1.64,dest.y))
+		if not check(dest!=start,"coach path disconnected") or not await travel(Vector2(point.x,point.z)):
+			return false
+		if last:
+			return true
+	return check(false,"coach waypoint cap")
+
+func coach_site(site:int) -> bool:
+	var v := g.service
+	chapter("Velvet Limited | baggage aisle %d"%(site+1))
+	if not await coach_walk(v.sites[site],1.45) or not await turn(v.point(site),28) or not await rest(12):
+		return false
+	var count := v.live[site]
+	var start := ticks
+	var hits := 0
+	primary(true)
+	for frame in 140:
+		var before := v.live[site]
+		if not await step():
+			return false
+		hits += int(before>v.live[site])
+		if v.live[site]==0:
+			break
+	primary(false)
+	if not check(count==640 and v.live[site]==0 and hits>0 and not g.tour.removed and not g.tour.bin,"service cleanup "+str(site)):
+		return false
+	var receipt := {"site":site,"cleared":count,"ticks":ticks-start,"productive":hits,"tick":ticks}
+	story.service.append(receipt)
+	record("coach_site",receipt)
+	return await rest(26)
+
+# Reload the real game scene from the same disposable slot. Return to the dock
+# first so that opening the save never substitutes for walking a sale route.
+func reopen_claim() -> bool:
+	if not check(g._near_station() and not moving and not pulling and not g._inside_service(),"safe reopen at dock"):
+		return false
+	var before := [g.tour.stage,g.tour.rank,g.tour.cash,g.tour.motor,g.tour.bin,g.tour.removed,g.tour.generation,g.tour.tip_tenths,g.tour.skills.duplicate(),g.tour.upgrades.duplicate(),g.tour.elite.duplicate()]
+	var columns := g.field.remaining.duplicate()
+	chapter(Tour.NAMES[g.tour.stage]+" | reopen saved claim")
+	g.free()
+	await get_tree().process_frame
+	if not open_room():
+		return false
+	var after := [g.tour.stage,g.tour.rank,g.tour.cash,g.tour.motor,g.tour.bin,g.tour.removed,g.tour.generation,g.tour.tip_tenths,g.tour.skills,g.tour.upgrades,g.tour.elite]
+	if not check(before==after and columns==g.field.remaining and g.tour.claim_ticket.state==Ticket.SENT,"reopen same sale, columns, kit and sent claim"):
+		return false
+	story.reloads.append(g.tour.stage)
+	record("claim_reload",{"generation":g.tour.generation})
+	return await rest(32)
+
+func coach_card(replay:bool) -> bool:
+	var cash := g.tour.cash
+	var at := pos()
+	chapter("Velvet Limited | reboard and inspect" if replay else "Express | board the coach")
+	tap(KEY_G)
+	if not check(g._inside_service(),"boarding via G") or not await rest(45):
+		return false
+	var v := g.service
+	if replay:
+		if not check(v.live.count(0)==3 and v.claimed and not v.space.get_node("Discovery").visible and g.hud.objective_label.text==v.reward,"coach prize persisted"):
+			return false
+		tap(KEY_I)
+	else:
+		if not check(not v.claimed and v.live.count(640)==3,"unworked coach at first entry"):
+			return false
+		for site in [0,2,1]:
+			if not await coach_site(site):
+				return false
+		var goal: Vector2 = v.space.discovery()
+		if not await coach_walk(goal,1.27) or not await turn(v.to_global(Vector3(goal.x,1,goal.y)),30) or not await rest(36):
+			return false
+		if not check(v.can_claim(g.eye.position),"within E range"):
+			return false
+		chapter("Claim 101 | collect the conductor's cam")
+		tap(KEY_E)
+	if not check(v.claimed and g.finds.current!=null,"open coach card") or not await paused_hold(55):
+		return false
+	var body := ""
+	for label in g.finds.current.panel.get_children():
+		if label is Label and label.theme_type_variation==&"BodyDark":
+			body = label.text
+	if not check("Claim 101" in body and "first class" in body and "half second" in body and (not replay or body==story.cards[0].body),"missing or changed first class card: "+body):
+		return false
+	for i in 12:
+		tap(KEY_RIGHT)
+		if not await paused_hold(4):
+			return false
+	if not check(g.finds.current.adjusted,"3D inspection rotated") or not await paused_hold(36):
+		return false
+	var receipt := {"tick":ticks,"replay":replay,"body":body,"reward":v.reward}
+	story.cards.append(receipt)
+	record("coach_card",receipt)
+	tap(KEY_ENTER)
+	if not check(g.playing and g.finds.current==null,"close coach inspection") or not await rest(24):
+		return false
+	tap(KEY_G)
+	if not await rest(32):
+		return false
+	return check(not g._inside_service() and pos().distance_to(at)<0.01 and not g.tour.removed and not g.tour.bin and g.tour.cash==cash and g.tour.claim_ticket.state==Ticket.SENT,"G returns to dock without affecting ledger")
+
+func coach_story() -> bool:
+	if not check(g.tour.machine()==8 and g.tour.claim_ticket.state==Ticket.SENT and g._service_dock(),"Express dock with mailed claim and Night Piston"):
+		return false
+	if not await coach_card(false) or not checkpoint("coach") or not await reopen_claim():
+		return false
+	return await coach_card(true)

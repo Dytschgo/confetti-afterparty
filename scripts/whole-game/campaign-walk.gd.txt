@@ -1,0 +1,582 @@
+extends Node
+# Private Windows capture. Four isolation checks before loading or exercising a scene.
+const Hotel = preload("res://game/main.gd")
+const Route = preload("res://verify/focused/connected_route.gd")
+const Floors = preload("res://verify/focused/hotel_complete.gd")
+const Game = preload("res://game/scale/grand_tour.gd")
+class Controller extends Route.Pilot:
+	func mouse(at: Vector2, movement: Vector2) -> void:
+		var e := InputEventMouseMotion.new()
+		e.window_id = get_window().get_window_id()
+		e.position = at
+		e.global_position = at
+		e.relative = movement
+		e.screen_relative = movement
+		get_viewport().push_input(e,true)
+
+	func fail(detail: String) -> void:
+		if not broken:
+			broken = true
+			get_parent().check(false,detail)
+
+var h := Controller.new()
+var folder := ""
+var route := ""
+var low := false
+var started := 0
+var started_us := 0
+var observer
+var events := []
+var seconds := []
+var failed := false
+var shots := {}
+var tags := []
+var ticks := 0
+var j
+var details := {}
+var _monitor_hotel := false
+var _seen := {}
+var _fixed := false
+var _next_draw := 0
+var _gap := 0
+var _last_wall := 0
+var _last_lifetime := -1
+var _progress_time := 0
+
+func safe() -> bool:
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	if DisplayServer.get_name()!="Windows" or AudioServer.get_driver_name()!="Dummy" or not OS.has_feature("template") or args.size()!=6:
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/")
+	low = args[4]=="--preset=low"
+	route = args[5].trim_prefix("--route=")
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not safe() or not folder.is_absolute_path() or not DirAccess.dir_exists_absolute(folder) or FileAccess.file_exists(folder+"/campaign.json") or DirAccess.dir_exists_absolute(folder+"/shift") or args[1]!="--save-dir="+folder+"/shift" or args[2]!="--record="+folder or args[3]!="--journal="+folder or args[4]!=("--preset=low" if low else "--preset=normal") or route!=folder.get_file():
+		get_tree().quit(2)
+		return
+	Input.use_accumulated_input = false
+	Engine.max_fps = 60
+	observer = get_node_or_null("/root/CaptureObserver")
+	started_us = Time.get_ticks_usec()
+	if observer==null or observer.started<=0 or observer.started>started_us:
+		get_tree().quit(2)
+		return
+	started = started_us/1000
+	_progress_time = started
+	# The Windows template consumes --fixed-fps before get_cmdline_args().
+	_fixed = route not in ["frontdesk","gallery"]
+	if not is_equal_approx(Engine.time_scale,1.0) or Engine.physics_ticks_per_second!=60:
+		get_tree().quit(2)
+		return
+	_next_draw = Time.get_ticks_usec()
+	add_child(h)
+	run.call_deferred()
+
+func check(ok: bool, note: String) -> bool:
+	if not ok and not failed:
+		failed = true
+		printerr("CAMPAIGN FAILURE ",note," at ",ticks," shots=",shots.size()," last chapter=",tags.back() if tags else "launch")
+		get_tree().quit(1)
+	return ok and not failed
+
+func _physics_process(_dt: float) -> void:
+	ticks += 1
+	if ticks%60==0:
+		seconds.append([ticks,Time.get_ticks_usec()-observer.started])
+	if not safe():
+		check(false,"desktop guard")
+	if _monitor_hotel and ticks%4==0:
+		_mark_hotel()
+	if ticks%15==0 and FileAccess.file_exists(folder+"/STOP"):
+		check(false,"STOP requested")
+		return
+	if ticks%60==0:
+		var now:=Time.get_ticks_msec()
+		if _fixed and ticks>200 and ticks>int(0.062*(now-started))+10:
+			check(false,"input clock is too fast for the recording")
+		if is_instance_valid(get_tree().current_scene):
+			var live = get_tree().current_scene.journey
+			if live and live.milestone.lifetime!=_last_lifetime:
+				_last_lifetime = live.milestone.lifetime
+				_progress_time = now
+		if now > _progress_time + 90000:
+			check(false,"no progress")
+
+func _process(_dt: float) -> void:
+	# A fixed tick by itself can run faster than Dummy. Retain one second
+	# of mixer output for a second of simulated control, without catchup
+	# bursts following a scene load. This run cannot measure frame rates.
+	if not _fixed:
+		return
+	var now:=Time.get_ticks_usec()
+	if now > _next_draw + 45000:
+		_gap += now - _next_draw
+		_next_draw = now
+	elif now < _next_draw:
+		OS.delay_usec(_next_draw - now)
+	_next_draw += 16667
+
+func _mark_hotel() -> void:
+	var g=get_tree().current_scene
+	if not g is Hotel or not g.journey.started or g.mode=="title":
+		return
+	var l=g.ledger
+	var label: String=g.journey.title(l.room)+" / "
+	var part: String=""
+	if g.mode=="door":
+		if l.room==1:
+			return # hotel() owns this final chapter
+		part="Room report"
+	elif g.mode=="shop":
+		part="Service equipment" if l.room==1 else "Shop "+str(l.level("vacuum")+l.level("width")+1)
+	elif l.unload_elapsed>=0:
+		part="First station sale" if g.journey.removed()<g.journey.TOTALS[l.room] else "Final station sale"
+	elif l.fields[l.room].left==0:
+		part="100 percent"
+	elif l.room==0:
+		if l.level("width"):
+			part="Big Sweep"
+		elif l.level("vacuum"):
+			part="Lobby Vac"
+		else:
+			part="Start by hand"
+	elif l.ending:
+		part="Finish the last scraps" if l.fields[1].left<38 else "Fan lane clear, carry on"
+	elif l.fan:
+		part="Marked fan lane"
+	elif g.fan_time>0:
+		part="Stage fan"
+	elif l.remote:
+		part="Stage remote"
+	elif l.relic:
+		part="Disco Skate"
+	else:
+		part="New room"
+	if not _seen.has(label+part) and Time.get_ticks_msec()>_last_wall+260:
+		_seen[label+part]=true
+		chapter(label+part)
+
+func chapter(title: String) -> void:
+	var stamp := Time.get_ticks_usec()
+	_last_wall = stamp/1000
+	_progress_time = _last_wall
+	tags.append(title)
+	events.append({"title":title,"tick":ticks,"draw_us":stamp-observer.started})
+	print("CHAPTER ",title," at tick ",ticks," wall_ms ",_last_wall-started)
+
+func shot(id: String) -> bool:
+	if route in ["frontdesk","gallery"]:
+		await h.frames(3)
+	else:
+		await h.frames(1)
+	await RenderingServer.frame_post_draw
+	# CaptureObserver is the first listener and stamps the draw before either readback.
+	var draw_us: int = observer.last_draw_us
+	var view := get_viewport()
+	var img := view.get_texture().get_image()
+	var shot_size := img.get_size() if img!=null else Vector2i.ZERO
+	if not check(safe() and not shots.has(id) and observer.queue_image(img,id+".png"),"capture "+id):
+		return false
+	var owner := view.gui_get_focus_owner()
+	var g = get_tree().current_scene
+	j = g.journey
+	var info := {"tick":ticks,"draw_us":draw_us,"ms":(observer.started+draw_us-started_us)/1000,"focus":str(owner.name) if owner else "",
+		"scene":g.scene_file_path,"mode":g.pages.mode,"room":j.current,"cash":j.kit.cash,"bag":j.kit.count,
+		"lifetime":j.milestone.lifetime,"left":j.TOTALS[j.current]-j.removed(),"levels":j.kit.levels.duplicate(),
+		"low":bool(j.hotel.settings.low_graphics)}
+	shots[id]=info
+	print("SNAP ",id," ",shot_size," ",JSON.stringify(info))
+	return true
+
+func _pick(control: Node, id: String) -> bool:
+	var item = control.find_child(id,true,false)
+	if not check(item is BaseButton and item.is_visible_in_tree() and not item.disabled,"active " + id):
+		return false
+	item.grab_focus()
+	await h.frames(2)
+	if not check(get_viewport().gui_get_focus_owner()==item,"focus "+id):
+		return false
+	await h.tap(KEY_ENTER)
+	return not failed
+
+func run() -> void:
+	await h.frames(5)
+	var game = get_tree().current_scene
+	if not check(game is Hotel and game.journey!=null and not game.journey.started and not game.journey.blocked,"clean title"):
+		return
+	h.game=game
+	j=game.journey
+	j.hotel.settings.low_graphics=low
+	game.apply_graphics()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	chapter("Fresh title")
+	if not await shot("00-title"):
+		return
+	var ok := false
+	match route:
+		"cashier": ok = await _cashier()
+		"hand": ok = await _hand_demo()
+		"frontdesk": ok = await frontdesk()
+		"hotel": ok = await hotel()
+		"gallery": ok = await gallery()
+		"journey": ok = await campaign()
+		"clock","annex","tide","coach","garden","restart","shipment","arena","aurora","forge":
+			ok = await side_route()
+	if _fixed and not check(ticks<=int(0.061*(Time.get_ticks_msec()-started))+6,"recording outpaced the mixer"):
+		return
+	if not check(ok and safe() and not h.broken,"route "+route):
+		return
+	var file := FileAccess.open(folder+"/campaign.json",FileAccess.WRITE)
+	if not check(file!=null,"save receipt"):
+		return
+	var ended_us := Time.get_ticks_usec()
+	file.store_string(JSON.stringify({"started_us":started_us,"ended_us":ended_us,"events":events,"seconds":seconds,
+		"pass":true,"low":low,"route":route,"shots":shots,"chapters":tags,"ticks":ticks,"wall_ms":(ended_us-started_us)/1000,"marks":h.marks,"staged":route not in ["hotel","journey"],"timescale":Engine.time_scale,"details":details,"fixed":_fixed,"excess_us":_gap,"assisted":true},"\t"))
+	file.close()
+	print(route.to_upper()," PASS ",ticks)
+	if get_tree().current_scene is Hotel:
+		get_tree().current_scene.shutdown()
+	else:
+		get_tree().quit()
+
+func frontdesk() -> bool:
+	# Staged review of actual exported controls. No desk fixture is reused for route proof.
+	if not await h.select_campaign(false) or not check(h.game.mode=="play" and j.current==0,"new game starts at front desk"):
+		return false
+	await h.frames(12)
+	chapter("New Game in the Lobby")
+	await shot("01-hud")
+	await h.tap(KEY_ESCAPE)
+	chapter("Pause before first milestone")
+	var pages=h.game.pages
+	if not check(pages.mode=="pause" and not pages.menus.get_button("PrestigeButton"),"unearned prestige hidden"):
+		return false
+	await shot("10-pause")
+	if not await _pick(pages.menus,"SettingsButton"):
+		return false
+	chapter("Settings")
+	await shot("11-settings")
+	await h.tap(KEY_ESCAPE)
+	await h.tap(KEY_ESCAPE)
+	if not check(h.game.mode=="play","resume"):
+		return false
+	j.kit.cash=4250
+	await h.tap(KEY_B)
+	chapter("Staged wallet / Front Desk")
+	await shot("03a-supplies")
+	if not await _pick(pages.shop,"Buy_vacuum") or not await _pick(pages.shop,"Buy_walk"):
+		return false
+	if not check(j.kit.cash==4097 and pages.mode=="shop" and j.kit.level("walk")==1,"paid motor and walk"):
+		return false
+	chapter("Vacuum and Quick Step fitted")
+	await shot("03b-purchase")
+	if not await _pick(pages.shop,"Buy_sprint"):
+		return false
+	if not await _pick(pages.shop,"AbilitiesTab"):
+		return false
+	await shot("04a-abilities")
+	for id in ["find","shock","overdrive","magnet"]:
+		if not await _pick(pages.shop,"Buy_"+id):
+			return false
+	if not check(j.kit.cash==3477 and pages.mode=="shop","abilities paid once"):
+		return false
+	chapter("Three active tools and Find")
+	await shot("04b-abilities")
+	await h.tap(KEY_B)
+	await h.frames(15)
+	h.key_event(KEY_SHIFT,true)
+	h.key_event(KEY_W,true)
+	await h.ticks(40)
+	chapter("Second Wind and stamina")
+	if not check(j.kit.stride.active and pages.fatigue.visible,"sprint held") or not await shot("01b-sprint"):
+		return false
+	h.key_event(KEY_W,false)
+	h.key_event(KEY_SHIFT,false)
+	await h.frames(22)
+	var camera := h.game.camera as Camera3D
+	var pose := camera.global_transform
+	await h.tap(KEY_F)
+	if not check(h.game.scan.visible and camera.global_transform.is_equal_approx(pose),"neutral Find"):
+		return false
+	chapter("F scan without camera assist")
+	await shot("02-find")
+	await h.tap(KEY_C)
+	await h.tap(KEY_X)
+	await shot("02b-bursts")
+	j.kit.belt.grant_shock()
+	h.game.ledger.position=Vector3(-3,0,4.5)
+	h.game.ledger.yaw=0.0
+	h.game.ledger.pitch=-0.82
+	h.game.update_pose()
+	await h.frames(3)
+	await h.tap(KEY_Q)
+	if not check(j.kit.count>0 and not j.kit.belt.ready("shock"),"productive Q"):
+		return false
+	chapter("First productive Shockwave")
+	await shot("05-shockwave")
+	# The cleaner can answer the tutorial after the eight-second scan.
+	# Wait through both actual clips, including the second subtitle.
+	for t in 1080:
+		if not pages.subtitles.visible and not h.game.scan.visible and not pages.receipt.visible:
+			break
+		await h.frames(1)
+	if not check(not pages.subtitles.visible and not h.game.scan.visible and not pages.receipt.visible,"post-cast expiry"):
+		return false
+	# Look at the fitted archive from the walkable side.
+	h.game.ledger.position=Vector3(2.15,0,7.10)
+	h.game.ledger.yaw=PI
+	h.game.ledger.pitch=0.12
+	h.game.update_pose()
+	await h.frames(30)
+	chapter("Lobby Lost and Found")
+	await shot("09-wall")
+	h.game.ledger.position=Vector3(0,0,-8.08)
+	h.game.ledger.yaw=0
+	h.game.ledger.pitch=-0.02
+	h.game.update_pose()
+	await h.frames(25)
+	if not check(h.game.context_text().ends_with(" left") and not h.game.vacuum.visible,"inspect a locked door"):
+		return false
+	chapter("Fitted front door")
+	await shot("07-door")
+	await h.tap(KEY_ESCAPE)
+	# Use a detached preview object for five million. The synthetic budget
+	# cannot be committed or used to unlock the underlying room.
+	var preview=preload("res://game/campaign/journey.gd").new()
+	preview.kit = j.kit
+	preview.hotel = j.hotel
+	var remaining := 5000000
+	for room in 5:
+		var credited := mini(remaining, preview.TOTALS[room])
+		if not check(preview.milestone.credit(0,room,credited)==credited,"detached pickup credit"):
+			return false
+		remaining -= credited
+	if not check(remaining==0 and preview.milestone.banked()==3 and not preview.preview(["money","power","bag"]).is_empty(),"valid detached restart"):
+		return false
+	pages.menus.open_prestige(preview)
+	chapter("Staged 5M / Late Checkout")
+	await shot("12-prestige")
+	for perk in ["money","power","bag"]:
+		if not await _pick(pages.menus,"Perk_"+perk):
+			return false
+	await shot("13-perks")
+	if not await _pick(pages.menus,"ReviewButton"):
+		return false
+	chapter("Review three choices and cancel")
+	await shot("14-review")
+	if not await _pick(pages.menus,"CancelButton"):
+		return false
+	return check(j.kit.cash==3477 and j.milestone.banked()==0,"staged review left real profile untouched")
+
+func hotel() -> bool:
+	chapter("Earn the hotel kit")
+	_monitor_hotel = true
+	if not await Route.run_hotel(h):
+		return false
+	_monitor_hotel = false
+	chapter("After Hours complete")
+	if not await shot("08-ballroom-report"):
+		return false
+	return check(j.current==1 and j.hotel_clean() and j.kit.cash==2315 and j.kit.serviced,"complete hotel")
+
+func helper(id: String) -> Script:
+	return load(OS.get_executable_path().get_base_dir().path_join(id+".gd"))
+
+func campaign() -> bool:
+	if not await hotel():
+		return false
+	await h.frames(45)
+	if not await h.choose(h.game.pages.menus,"TravelButton"):
+		return false
+	await h.frames(6)
+	if not check(get_tree().current_scene is Game,"Ballroom entry"):
+		return false
+	var actor=helper("campaign-tour").new()
+	if not await actor.run(self,helper("floor-walk")):
+		return false
+	details={"reports":actor.reports,"purchases":actor.purchases}
+	return check(actor.reports.size()==9 and actor.purchases.size()==23 and j.completed and j.milestone.lifetime==414001900,"full eleven-room ledger")
+
+func side_route() -> bool:
+	if route in ["garden","restart","shipment"]:
+		var perks=helper("campaign-perks").new()
+		if not await perks.run(self,route):
+			return false
+		details={"payout":perks.payout}
+		return true
+	if route in ["arena","aurora","forge"]:
+		var machines=helper("campaign-machines").new()
+		if not await machines.run(self,route):
+			return false
+		details={"payout":machines.payout}
+		return true
+	var side=helper("campaign-side").new()
+	var stage:=int({"clock":4,"annex":4,"tide":7,"coach":8}[route])
+	if not await side.run(self,stage,route=="annex"):
+		return false
+	details={"payout":side.payout,"stage":stage}
+	return true
+
+func gallery() -> bool:
+	# Visual fixtures only. Stage hotel IDs and Ballroom lots on an isolated
+	# profile. These poses and graph data are not used as a walk or pace proof.
+	if not check(j.begin(),"new visual fixture"):
+		return false
+	for room in 2:
+		if room==1:
+			j.earn("remote")
+			j.earn("skate")
+			if not check(j.hotel.fan_on(),"club fan"):
+				return false
+		var ids := PackedInt32Array()
+		for id in j.hotel.fields[room].alive.size():
+			ids.append(id)
+		while not ids.is_empty():
+			var n := mini(j.kit.capacity(),ids.size())
+			if not check(n>0 and j.hotel._commit_pickup(ids.slice(0,n)).size()==n,"hotel IDs"):
+				return false
+			j.tick(0.1)
+			ids=ids.slice(n)
+			if not check(j.hotel.begin_unload() and j.hotel.step_unload(3.0,true)==n,"hotel sale"):
+				return false
+			if j.kit.affordable("vacuum"):
+				j.hotel.buy("vacuum")
+		if not check(j.hotel.reward_clear()>0 and (room==0 or j.kit.claim_service(j.hotel_clean())) and j.travel(room+1),"staged travel"):
+			return false
+	var f:=preload("res://game/scale/field.gd").new()
+	if not check(f.setup(j.tour.total(),j.tour.seed_value(),{},true,true),"stage field"):
+		return false
+	var cursor:=0
+	while f.live_count:
+		var lot:=mini(j.kit.capacity(),f.live_count)
+		var n:=lot
+		if not check(j.tour.collect(n),"lot"):
+			return false
+		while n and cursor<f.CELLS:
+			var cut:=mini(n,f.remaining[cursor])
+			f.remaining[cursor]-=cut
+			f.live_count-=cut
+			n-=cut
+			if not f.remaining[cursor]:
+				cursor+=1
+		j.tick(12.0+cursor%13)
+		if not check(not n and j.tour.unload()==lot,"switch lots"):
+			return false
+	if not check(j.checkpoint(f.snapshot()),"staged save"):
+		return false
+	h.game._open_tour()
+	await h.frames(9)
+	var g=get_tree().current_scene
+	if not check(g is Game and g.playing and not g.hunt.placed and not g.field.live_count and not g.doors.forward.unlocked,"Ballroom locked"):
+		return false
+	h.game=g
+	chapter("Staged bare Ballroom, collect via E")
+	for id in [2,1,0]:
+		var p:Vector2=g.hunt.sites[id]
+		g.eye.position=Vector3(p.x,1.64,p.y-1.05)
+		g.eye.look_at(Vector3(p.x,0.03,p.y))
+		if not await shot("06-lift-"+str(id)):
+			return false
+		var old:int=g.hunt.found
+		await h.tap(KEY_E)
+		if not check(g.hunt.found==(old | (1<<id)),"lift"):
+			return false
+	for id in [2,1,0]:
+		var panel:Node3D=g.gallery.panels[id]
+		g.eye.position=Vector3(16.25,1.64,panel.global_position.z)
+		g.eye.look_at(panel.global_position)
+		await h.frames(20)
+		chapter("Staged approach to plinth "+str(id+1))
+		if not await shot("06-pedestal-"+str(id)):
+			return false
+		var old:int=g.hunt.placed
+		await h.tap(KEY_E)
+		if not check(g.hunt.placed==(old | (1<<id)),"hang"):
+			return false
+		for t in 540:
+			if g.voices.current_id==g.voices.id_for(id) and g.pages.subtitles.line.text==g.voices.text_for(id) and g.pages.subtitles.plate.is_visible_in_tree():
+				break
+			await h.frames(1)
+		if not check(g.voices.current_id==g.voices.id_for(id) and g.pages.subtitles.line.text==g.voices.text_for(id) and g.pages.subtitles.plate.is_visible_in_tree(),"active line "+str(id)):
+			return false
+		await h.frames(15)
+		if not await shot("06-picture-"+str(id)):
+			return false
+		for t in 540:
+			if not g.voices.blocks_voice():
+				break
+			await h.frames(1)
+	var door=g.doors.forward
+	var target:Vector2=door.approach()
+	g.eye.position=Vector3(target.x,1.64,target.y)
+	g.eye.look_at(door.global_position+Vector3.UP*1.6)
+	await h.frames(20)
+	chapter("Wall door to Winter Garden")
+	if not check(door.unlocked,"all works installed") or not await shot("07-arch"):
+		return false
+	await h.tap(KEY_E)
+	chapter("Staged Ballroom report")
+	if not check(g.pages.mode=="door","report mode") or not await shot("08-report"):
+		return false
+	await h.tap(KEY_ESCAPE)
+	# A staged reminder of the milestone already earned by the staged fill.
+	# Do not give any further credit or modify the visit history.
+	var preview:=preload("res://game/campaign/milestones.gd").new()
+	g.pages.milestone.setup(preview)
+	if not check(g.pages.milestone.observe(g.journey.milestone),"milestone crossed"):
+		return false
+	chapter("Staged announcement at one million")
+	if not await shot("12a-first-point"):
+		return false
+	g.pages.milestone.clear()
+	await h.tap(KEY_B)
+	chapter("Motor model change during service")
+	if not check(g.pages.mode=="shop" and g.journey.kit.level("motor")==3,"service kit in Ballroom") or not await shot("03c-service"):
+		return false
+	await h.tap(KEY_B)
+	var back=g.doors.back
+	target=back.approach()
+	g.eye.position=Vector3(target.x,1.64,target.y)
+	g.eye.look_at(back.global_position+Vector3.UP*1.6)
+	await h.frames(10)
+	await h.tap(KEY_E)
+	if not check(g.pages.mode=="door" and g.pages.target==1,"return to After Hours") or not await _pick(g.pages.menus,"TravelButton"):
+		return false
+	await h.frames(12)
+	var club=get_tree().current_scene
+	h.game=club
+	if not check(club is Hotel and club.journey.current==1 and club.mode=="play","returned to After Hours"):
+		return false
+	club.ledger.position=Vector3(0,0,6.0)
+	club.ledger.yaw=PI
+	club.ledger.pitch=0
+	club.update_pose()
+	await h.frames(24)
+	chapter("Twin doors in The After Hours")
+	if not await shot("07b-pair"):
+		return false
+	club.ledger.position=Vector3(2.15,0,8.93)
+	club.update_pose()
+	await h.frames(24)
+	if not check(club.context_text().contains("Lobby"),"right door") or not await shot("07c-return"):
+		return false
+	await h.tap(KEY_E)
+	if not check(club.pages.mode=="door" and club.pages.target==0,"lobby return") or not await _pick(club.pages.menus,"TravelButton"):
+		return false
+	await h.frames(45)
+	if not check(club.journey.current==0 and club.mode=="play","back at reception"):
+		return false
+	club.ledger.position=Vector3(-5.87,0,-6.65)
+	club.ledger.yaw=0
+	club.ledger.pitch=-0.05
+	club.update_pose()
+	await h.frames(24)
+	chapter("Late Checkout at the Lobby bell")
+	if not check(club.checkout.facing(club.camera),"bell prompt") or not await shot("12b-bell"):
+		return false
+	await h.tap(KEY_E)
+	return check(club.pages.mode=="prestige","ring for Late Checkout") and await shot("12c-permanent")

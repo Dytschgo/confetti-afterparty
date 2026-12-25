@@ -1,0 +1,448 @@
+extends Node
+## Staged only at initialization. No edits to the live game or its charge.
+const Game = preload("res://game/scale/grand_tour.gd")
+const Tour = preload("res://game/scale/tour.gd")
+const Field = preload("res://game/scale/field.gd")
+const DT := 1.0/60.0
+class Meter extends Game:
+	func _resume() -> void:
+		var old := automated
+		automated = true
+		super._resume()
+		automated = old
+
+var north := 0
+var cues := []
+var casts := []
+var so_far := {}
+var g: Meter
+var folder := ""
+var path := ""
+var low := false
+var started := 0
+var ticks := 0
+var checks := 0
+var shots := []
+var issues := []
+var inputs := []
+var totals := {}
+
+func safe() -> bool:
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size()<4 or DisplayServer.get_name()!="Windows" or AudioServer.get_driver_name()!="Dummy" or not OS.has_feature("template") or not ProjectSettings.get_setting("display/window/size/no_focus",false):
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/")
+	path = folder+"/isolated"
+	low = args.has("--low")
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not safe() or not folder.is_absolute_path() or args[1]!="--save-dir="+folder+"/shift" or not args.has("--record="+folder) or not args.has("--walk="+folder) or DirAccess.dir_exists_absolute(path) or get_tree().has_meta("express_playtest") or get_tree().has_meta("hotel_fittings"):
+		get_tree().quit(2)
+		return
+	Engine.max_fps = 60
+	get_tree().set_meta("tour_settings",{"low_graphics":low})
+	started = Time.get_ticks_msec()
+	run.call_deferred()
+
+func _process(_delta: float) -> void:
+	if not safe() or Time.get_ticks_msec()-started>108000:
+		printerr("SMITH guard or deadline failed")
+		get_tree().quit(1)
+
+func check(ok: bool, reason: String) -> bool:
+	checks += 1
+	if not ok:
+		issues.append(reason)
+		print("SMITH ISSUE ",reason," tick=",ticks)
+	return ok
+
+
+func chapter(title:String):
+	print("CHAPTER ",title," at tick ",ticks," wall_ms ",Time.get_ticks_msec()-started)
+
+func cue(id:StringName):
+	cues.append([ticks,Time.get_ticks_msec()-started,str(id)])
+
+func stage() -> bool:
+	var d := Tour.new()
+	d.root = path
+	d.stage = 6
+	d.rank = 5
+	d.skills = [2,2,1]
+	d.elite = [1,3,2]
+	d.motor = 4
+	d.medals = 63
+	d.upgrades.bag = 4
+	d.upgrades.speed = 4
+	d.upgrades.shock = 3
+	d.cash = 24000
+	var f := Field.new()
+	if not check(f.setup(d.total(),d.seed_value(),{},true,true),"field"):
+		return false
+	f.live_count = 0
+	for c in Field.CELLS:
+		var p := f.centers[c]
+		if p.distance_to(Game.Forge.SITES[2])<=Game.Forge.RADIUS:
+			f.remaining[c] = mini(f.remaining[c],f.remaining[c]/5+1)
+			north += f.remaining[c]
+		elif absf(p.x)>2.9 or p.y<1.0 or p.y>7.0:
+			f.remaining[c] = 0
+		f.live_count += f.remaining[c]
+	so_far = {"stage":6,"rank":5,"motor":4,"skills":d.skills,"elite":d.elite,"medals":63,"start_kit":d.upgrades.duplicate(),"cash":d.cash,"north":north,"south":f.live_count-north,"held":d.total()-f.live_count}
+	return check(north>0 and f.live_count>north and d.collect(d.total()-f.live_count) and d.save(f.snapshot()),"staged III wallet, two cleared seals, north and south")
+
+func open_game(room:int) -> bool:
+	if is_instance_valid(g):
+		g.free()
+	g = Meter.new()
+	g.automated = true
+	g.origin_path = path
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	g.sound.cue_dispatched.connect(cue)
+	return check(g.playing and g.ready_to_save and not g.save_failed and g.tour.root==path and g.low==low and g.tour.stage==room and g.tour.rank==5 and g.charge==0 and safe(),"isolated reopen %d"%room)
+
+func send(e: InputEvent) -> void:
+	g.automated = false
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	g.automated = true
+
+func key(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = down
+	inputs.append([ticks,OS.get_keycode_string(code),down])
+	send(e)
+
+func tap(code: Key) -> void:
+	key(code,true)
+	key(code,false)
+
+func mouse(down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.position = Vector2(640,360)
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = down
+	inputs.append([ticks,"LMB",down])
+	send(e)
+
+func tick(n := 1) -> void:
+	for i in n:
+		ticks += 1
+		g.automated = false
+		g._physics_process(DT)
+		g.automated = true
+		await RenderingServer.frame_post_draw
+		if g.finds.current:
+			tap(KEY_ENTER)
+			check(g.playing,"key inspection closed")
+
+func shot(id:String):
+	chapter(id)
+	var image := get_viewport().get_texture().get_image()
+	check(image.get_size()==(Vector2i(1280,720) if low else Vector2i(1920,1080)) and image.save_png(folder+"/"+id+".png")==OK,"capture "+id)
+	shots.append({"name":id,"tick":ticks,"stage":g.tour.stage,"notice":g.notice,"iris":g.iris.visible,"age":g.iris.age,
+		"charge":g.charge,"mounted":g.ride.mounted,"cash":g.tour.cash,"bin":g.tour.bin,"removed":g.tour.removed,"temper":g.tour.temper,
+		"gild":g.iris.mat.get_shader_parameter("tempered"),"windshield":g.iris.mat.get_shader_parameter("windshield"),"seals":g.forge.mask if g.forge else 0,"generation":g.tour.generation})
+
+func player_xz() -> Vector2:
+	return Vector2(g.eye.position.x,g.eye.position.z)
+
+func look(target:Vector3,frac:=1.0):
+	var delta := target-g.eye.position
+	var yaw := atan2(-delta.x,-delta.z)
+	var pitch := atan2(delta.y,Vector2(delta.x,delta.z).length())
+	var e := InputEventMouseMotion.new()
+	e.relative = Vector2(angle_difference(yaw,g.eye.rotation.y),g.eye.rotation.x-pitch)*frac/(0.0023*g.sensitivity)
+	# Calculated in viewport coordinates. Deliver the same angular input at
+	# every resolution without applying the window stretch a second time.
+	e.screen_relative = e.relative
+	g.automated = false
+	g.get_viewport().push_input(e,true)
+	g.automated = true
+
+func walk(to:Vector2) -> bool:
+	var target := Vector3(to.x,1.4,to.y)
+	for i in 44:
+		look(target,1.0/(44-i))
+		await tick()
+	key(KEY_W,true)
+	for i in 420:
+		if player_xz().distance_to(to)<0.08:
+			break
+		look(target)
+		await tick()
+	key(KEY_W,false)
+	return check(player_xz().distance_to(to)<0.08,"walk "+str(to))
+
+func row() -> Button:
+	return g.overlay.find_child("Upgrade_shock",true,false) as Button
+
+func leave_shop():
+	if g.shopping:
+		tap(KEY_B)
+	await tick(8)
+
+func choose(method:StringName) -> bool:
+	for b:Button in g.overlay.find_children("*","Button",true,false):
+		if not b.is_visible_in_tree() or b.disabled:
+			continue
+		for connection in b.pressed.get_connections():
+			var cb:Callable = connection.callable
+			if cb.get_object()==g and cb.get_method()==method and cb.get_bound_arguments()==[-1]:
+				b.grab_focus()
+				await tick(12)
+				inputs.append([ticks,"pressed",str(method),-1])
+				b.pressed.emit()
+				return true
+	return check(false,"ordinary travel "+str(method))
+
+func advance() -> bool:
+	var room := g.tour.stage
+	var amount := g.tour.cash
+	if not await walk(Vector2(0,-8.5)) or not check(g._at_gate() and not g.tour.bin,"reached gate empty"):
+		return false
+	tap(KEY_E)
+	if not await choose(&"_confirm") or not await choose(&"_advance"):
+		return false
+	await tick(8)
+	if not check(g.tour.stage==room+1 and g.tour.tempered() and g.tour.cash==amount and not g.save_failed,"ordinary door state"):
+		return false
+	if not open_game(room+1):
+		return false
+	await tick(22)
+	return check(g.tour.tempered() and g.tour.cash==amount and g.iris.mat.get_shader_parameter("tempered")==true and g.tour.removed==0,"reloaded earned entry")
+
+func cast(label:String) -> bool:
+	var before := g.tour.removed
+	var held := g.charge
+	chapter(label)
+	tap(KEY_Q)
+	var taken := g.tour.removed-before
+	casts.append({"age_tick":ticks,"label":label,"taken":taken,"stage":g.tour.stage,"mounted":g.ride.mounted,"charge_before":held,"charge_after":g.charge})
+	if g.ride.mounted:
+		print("MOUNTED ",casts[-1]," visible=",g.iris.visible," cost=",g._charge_cost()," tier=",g.iris.mat.get_shader_parameter("tier")," notice=",g.notice)
+	return check(taken>0 and held-g.charge==g._charge_cost() and g.iris.visible and g.iris.mat.get_shader_parameter("tier")==4,"productive real IV "+label)
+
+func flash(label:String):
+	await tick(7)
+	shot(label+"-early")
+	await tick(11)
+	shot(label+"-crown")
+	await tick(20)
+
+func sweep(target:int,tidal:bool) -> bool:
+	var first := true
+	var walking := false
+	var last := ticks
+	mouse(true)
+	for i in 1900:
+		if g.tour.removed>=target or g.tour.bin==g.tour.capacity() or ticks-last>360:
+			break
+		var before := g.tour.removed
+		var point := g.field.nearest(g.eye.position)
+		if not point.is_finite() or (not tidal and point.z<0):
+			# Choose an actual remaining south cell, never aim through the last seal.
+			point = Vector3.INF
+			var best := INF
+			for c in Field.CELLS:
+				if g.field.remaining[c]<=0 or g.field.centers[c].y<0:
+					continue
+				var flat := g.field.centers[c]
+				var at := Vector3(flat.x,minf(g.eye.position.y,g.field.height(flat)),flat.y)
+				if at.distance_squared_to(g.eye.position)<best:
+					best = at.distance_squared_to(g.eye.position)
+					point = at
+		if not check(point.is_finite(),"live sweep target"):
+			return false
+		var walk_now := point.distance_to(g.eye.position)>3.0 and player_xz().distance_to(Vector2(point.x,point.z))>0.15
+		if walking!=walk_now:
+			walking = walk_now
+			key(KEY_W,walking)
+		look(point)
+		if tidal and not walking and g.pulse_time<=0 and g.charge>=g._charge_cost():
+			if not cast("Tidal handheld Sunfire"):
+				return false
+			if first:
+				first = false
+				mouse(false)
+				await flash("12-handheld")
+				mouse(true)
+		await tick()
+		if g.tour.removed>before:
+			last = ticks
+	mouse(false)
+	if walking:
+		key(KEY_W,false)
+	return check(g.tour.removed>=target and (not tidal or not first) and g.field.live_count+g.tour.removed==g.tour.total(),"live sweep to target")
+
+func ember() -> bool:
+	if not stage() or not open_game(6):
+		return false
+	await tick(18)
+	if not check(g.forge.mask==3 and g.tour.temper==0 and g.tour.cash==24000 and g.tour.upgrade_cost("shock")==24000,"two seals and IV price"):
+		return false
+	tap(KEY_B)
+	await tick(8)
+	var button := row()
+	if not check(button!=null and not button.disabled,"tier IV available"):
+		return false
+	button.grab_focus()
+	await tick(18)
+	shot("01-staged-III")
+	chapter("Workshop | IV purchase")
+	tap(KEY_ENTER)
+	await leave_shop()
+	if not check(not g.tour.cash and g.tour.upgrades.shock==4 and not g.save_failed,"paid IV once"):
+		return false
+	tap(KEY_B)
+	await tick(26)
+	shot("02-two-seals")
+	await leave_shop()
+	chapter("Ember | earn charge on south paper")
+	if not await sweep(g.tour.total()-north,false):
+		return false
+	if not check(g.forge.mask==3 and g.field.live_count==north and g.charge>=g._charge_cost(),"charge from ordinary paper"):
+		return false
+	if not await walk(Vector2(0.05,-4.55)):
+		return false
+	for i in 24:
+		look(Vector3(0.05,0,-6.45),1.0/(24-i))
+		await tick()
+	shot("03-north-ready")
+	if not cast("Ember | untempered Q for seal three"):
+		return false
+	if not check(g.forge.mask==7 and g.tour.temper==Tour.Temper.STAMPED and g.tour.removed==40000000 and g.tour.bin==40000000 and not g.tour.cash,"third seal and stamp"):
+		return false
+	await flash("04-last-seal")
+	await tick(22)
+	shot("05-earned")
+	if not open_game(6):
+		return false
+	await tick(8)
+	tap(KEY_B)
+	await tick(26)
+	shot("06-unload-first")
+	if not check(row()!=null and row().disabled and (row().get_node("TierStatus") as Label).text=="Unload first" and not g.tour.tempered(),"pending only"):
+		return false
+	await leave_shop()
+	chapter("Ember | E bank payment")
+	tap(KEY_E)
+	await tick(45)
+	if not check(g.tour.cash==40000 and g.tour.bin==0,"40M manual payment"):
+		return false
+	tap(KEY_B)
+	await tick(10)
+	button = row()
+	if not check(button!=null and not button.disabled and not button.has_focus() and (button.get_node("TierPrice") as Label).text=="$12,000","price and no stolen focus"):
+		return false
+	button.grab_focus()
+	await tick(24)
+	shot("07-price")
+	await leave_shop()
+	if not open_game(6):
+		return false
+	await tick(10)
+	if not check(g.tour.cash==40000 and g.tour.temper==Tour.Temper.STAMPED,"closed without purchase"):
+		return false
+	var power := g.tour.power()
+	var radius := g._shock_radius()
+	var cost := g._charge_cost()
+	tap(KEY_B)
+	await tick(8)
+	row().grab_focus()
+	await tick(16)
+	shot("08-reopen-offer")
+	chapter("Ember | Sunfire purchase")
+	tap(KEY_ENTER)
+	await leave_shop()
+	await tick(25)
+	shot("09-fitted")
+	if not check(g.tour.tempered() and g.tour.cash==28000 and not g.save_failed,"cosmetic purchase"):
+		return false
+	if not open_game(6):
+		return false
+	await tick(10)
+	tap(KEY_E)
+	tap(KEY_B)
+	await tick(26)
+	shot("10-reopen-receipt")
+	if not check(row()!=null and row().disabled and g.tour.cash==28000 and g.tour.tempered() and g.tour.power()==power and is_equal_approx(g._shock_radius(),radius) and g._charge_cost()==cost,"permanent, no double payment, no buff"):
+		return false
+	await leave_shop()
+	return await advance()
+
+func exercise() -> bool:
+	if not await ember():
+		return false
+	shot("11-reopen-tidal")
+	if not await sweep(g.tour.quota(),true):
+		return false
+	if not await walk(Vector2(0,8)):
+		return false
+	var expected := g.tour.cash+g.tour.pending_cash()
+	tap(KEY_E)
+	await tick(26)
+	if not check(g.tour.cash==expected and not g.tour.bin,"Tidal proceeds") or not await advance():
+		return false
+	shot("13-reopen-express")
+	tap(KEY_B)
+	await tick(18)
+	shot("14-express-receipt")
+	if not check(row()!=null and row().disabled and g.tour.cash==expected and g.tour.tempered(),"Express workshop"):
+		return false
+	await leave_shop()
+	tap(KEY_V)
+	await tick(16)
+	if not check(g.ride.mounted and g.cab.visible,"real collector"):
+		return false
+	mouse(true)
+	key(KEY_W,true)
+	var success := false
+	for i in 230:
+		var before := g.tour.bin
+		await tick()
+		if g.tour.bin>before and g.charge>=g._charge_cost():
+			mouse(false)
+			# The charging sweep can empty the three inlets in the same tick.
+			# Keep rolling without suction until there is paper under the brush.
+			for step in 60:
+				if g.field.height(g.ride.brush_center())>0:
+					break
+				await tick()
+			key(KEY_W,false)
+			if not check(g.field.height(g.ride.brush_center())>0,"loaded brush on paper"):
+				return false
+			success = cast("Express | mounted Sunfire")
+			break
+	if not check(success,"mounted IV after earned charge"):
+		return false
+	key(KEY_SPACE,true)
+	await flash("15-mounted")
+	key(KEY_SPACE,false)
+	await tick(20)
+	shot("16-parked")
+	totals = {"stage":g.tour.stage,"removed":g.tour.removed,"bin":g.tour.bin,"cash":g.tour.cash,"temper":g.tour.temper,"casts":casts,"ticks":ticks}
+	return check(g.tour.tempered() and not g.save_failed and g.tour.bin==g.tour.removed and safe(),"final state")
+
+func run():
+	print("STAGED SMITH | Ember III, two cleared seals, prefilled bag, $24k wallet. Live purchases and earned charges from this point.")
+	var ok := await exercise()
+	if is_instance_valid(g):
+		g.free()
+	for i in 4:
+		await RenderingServer.frame_post_draw
+	var f := FileAccess.open(folder+"/smith.json",FileAccess.WRITE)
+	f.store_string(JSON.stringify({"staged":so_far,"low":low,"checks":checks,"shots":shots,"issues":issues,"inputs":inputs,"cues":cues,"totals":totals},"  "))
+	f.close()
+	if not ok or not issues.is_empty() or shots.size()!=19:
+		printerr("SMITH FAILED ",issues," shots=",shots.size())
+		get_tree().quit(1)
+		return
+	print("SMITH PASS ",checks," checks")
+	get_tree().quit()

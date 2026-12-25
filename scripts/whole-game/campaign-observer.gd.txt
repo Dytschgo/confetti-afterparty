@@ -1,0 +1,129 @@
+extends Node
+var folder := ""
+var walk := ""
+var shots: Array = []
+var frames := []
+var chapters := []
+var cap := AudioEffectCapture.new()
+var stream: FileAccess
+var partial: FileAccess
+var started := 0
+var due := 0
+var last_draw_us := 0
+var samples := 0
+var fps := 15
+var fault := ""
+
+# Reading the viewport and recording its clock belong to the main thread.
+# Only a detached, immutable Image and a unique path are handed off per job.
+class FrameWrite extends RefCounted:
+	var image: Image
+	var path: String
+	var task: int
+	var result: Error = ERR_BUSY
+
+	func _init(frame: Image, destination: String) -> void:
+		image = frame
+		path = destination
+
+	func encode() -> void:
+		result = image.save_png(path) if path.ends_with(".png") else image.save_jpg(path,0.90)
+
+const MAX_IN_FLIGHT := 5
+var pending: Array[FrameWrite] = []
+var max_pending := 0
+var waits := 0
+
+func _reap(flush: bool) -> void:
+	while pending:
+		var job: FrameWrite = pending[0]
+		if not flush and not WorkerThreadPool.is_task_completed(job.task):
+			if pending.size()<MAX_IN_FLIGHT:
+				return
+			waits += 1
+		var status := WorkerThreadPool.wait_for_task_completion(job.task)
+		pending.pop_front()
+		if (status!=OK or job.result!=OK) and fault.is_empty():
+			fault = "write failed "+job.path.get_file()
+
+func queue_image(frame: Image, basename: String) -> bool:
+	if frame==null or frame.is_empty() or basename!=basename.get_file() or not basename.get_extension() in ["png","jpg"]:
+		return false
+	_reap(false)
+	if not fault.is_empty():
+		return false
+	var job := FrameWrite.new(frame,folder.path_join(basename))
+	job.task = WorkerThreadPool.add_task(job.encode,false,"Write isolated capture")
+	if job.task<0:
+		return false
+	pending.append(job)
+	max_pending = maxi(max_pending,pending.size())
+	return true
+
+func _ready() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--journal="):
+			walk = arg.trim_prefix("--journal=")
+		elif arg.begins_with("--record="):
+			folder = arg.trim_prefix("--record=")
+	var cfg: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join("observer.json")))
+	fps = int(cfg.fps)
+	shots = cfg.shots
+	if walk.is_empty() or AudioServer.get_driver_name()!="Dummy" or not DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS):
+		get_tree().quit(17)
+		return
+	stream = FileAccess.open(folder.path_join("master.f32"),FileAccess.WRITE)
+	partial = FileAccess.open(folder.path_join("draw-clock.jsonl"),FileAccess.WRITE)
+	if stream==null or partial==null:
+		get_tree().quit(18)
+		return
+	cap.buffer_length = 4.0
+	AudioServer.add_bus_effect(0,cap)
+	started = Time.get_ticks_usec()
+	RenderingServer.frame_post_draw.connect(_drawn)
+
+func _drain() -> void:
+	var n := cap.get_frames_available()
+	if n>0:
+		var audio := cap.get_buffer(n)
+		stream.store_buffer(audio.to_byte_array())
+		samples += audio.size()
+	while not shots.is_empty() and FileAccess.file_exists(walk.path_join(str(shots[0])+".png")):
+		chapters.append([shots.pop_front(),Time.get_ticks_usec()-started,samples])
+
+func _drawn() -> void:
+	last_draw_us = Time.get_ticks_usec()-started
+	_drain()
+	var now := last_draw_us
+	if now<due:
+		return
+	due = now+int(1000000.0/fps)
+	var image := get_viewport().get_texture().get_image()
+	if not queue_image(image,"%06d.jpg"%frames.size()):
+		if fault.is_empty():
+			fault = "viewport image unavailable"
+		get_tree().quit(19)
+		return
+	frames.append([now,samples])
+	# Keep raw draw stamps for diagnostics if the desktop guard has to abort.
+	# This journal is never a substitute for a complete capture.json receipt.
+	partial.store_line(JSON.stringify([frames.size()-1,now,samples]))
+	if frames.size()%(5*fps)==1:
+		partial.flush()
+		stream.flush()
+
+func _exit_tree() -> void:
+	if stream==null:
+		return
+	_drain()
+	var ended := Time.get_ticks_usec()-started
+	stream.close()
+	if partial!=null:
+		partial.close()
+	_reap(true)
+	var result := {"peak_queued_images":max_pending,"writer_waits":waits,"started_us":started,"frames":frames,"shots":chapters,"rate":AudioServer.get_mix_rate(),"samples":samples,
+		"dropped":cap.get_discarded_frames(),"wall_us":ended,"fault":fault,
+		"driver":AudioServer.get_driver_name(),"exported":not OS.has_feature("editor")}
+	var f := FileAccess.open(folder.path_join("capture.json"),FileAccess.WRITE)
+	f.store_string(JSON.stringify(result))
+	f.close()

@@ -1,5 +1,8 @@
 extends Node3D
 
+const HotelDoors = preload("res://game/campaign/hotel_doors.gd")
+const HotelAccess = preload("res://game/campaign/hotel_access.gd")
+const RoomSurface = preload("res://game/campaign/room_surface.gd")
 const INK := Color("#17363c")
 const TEAL := Color("#296467")
 const CREAM := Color("#e2c29b")
@@ -7,55 +10,151 @@ const BRASS := Color("#ad7a3a")
 const CORAL := Color("#b64f42")
 const CYAN := Color("#68efe7")
 const PINK := Color("#ff639e")
+const SURFACE_LIGHT = preload("res://game/venue_surface.gdshader")
 const DARK := Color("#172730")
-const ITEMS = preload("res://assets/art/party-items.png")
-const Field = preload("res://game/paper_field.gd")
+const ROOM_SIZES := [Vector2(18.0, 20.0), Vector2(25.0, 22.0)]
+const CEILING_Y := 5.4
+const CEILING_THICKNESS := 0.25
+const CEILING_SOFFIT_Y := CEILING_Y - CEILING_THICKNESS / 2.0
+const FIXTURE_X := 5.0
+const FIXTURE_ROW := 5.2
+const PENDANT_Y := 4.95
+const PENDANT_LIGHT_Y := PENDANT_Y - 0.36
+const NEON_Y := 5.18
+const NEON_LIGHT_Y := NEON_Y - 0.19
+const LOBBY_FLOOR = preload("res://assets/floors/lobby-floor.glb")
+const DANCE_FLOOR = preload("res://assets/floors/dance-floor.glb")
+const LOBBY_WALLS = preload("res://assets/architecture/lobby-walls.glb")
+const DANCE_WALLS = preload("res://assets/architecture/dance-walls.glb")
+const STAGE_FAN = preload("res://assets/props/stage-fan.glb")
+const Marquee = preload("res://game/station_marquee.gd")
+const CLEANUP_STATION = preload("res://assets/props/cleanup-station.glb")
+const LOBBY_VAC = preload("res://assets/props/lobby-vac.glb")
+const DISCO_SKATE = preload("res://assets/props/disco-skate.glb")
+const STAGE_REMOTE = preload("res://assets/props/stage-remote.glb")
+const HOTEL_RECEPTION = preload("res://assets/props/hotel-reception.glb")
+const GUEST_FRAME = preload("res://assets/props/room101-frame.glb")
+const GUEST_PORTRAIT = preload("res://assets/art/guest-101.png")
+const BOOTH_FURNITURE = preload("res://assets/props/booth-furniture.glb")
+const POTTED_PALM = preload("res://assets/props/potted-palm.glb")
+const PAPER_CUP = preload("res://assets/props/paper-cup.glb")
+const PARTY_DEBRIS = preload("res://assets/props/party-debris.glb")
+const ROOM_GATE = preload("res://assets/props/room-gate.glb")
+const LOBBY_PENDANT = preload("res://assets/props/lobby-pendant.glb")
+const NEON_FIXTURE = preload("res://assets/props/neon-fixture.glb")
+const NEON_CEILING_MOUNT = preload("res://assets/props/neon-ceiling-mount.glb")
+const DANCE_STAGE = preload("res://assets/props/dance-stage.glb")
+const STAGE_SPEAKER = preload("res://assets/props/stage-speaker.glb")
+const MIRROR_BALL = preload("res://assets/props/mirror-ball.glb")
+const MIRROR_BALL_CEILING_MOUNT = preload("res://assets/props/mirror-ball-ceiling-mount.glb")
 
 var room := 0
+var paper_layout := 0
 var fan_rotor: Node3D
 var relic_display: Node3D
 var remote_display: Node3D
+var doors: HotelDoors
 var gate_sign: Label3D
+var reception_heading: Label3D
 var station_light: MeshInstance3D
+var sack := preload("res://game/unload_sack.gd").new()
 var lane_lights: Node3D
 var gate_panel: MeshInstance3D
 var stage_status: Label3D
 var disco: Node3D
 var accent_lights: Node3D
+## The baked-light materials and pendant lights that the room's progress turns up.
+var surfaces: Array[ShaderMaterial] = []
+var pools: Array[Light3D] = []
+var contact_quad: QuadMesh
+var cup_contact: QuadMesh
+## World-space XZ footprints of solid equipment. Low floor pads and party debris are walkable.
+var furniture: Array[Rect2] = []
+
+func register_footprint(at: Vector3, size: Vector2) -> void:
+	furniture.append(Rect2(Vector2(at.x, at.z) - size * 0.5, size))
+
+func furniture_at(point: Vector2, radius: float) -> bool:
+	return RoomSurface.touches_box(furniture,point,radius)
+
+func slide_axis(from: Vector2, to: Vector2, axis: int, radius: float) -> Vector2:
+	return RoomSurface.slide_boxes(furniture,from,to,axis,radius)
 
 func station() -> Vector2:
-	return Vector2(-5.7, 6.0) if room == 0 else Vector2(-8.6, 6.4)
+	return HotelAccess.station_at(room,paper_layout)
+
+func station_approach(distance := 1.35) -> Vector2:
+	return station() + HotelAccess.station_front(room,paper_layout)*distance
 
 func door() -> Vector2:
+	if doors:
+		return Vector2(doors.forward.position.x, doors.forward.position.z)
 	return Vector2(0, -9.1) if room == 0 else Vector2(0, 8.7)
 
-func build(index: int, stress_room := false) -> void:
+func build(index: int, connected := false, low := false, layout := 0) -> void:
 	room = index
+	paper_layout = layout
 	var dance := index == 1
-	var width := Field.STRESS_WIDTH if stress_room else (25.0 if dance else 18.0)
-	var depth := Field.STRESS_DEPTH if stress_room else (22.0 if dance else 20.0)
-	var wall := DARK if dance else CREAM.darkened(0.22)
-	box(Vector3(0, -0.17, 0), Vector3(width, 0.33, depth), CREAM).material_override = floor_material(dance)
-	box(Vector3(0, 5.4, 0), Vector3(width, 0.25, depth), INK if dance else CREAM)
+	var dimensions: Vector2 = ROOM_SIZES[index]
+	var width := dimensions.x
+	var depth := dimensions.y
+	var floor_kit := place_prop(DANCE_FLOOR if dance else LOBBY_FLOOR, Vector3.ZERO)
+	var ceiling := box(Vector3(0, CEILING_Y, 0), Vector3(width, CEILING_THICKNESS, depth), INK if dance else CREAM)
+	var walls := place_prop(DANCE_WALLS if dance else LOBBY_WALLS, Vector3.ZERO)
+	if connected:
+		# Both kits ship the original freestanding frame as a separate mesh.
+		var surround := walls.find_child("DanceGateSurround" if dance else "LobbyGateSurround", true, false)
+		surround.free()
+	# Keep the skyline, emissive lenses, and wall metal trim on their original materials.
+	ceiling.material_override = surface_light(ceiling.material_override, 2)
+	for kit in [floor_kit, walls]:
+		for mesh: MeshInstance3D in kit.find_children("*", "MeshInstance3D", true, false):
+			for surface in mesh.mesh.get_surface_count():
+				var finish := mesh.get_active_material(surface) as StandardMaterial3D
+				if finish and not finish.emission_enabled and (kit == floor_kit or finish.metallic < 0.5) and not mesh.name.begins_with("City"):
+					mesh.set_surface_override_material(surface, surface_light(finish, 0 if kit == floor_kit else 1))
 	for sign_value in [-1, 1]:
 		var side: float = sign_value
-		box(Vector3(side * width / 2, 2.65, 0), Vector3(0.32, 5.35, depth), wall)
-		box(Vector3(0, 2.65, side * depth / 2), Vector3(width, 5.35, 0.32), wall)
-		box(Vector3(side * (width / 2 - 0.17), 0.44, 0), Vector3(0.16, 0.85, depth), INK if dance else TEAL)
-		box(Vector3(side * (width / 2 - 0.36), 1.0, 0), Vector3(0.07, 0.075, depth), CYAN if dance else BRASS, dance)
-		for z in [-8, -4, 0, 4, 8]:
-			box(Vector3(side * (width / 2 - 0.20), 2.65, z), Vector3(0.48, 5.35, 0.32), INK if dance else BRASS.darkened(0.30))
-			box(Vector3(side * (width / 2 - 0.48), 2.92, z), Vector3(0.14, 0.73, 0.38), PINK if dance else Color("#ffdbab"), true)
-		for x in [-5, 5]:
-			var c := Vector3(x, 0, side * 5.2)
+		if dance:
+			for z in [-8, -4, 0, 4, 8]:
+				var sconce := neon_at(Vector3(side * (width / 2 - 0.53), 2.92, z), PINK)
+				sconce.rotation.z = -side * PI / 2.0
+				sconce.scale.x = 0.15
+		for x in [-FIXTURE_X, FIXTURE_X]:
+			var c := Vector3(x, 0, side * FIXTURE_ROW)
 			ceiling_fixture(c, dance)
 		box(Vector3(0, 4.7, side * (depth / 2 - 0.24)), Vector3(width - 0.5, 0.12, 0.1), PINK if dance else BRASS, dance)
 	setup_station()
-	setup_gate(dance)
+	if connected:
+		doors = HotelDoors.new()
+		add_child(doors)
+		doors.setup(index, low, furniture)
+	else:
+		setup_gate(dance)
+	accent_lights = Node3D.new()
+	accent_lights.name = "AccentLights"
+	add_child(accent_lights)
 	if dance:
 		setup_dance()
 	else:
 		setup_lobby()
+
+func surface_light(finish: StandardMaterial3D, surface: int) -> ShaderMaterial:
+	var result := ShaderMaterial.new()
+	result.shader = SURFACE_LIGHT
+	result.set_shader_parameter("surface", surface)
+	result.set_shader_parameter("club", room == 1)
+	if surface != 1:
+		# Lens centre and opal mid-face from blender/venue_fixtures.py.
+		var lens_y := NEON_Y - 0.107 if room == 1 else PENDANT_Y - 0.27
+		result.set_shader_parameter("fixture",Vector3(FIXTURE_X,lens_y,FIXTURE_ROW))
+	result.set_shader_parameter("tint", finish.albedo_color)
+	if finish.albedo_texture:
+		result.set_shader_parameter("grain", finish.albedo_texture)
+	result.set_shader_parameter("matte", finish.roughness)
+	result.set_shader_parameter("metal", finish.metallic)
+	surfaces.append(result)
+	return result
 
 func box(at: Vector3, size: Vector3, color: Color, glow := false, parent: Node3D = self) -> MeshInstance3D:
 	var shape := BoxMesh.new()
@@ -67,18 +166,12 @@ func box(at: Vector3, size: Vector3, color: Color, glow := false, parent: Node3D
 	node.position = at
 	return node
 
-func cylinder(at: Vector3, radius: float, height: float, color: Color, parent: Node3D = self) -> MeshInstance3D:
-	var shape := CylinderMesh.new()
-	shape.top_radius = radius
-	shape.bottom_radius = radius
-	shape.height = height
-	shape.radial_segments = 16
-	var node := MeshInstance3D.new()
-	node.mesh = shape
-	node.material_override = material(color)
-	parent.add_child(node)
-	node.position = at
-	return node
+func place_prop(scene: PackedScene, at: Vector3, yaw := 0.0) -> Node3D:
+	var prop := scene.instantiate() as Node3D
+	add_child(prop)
+	prop.position = at
+	prop.rotation.y = yaw
+	return prop
 
 func material(color: Color, glow := false) -> StandardMaterial3D:
 	var result := StandardMaterial3D.new()
@@ -106,187 +199,311 @@ func sign_text(value: String, at: Vector3, color: Color, size: float, turn := 0.
 
 func ceiling_fixture(at: Vector3, dance: bool) -> void:
 	if dance:
-		box(at + Vector3(0, 5.18, 0), Vector3(4.9, 0.15, 0.24), DARK)
-		box(at + Vector3(0, 5.07, 0), Vector3(4.4, 0.09, 0.07), CYAN if at.x < 0 else PINK, true)
+		neon_at(at + Vector3(0, NEON_Y, 0), CYAN if at.x < 0 else PINK)
+		place_prop(NEON_CEILING_MOUNT, at + Vector3(0, CEILING_SOFFIT_Y, 0))
+		# Pale work lights keep the center and station usable in both presets.
+		var fill := OmniLight3D.new()
+		fill.light_color = Color("#f4f3ee")
+		fill.light_energy = 1.02
+		fill.light_specular = 0.23
+		fill.omni_range = 11.0
+		add_child(fill)
+		fill.position = at + Vector3(0, 4.15, 0)
+		pools.append(fill)
 	else:
-		cylinder(at + Vector3(0, 4.90, 0), 0.9, 0.17, BRASS)
-		var shade := cylinder(at + Vector3(0, 4.70, 0), 0.72, 0.32, CREAM)
-		shade.material_override = material(Color("#ffe6ab"), true)
-		cylinder(at + Vector3(0, 4.49, 0), 0.48, 0.13, BRASS)
-	var light := OmniLight3D.new()
-	light.light_color = Color("#c0fbff") if dance else Color("#fff2d6")
-	light.light_energy = 1.12 if dance else 0.8
-	light.omni_range = 11.0
-	add_child(light)
-	light.position = at + Vector3(0, 4.15, 0)
+		place_prop(LOBBY_PENDANT, at + Vector3(0, PENDANT_Y, 0))
+		# Begin just below the opal diffuser so the floor pool lines up with the lamp.
+		var pool := wash_light(self, at + Vector3(0, PENDANT_LIGHT_Y, 0), Color("#ffdfaf"), 1.05, 8.8, 57.0)
+		pool.rotation.x = -PI / 2.0
+		pools.append(pool)
+
+func neon_at(at: Vector3, color: Color) -> Node3D:
+	var fixture := place_prop(NEON_FIXTURE, at)
+	var lens := fixture.get_node("LightLens") as MeshInstance3D
+	lens.material_override = material(color, true)
+	return fixture
 
 func setup_station() -> void:
 	var p := station()
 	var base := Vector3(p.x, 0, p.y)
-	box(base + Vector3(0, 0.04, 0), Vector3(3.3, 0.08, 2.3), INK)
-	box(base + Vector3(0, 0.68, 0.22), Vector3(2.2, 1.25, 0.76), TEAL).material_override = painted(TEAL)
-	box(base + Vector3(0, 1.36, 0.22), Vector3(2.3, 0.16, 0.92), BRASS)
-	box(base + Vector3(-0.57, 1.45, 0.2), Vector3(0.73, 0.045, 0.51), DARK)
-	billboard(base + Vector3(-0.62, 1.75, 0.28), Rect2(0, 0, 657, 584), 0.00102)
-	station_light = box(base + Vector3(0, 1.04, -0.19), Vector3(1.85, 0.07, 0.045), CYAN, true)
-	var title := sign_text("CLEANUP STATION", base + Vector3(0, 2.73, 0.1), CREAM, 0.0041)
-	title.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	var desc := sign_text("UNLOAD   /   SUPPLIES", base + Vector3(0, 2.48, 0.1), CYAN, 0.0027)
-	desc.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	furniture.append(HotelAccess.cabinet_bounds(room,paper_layout))
+	var mount: Node3D = self
+	var west := room == 1 and paper_layout == HotelAccess.FRINGE
+	contact_patch(base, Vector2(3.75, 2.72), -PI/2.0 if west else 0.0)
+	if west:
+		# The sack uses its parent's local -Z axis to enter the drawer.
+		# Rotate every fitting together, including the two counter badges.
+		mount = Node3D.new()
+		mount.name = "WestCounter"
+		add_child(mount)
+		mount.position = base
+		mount.rotation.y = -PI/2.0
+		base = Vector3.ZERO
+	var cabinet := CLEANUP_STATION.instantiate() as Node3D
+	mount.add_child(cabinet)
+	cabinet.position = base
+	station_light = cabinet.get_node("UnloadLamp")
+	mount.add_child(sack)
+	sack.setup(cabinet)
+	var display_vac := LOBBY_VAC.instantiate() as Node3D
+	mount.add_child(display_vac)
+	display_vac.position = base + Vector3(-0.59, 1.467, 0.28)
+	display_vac.rotation.y = 0.34
+	display_vac.scale = Vector3.ONE * 0.82
+	Marquee.mount(mount,base,true)
 	relic_display = Node3D.new()
-	add_child(relic_display)
+	mount.add_child(relic_display)
 	relic_display.position = base + Vector3(0.68, 1.47, 0.15)
-	box(Vector3(0, 0.06, 0), Vector3(0.60, 0.11, 0.56), DARK, false, relic_display)
-	for x in [-0.15, 0.15]:
-		for z in [-0.14, 0.14]:
-			cylinder(Vector3(x, 0.17, z), 0.096, 0.073, CORAL, relic_display).rotation.z = PI / 2.0
-	box(Vector3(0, 0.25, 0), Vector3(0.36, 0.13, 0.36), BRASS, false, relic_display)
-	box(Vector3(-0.02, 0.36, 0.015), Vector3(0.28, 0.17, 0.36), CREAM, false, relic_display).material_override = painted(CREAM)
-	box(Vector3(-0.02, 0.52, 0.092), Vector3(0.267, 0.232, 0.21), CREAM, false, relic_display).material_override = painted(CREAM)
-	box(Vector3(-0.02, 0.655, 0.092), Vector3(0.275, 0.084, 0.217), TEAL, false, relic_display)
-	for i in 4:
-		box(Vector3(-0.02, 0.47 + i * 0.047, -0.02), Vector3(0.13, 0.014, 0.018), BRASS, false, relic_display)
-	billboard(Vector3(-0.42, 0.40, 0.13), Rect2(739, 0, 573, 592), 0.00052, relic_display)
+	box(Vector3(0, 0.027, 0), Vector3(0.60, 0.11, 0.56), DARK, false, relic_display)
+	var skate := DISCO_SKATE.instantiate() as Node3D
+	relic_display.add_child(skate)
+	skate.position = Vector3(0, 0.082, 0)
+	skate.rotation.y = 0.51
+	skate.scale = Vector3.ONE * 0.89
 	relic_display.hide()
 
 func setup_gate(dance: bool) -> void:
 	var p := door()
 	var back := 0.52 if dance else -0.52
 	var surface := Vector3(p.x, 0, p.y + back)
-	box(surface + Vector3(0, 1.52, 0.02), Vector3(3.32, 3.02, 0.2), BRASS)
-	box(surface + Vector3(0, 1.50, 0.13 * signf(-back)), Vector3(3.1, 2.85, 0.25), INK)
-	gate_panel = box(surface + Vector3(0, 1.5, 0.30 * signf(-back)), Vector3(0.06, 2.8, 0.03), CORAL, true)
+	register_footprint(surface - Vector3(0, 0, signf(back) * 0.105), Vector2(3.34, 0.41))
 	var rotation := PI if dance else 0.0
+	place_prop(ROOM_GATE, surface, rotation)
+	gate_panel = box(surface + Vector3(0, 1.5, 0.30 * signf(-back)), Vector3(0.06, 2.8, 0.03), CORAL, true)
 	sign_text("HOTEL LOBBY" if dance else "THE AFTER HOURS", surface + Vector3(0, 3.33, 0.28 * signf(-back)), CREAM, 0.006, rotation)
 	gate_sign = sign_text("RETURN" if dance else "DANCE FLOOR", surface + Vector3(0, 2.50, 0.36 * signf(-back)), CYAN, 0.0037, rotation)
 
+# A quiet introduction to the guest whose one party popper becomes the
+# Ballroom incident. The key and its luggage follow the player to Express.
+func _guest_portrait() -> void:
+	var frame := place_prop(GUEST_FRAME, Vector3(3.91,2.87,-9.84))
+	var canvas := MeshInstance3D.new()
+	canvas.name = "GuestPortrait"
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2.06,2.06)
+	var oil := StandardMaterial3D.new()
+	oil.albedo_texture = GUEST_PORTRAIT
+	oil.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	oil.roughness = 0.87
+	# The picture light is part of the casting. Keep the paint luminous in
+	# Low without adding another light or a shadow pass.
+	oil.emission_enabled = true
+	oil.emission_texture = GUEST_PORTRAIT
+	oil.emission = Color.WHITE
+	oil.emission_energy_multiplier = 0.18
+	quad.material = oil
+	canvas.mesh = quad
+	canvas.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	canvas.position.z = 0.042
+	frame.add_child(canvas)
+	var plaque := Label3D.new()
+	plaque.name = "Award"
+	plaque.text = "QUIETEST GUEST"
+	plaque.font_size = 48
+	plaque.pixel_size = 0.00118
+	plaque.modulate = Color("372322")
+	plaque.outline_size = 0
+	plaque.position = Vector3(0,-1.39,0.036)
+	frame.add_child(plaque)
+
+func _finish_front_desk(root: Node3D) -> void:
+	var desk := root as MeshInstance3D
+	if desk == null:
+		desk = root.find_child("HotelReception", true, false) as MeshInstance3D
+	if desk == null:
+		return
+	for index in desk.mesh.get_surface_count():
+		var base := desk.get_active_material(index) as StandardMaterial3D
+		if not base or base.resource_name not in ["Warm walnut", "Polished walnut molding", "Satin hotel brass"]:
+			continue
+		var finish := ShaderMaterial.new()
+		finish.shader = preload("res://game/desk_finish.gdshader")
+		finish.set_shader_parameter("tint", base.albedo_color)
+		finish.set_shader_parameter("matte", base.roughness)
+		finish.set_shader_parameter("metal", base.metallic)
+		desk.set_surface_override_material(index, finish)
+
+
 func setup_lobby() -> void:
-	sign_text("LATE CHECKOUT", Vector3(-4.5, 3.55, -9.64), CREAM, 0.008)
-	sign_text("HOTEL  /  RECEPTION", Vector3(-4.5, 2.98, -9.64), Color("#f4dfb5"), 0.0037)
-	box(Vector3(-4.65, 0.65, -8.75), Vector3(4.0, 1.27, 1.24), CORAL.darkened(0.36)).material_override = painted(CORAL.darkened(0.36))
-	box(Vector3(-4.65, 1.32, -8.75), Vector3(4.12, 0.14, 1.41), BRASS)
-	for i in 17:
-		box(Vector3(-6.49 + i * 0.23, 0.65, -8.105), Vector3(0.047, 1.15, 0.06), BRASS.darkened(0.36))
-	for y in 3:
-		for x in 8:
-			box(Vector3(-6.35 + x * 0.48, 1.6 + y * 0.34, -9.81), Vector3(0.40, 0.26, 0.08), INK)
-	cylinder(Vector3(-4.2, 1.71, -8.6), 0.038, 0.65, BRASS)
-	cylinder(Vector3(-4.2, 2.0, -8.6), 0.33, 0.22, TEAL)
+	_guest_portrait()
+	# Keep both reception signs in front of the walnut pilaster and its brass reeding.
+	var reception_sign_z := -9.56
+	if doors:
+		reception_heading = sign_text("FRONT DESK", Vector3(-4.65,2.788,-9.561), CREAM, 0.004)
+	else:
+		reception_heading = sign_text("FRONT DESK", Vector3(-4.5, 3.55, reception_sign_z), CREAM, 0.008)
+		sign_text("HOTEL  /  RECEPTION", Vector3(-4.5, 2.98, reception_sign_z), Color("#f4dfb5"), 0.0037)
+	var reception := Vector3(-4.65, 0, -8.75)
+	register_footprint(reception + Vector3(0, 0, -0.19), Vector2(4.12, 1.80))
+	var front_desk := place_prop(HOTEL_RECEPTION, reception)
+	_finish_front_desk(front_desk)
+	contact_patch(reception + Vector3(0, 0, 0.44), Vector2(4.55, 1.08))
+	# The back row adds a soft rake over the desk and gate trim.
+	var desk_key := wash_light(accent_lights, Vector3(-5, PENDANT_LIGHT_Y, -FIXTURE_ROW),
+		Color("#ffd3a0"), 1.65, 7.3, 26.0)
+	desk_key.look_at_from_position(desk_key.position, reception + Vector3(0, 1.37, 0.35))
+	var gate_key := wash_light(accent_lights, Vector3(5, PENDANT_LIGHT_Y, -FIXTURE_ROW),
+		Color("#ffe3bc"), 2.15, 9.0, 24.0)
+	gate_key.look_at_from_position(gate_key.position, Vector3(0.25, 1.60, -9.32))
 	for z in [-6.2, 3.3]:
-		booth(Vector3(7.1, 0, z))
-		plant(Vector3(8.0, 0, z + 1.75))
-	for z in [-3.2, 0.2, 3.6]:
-		box(Vector3(-8.77, 2.55, z), Vector3(0.08, 3.03, 2.45), INK)
-		box(Vector3(-8.70, 2.55, z), Vector3(0.08, 2.80, 2.27), Color("#86b7b1"), true)
-		box(Vector3(-8.65, 2.55, z), Vector3(0.08, 2.88, 0.06), BRASS)
-		box(Vector3(-8.64, 2.7, z), Vector3(0.08, 0.065, 2.32), BRASS)
-	plant(Vector3(6.8, 0, -8.75))
-	billboard(Vector3(7.0, 0.2, 3.5), Rect2(570, 630, 742, 562), 0.0012)
+		booth(Vector3(7.1, 0, z), -1.25 if z < 0.0 else 0.0, z > 0.0)
+		palm(Vector3(7.78, 0, z + 2.16), z)
+	palm(Vector3(6.8, 0, -8.75), 0.68)
+	_party_debris(Vector3(6.10, -0.005, 4.15), 0.72)
+	var cart := HotelAccess.BELL_CART
+	register_footprint(Vector3(cart.x, 0, cart.y), HotelAccess.BELL_CART_SIZE)
+	contact_patch(Vector3(cart.x, 0, cart.y), HotelAccess.BELL_CART_SIZE + Vector2(0.5, 0.5))
 
-func booth(at: Vector3) -> void:
-	box(at + Vector3(0, 0.32, 0), Vector3(1.03, 0.53, 2.7), INK)
-	box(at + Vector3(-0.13, 0.63, 0), Vector3(0.87, 0.17, 2.58), CORAL).material_override = painted(CORAL)
-	for i in 7:
-		box(at + Vector3(0.48, 0.93, -1.14 + i * 0.38), Vector3(0.19, 0.66, 0.35), CORAL)
-	cylinder(at + Vector3(-1.27, 0.43, 0), 0.06, 0.86, BRASS)
-	cylinder(at + Vector3(-1.27, 0.87, 0), 0.47, 0.08, BRASS)
-	paper_cup(at + Vector3(-1.40, 0.98, 0.09), CORAL.lightened(0.22), 0.0)
-	paper_cup(at + Vector3(-1.22, 0.96, -0.14), TEAL.lightened(0.16), 0.85)
+func _party_debris(at: Vector3, yaw: float) -> void:
+	var props := place_prop(PARTY_DEBRIS, at, yaw)
+	# The hat rests on the near lip of its brim. The crushed cup lies on its side.
+	contact_patch(props.transform * Vector3(-0.164, 0, -0.015), Vector2(0.34, 0.26), yaw)
+	contact_patch(props.transform * Vector3(0.325, 0, -0.135), Vector2(0.25, 0.17), yaw + 0.41)
 
-func paper_cup(at: Vector3, color: Color, tilt: float) -> void:
-	var pivot := Node3D.new()
-	add_child(pivot)
-	pivot.position = at
-	pivot.rotation.z = tilt
-	var body := cylinder(Vector3.ZERO, 0.082, 0.15, color, pivot)
-	(body.mesh as CylinderMesh).bottom_radius = 0.054
-	cylinder(Vector3(0, 0.073, 0), 0.084, 0.019, CREAM, pivot)
-	cylinder(Vector3(0, 0.086, 0), 0.069, 0.008, INK, pivot)
+func palm(at: Vector3, yaw: float) -> void:
+	register_footprint(at, Vector2(0.65, 0.65))
+	place_prop(POTTED_PALM, at, yaw)
+	contact_patch(at, Vector2(0.95, 0.95))
 
-func plant(at: Vector3) -> void:
-	cylinder(at + Vector3(0, 0.32, 0), 0.33, 0.64, BRASS)
-	for i in 8:
-		var angle := TAU * i / 8.0
-		var leaf := box(at + Vector3(cos(angle) * 0.36, 0.88 + (i % 3) * 0.15, sin(angle) * 0.36), Vector3(0.17, 0.06, 0.72), TEAL.lightened((i % 3) * 0.08))
-		leaf.rotation = Vector3(0.58 - i % 3 * 0.2, angle, 0.0)
+func booth(at: Vector3, tray_yaw: float, tipped: bool) -> void:
+	register_footprint(at, Vector2(1.15, 2.70))
+	register_footprint(at + Vector3(-1.27, 0, 0), Vector2(0.94, 0.94))
+	place_prop(BOOTH_FURNITURE, at)
+	contact_patch(at, Vector2(1.71, 3.45))
+	contact_patch(at + Vector3(-1.27, 0, 0), Vector2(0.96, 0.96))
+	# Rotate the pair about the cocktail table, independent of the banquette.
+	# A quiet table keeps both drinks upright. Each contact patch follows its cup.
+	var table := Transform3D(Basis(Vector3.UP, tray_yaw), at + Vector3(-1.27, 0, 0))
+	_place_drink(table * Vector3(-0.14, 0, 0.09), tray_yaw + 0.37, false)
+	_place_drink(table * Vector3(0.16, 0, -0.13), tray_yaw - 0.60, tipped)
+
+func _place_drink(at: Vector3, yaw: float, tipped: bool) -> void:
+	if not tipped:
+		place_prop(PAPER_CUP, at + Vector3.UP * 0.91, yaw)
+		contact_patch(at, Vector2(0.22, 0.22), yaw, true)
+		return
+	# Both raised sleeve stripes touch the 910 mm tabletop.
+	var cup := place_prop(PAPER_CUP, at + Vector3.UP * 0.9672, yaw)
+	cup.rotation.z = atan2(0.058, 0.010)
+	var centre := at + cup.basis.y * 0.077
+	contact_patch(centre, Vector2(0.31, 0.185), yaw, true)
 
 func setup_dance() -> void:
-	box(Vector3(0, 0.27, -9.91), Vector3(11.7, 0.53, 1.75), DARK)
-	box(Vector3(0, 0.41, -9.0), Vector3(11.9, 0.06, 0.07), PINK, true)
-	box(Vector3(0, 0.18, -8.79), Vector3(11.9, 0.055, 0.07), CYAN, true)
-	for i in 37:
-		var x := -5.38 + i * 0.30
-		box(Vector3(x, 2.09, -10.80), Vector3(0.12, 3.13, 0.04), BRASS.lightened((i % 5) * 0.061))
-	sign_text("THE AFTER HOURS", Vector3(0, 3.75, -10.50), Color("#ffedc5"), 0.009)
-	for x in [-6.25, 6.08]:
-		box(Vector3(x, 1.12, -9.80), Vector3(0.88, 1.83, 0.76), INK)
-		for y in [0.72, 1.48]:
-			var driver := cylinder(Vector3(x, y, -9.40), 0.29, 0.05, DARK)
-			driver.rotation.x = PI / 2.0
-	for z in [-5.7, 0.3, 5.0]:
-		booth(Vector3(10.63, 0, z))
-	disco = Node3D.new()
-	add_child(disco)
-	disco.position = Vector3(0, 4.65, -1.0)
-	var ball := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.48
-	sphere.height = 0.96
-	sphere.radial_segments = 12
-	sphere.rings = 6
-	ball.mesh = sphere
-	ball.material_override = material(Color("#c7e1db"), true)
-	disco.add_child(ball)
-	for i in 24:
-		var theta := i * TAU / 24.0
-		var facet := box(Vector3(cos(theta) * 0.47, sin(i * 1.8) * 0.25, sin(theta) * 0.47), Vector3(0.105, 0.12, 0.045), PINK if i % 3 == 0 else CYAN, true, disco)
-		facet.rotation.y = -theta + PI / 2
-	accent_lights = Node3D.new()
-	add_child(accent_lights)
-	stage_spot(Vector3(-6.0, 4.7, -6.2), Vector3(-3.0, 0.2, -9.7), CYAN)
-	stage_spot(Vector3(6.0, 4.7, -6.2), Vector3(4.8, 0.5, -9.5), PINK)
+	var stage := Vector3(0, 0, -9.91)
+	register_footprint(stage, Vector2(11.70, 1.75))
+	place_prop(DANCE_STAGE, stage)
+	contact_patch(stage + Vector3(0, 0, 0.76), Vector2(12.0, 0.75))
+	# The enamel inset is 0.514 m high. Leave a margin above and below the caps.
+	sign_text("THE AFTER HOURS", Vector3(0, 3.75, -10.54), Color("#ffedc5"), 0.0068)
+	for x in [-6.38, 6.38]:
+		register_footprint(Vector3(x, 0, -9.80), Vector2(0.96, 0.86))
+		place_prop(STAGE_SPEAKER, Vector3(x, 0, -9.80), -signf(x) * 0.12)
+	booth(Vector3(10.63, 0, -5.7), 2.84, true)
+	booth(Vector3(10.63, 0, 0.3), 1.10, false)
+	booth(Vector3(10.63, 0, 5.0), -2.43, true)
+	_party_debris(Vector3(9.15, -0.005, 6.02), -0.98)
+	disco = place_prop(MIRROR_BALL, Vector3(0, 4.65, -1.0))
+	place_prop(MIRROR_BALL_CEILING_MOUNT, Vector3(disco.position.x, CEILING_SOFFIT_Y, disco.position.z))
+	# Narrow, opposed colors light the stage edges and catch the satin tile at the apron.
+	var teal_key := wash_light(accent_lights, Vector3(-5, NEON_LIGHT_Y, -FIXTURE_ROW),
+		Color("#63d9cf"), 2.1, 8.2, 30.0)
+	teal_key.look_at_from_position(teal_key.position, Vector3(-4.45, 1.43, -9.74))
+	var rose_key := wash_light(accent_lights, Vector3(5, NEON_LIGHT_Y, -FIXTURE_ROW),
+		Color("#f28eaa"), 2.1, 8.5, 30.0)
+	rose_key.look_at_from_position(rose_key.position, Vector3(6.35, 1.30, -9.71))
+	setup_mirror_flecks()
 	setup_fan()
-	remote_display = Node3D.new()
+	remote_display = STAGE_REMOTE.instantiate() as Node3D
 	add_child(remote_display)
 	remote_display.position = Vector3(6.5, 0.04, -5.5)
-	box(Vector3(0, 0.06, 0), Vector3(0.31, 0.13, 0.49), CORAL, false, remote_display).material_override = painted(CORAL)
-	cylinder(Vector3(0, 0.15, -0.04), 0.075, 0.055, CYAN, remote_display)
-	billboard(Vector3(0, 0.54, 0), Rect2(0, 585, 564, 614), 0.0009, remote_display)
+	remote_display.rotation.y = -0.24
 	remote_display.hide()
 
-func stage_spot(from: Vector3, toward: Vector3, color: Color) -> void:
+func wash_light(parent: Node3D, from: Vector3, color: Color, energy: float, reach: float, angle: float) -> SpotLight3D:
 	var light := SpotLight3D.new()
 	light.light_color = color
-	light.light_energy = 2.25
-	light.spot_range = 10.6
-	light.spot_angle = 34.0
-	accent_lights.add_child(light)
+	light.light_energy = energy
+	light.spot_range = reach
+	light.spot_angle = angle
+	light.spot_attenuation = 0.8
+	light.spot_angle_attenuation = 0.8
+	parent.add_child(light)
 	light.position = from
-	light.look_at(toward)
+	return light
+
+func contact_patch(at: Vector3, size: Vector2, yaw := 0.0, tabletop := false) -> void:
+	if contact_quad == null:
+		contact_quad = QuadMesh.new()
+		contact_quad.orientation = PlaneMesh.FACE_Y
+		contact_quad.material = soft_patch_material(Color(0, 0, 0, 0.28))
+		cup_contact = QuadMesh.new()
+		cup_contact.orientation = PlaneMesh.FACE_Y
+		cup_contact.material = soft_patch_material(Color(0, 0, 0, 0.88))
+	var patch := MeshInstance3D.new()
+	patch.name = "CupContact" if tabletop else "FloorContact"
+	patch.mesh = cup_contact if tabletop else contact_quad
+	patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	patch.position = Vector3(at.x, 0.911 if tabletop else -0.002, at.z)
+	patch.rotation.y = yaw
+	patch.scale = Vector3(size.x, 1.0, size.y)
+	add_child(patch, true)
+
+func soft_patch_material(tint: Color) -> StandardMaterial3D:
+	var fade := Gradient.new()
+	fade.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+	fade.colors = PackedColorArray([tint, Color(tint, tint.a * 0.60), Color(tint, 0.0)])
+	var texture := GradientTexture2D.new()
+	texture.gradient = fade
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+	var patch := StandardMaterial3D.new()
+	patch.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	patch.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	patch.albedo_texture = texture
+	return patch
+
+func setup_mirror_flecks() -> void:
+	# Small, fixed glints on the ceiling and the flat cornice above the back wall ribs.
+	var ceiling := CEILING_Y - CEILING_THICKNESS / 2.0 - 0.006
+	var cornice := -10.694
+	var ceiling_glints := [Vector2(-3.58, -2.35), Vector2(-3.09, -3.00), Vector2(-2.76, -1.91),
+		Vector2(-2.28, -0.78), Vector2(-1.57, -2.71), Vector2(-0.89, -3.38),
+		Vector2(0.64, -3.11), Vector2(1.68, -2.48), Vector2(2.06, -1.92),
+		Vector2(2.60, -2.83), Vector2(3.33, -1.03), Vector2(3.65, -2.20)]
+	var cornice_glints := [Vector2(-7.04, 5.04), Vector2(-3.93, 5.12), Vector2(-2.61, 4.99),
+		Vector2(2.54, 5.09), Vector2(3.89, 4.99), Vector2(7.08, 5.12)]
+	var quad := QuadMesh.new()
+	quad.material = soft_patch_material(Color(0.78, 0.88, 0.83, 0.14))
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = quad
+	batch.instance_count = ceiling_glints.size() + cornice_glints.size()
+	var slot := 0
+	for p: Vector2 in ceiling_glints:
+		var size := 0.13 + float(slot % 3) * 0.055
+		var basis := Basis(Vector3.RIGHT, PI / 2.0).scaled_local(Vector3(size, size * 0.72, 1))
+		batch.set_instance_transform(slot, Transform3D(basis, Vector3(p.x, ceiling, p.y)))
+		slot += 1
+	for p: Vector2 in cornice_glints:
+		var basis := Basis.from_scale(Vector3(0.14 + float(slot % 4) * 0.027, 0.09, 1))
+		batch.set_instance_transform(slot, Transform3D(basis, Vector3(p.x, p.y, cornice)))
+		slot += 1
+	var glints := MultiMeshInstance3D.new()
+	glints.name = "MirrorBallFlecks"
+	glints.multimesh = batch
+	glints.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	accent_lights.add_child(glints)
 
 func setup_fan() -> void:
 	var at := Vector3(8.60, 1.35, -8.92)
-	var housing := Node3D.new()
+	register_footprint(at, Vector2(2.31, 2.65))
+	var housing := STAGE_FAN.instantiate() as Node3D
 	add_child(housing)
 	housing.position = at
 	housing.rotation.y = -0.95
-	box(Vector3(0, -1.08, 0), Vector3(2.55, 0.22, 1.13), INK, false, housing)
-	for x in [-1.1, 1.1]:
-		box(Vector3(x, -0.69, 0), Vector3(0.14, 0.78, 0.18), BRASS, false, housing)
-	for i in 32:
-		var angle := TAU * i / 32.0
-		var rail := box(Vector3(cos(angle) * 1.1, sin(angle) * 1.1, 0), Vector3(0.24, 0.12, 0.35), TEAL, false, housing)
-		rail.rotation.z = angle + PI / 2.0
-	fan_rotor = Node3D.new()
-	housing.add_child(fan_rotor)
-	for i in 5:
-		var angle := TAU * i / 5.0
-		var blade := box(Vector3(cos(angle) * 0.52, sin(angle) * 0.52, 0), Vector3(0.78, 0.31, 0.09), BRASS, false, fan_rotor)
-		blade.rotation.z = angle + 0.22
-	cylinder(Vector3.ZERO, 0.22, 0.30, INK, housing).rotation.x = PI / 2.0
-	for i in range(-5, 6):
-		var x := i * 0.18
-		box(Vector3(x, 0, 0.24), Vector3(0.026, sqrt(1.03 - x * x) * 2.0, 0.033), INK, false, housing)
+	contact_patch(at, Vector2(2.95, 1.45), housing.rotation.y)
+	fan_rotor = housing.get_node("FanRotor")
 	stage_status = sign_text("STAGE FAN", at + Vector3(0, 1.45, 0), CREAM, 0.005)
 	stage_status.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	lane_lights = Node3D.new()
@@ -295,64 +512,3 @@ func setup_fan() -> void:
 		for i in 14:
 			box(Vector3(x, 0.015, -7.6 + i * 0.72), Vector3(0.055, 0.020, 0.38), CYAN, true, lane_lights)
 	lane_lights.hide()
-
-func billboard(at: Vector3, region: Rect2, pixel: float, parent: Node3D = self) -> void:
-	var sprite := Sprite3D.new()
-	var atlas := AtlasTexture.new()
-	atlas.atlas = ITEMS
-	atlas.region = region
-	atlas.filter_clip = true
-	sprite.texture = atlas
-	sprite.pixel_size = pixel
-	sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	sprite.shaded = true
-	parent.add_child(sprite)
-	sprite.position = at
-
-func floor_material(dance: bool) -> ShaderMaterial:
-	var shader := Shader.new()
-	shader.code = """shader_type spatial;
-	varying vec2 p;
-	float hash(vec2 q) { return fract(sin(dot(q,vec2(127.1,311.7)))*43758.5453); }
-	void vertex() { p = (MODEL_MATRIX * vec4(VERTEX,1.0)).xz; }
-	void fragment() {
-		vec2 grid = p / 1.42;
-		vec2 cell = floor(grid);
-		vec2 interior = fract(grid);
-		float joint = smoothstep(0.007, 0.015, min(min(interior.x, interior.y), min(1.0-interior.x, 1.0-interior.y)));
-		float grout = mix(0.50, 1.0, joint);
-		float noise = hash(floor(p * 65.0));
-		vec3 body = base_a;
-		if (mod(cell.x + cell.y, 2.0) > 0.5) { body = base_b; }
-		body *= mix(0.93, 1.06, hash(cell));
-		if (noise < 0.06) { body *= 0.75; }
-		if (noise > 0.96) { body *= 1.22; }
-		ALBEDO = body * grout;
-		ROUGHNESS = 0.71;
-	}
-	"""
-	shader.code = shader.code.replace("varying vec2 p;", "uniform vec3 base_a : source_color; uniform vec3 base_b : source_color; varying vec2 p;")
-	var result := ShaderMaterial.new()
-	result.shader = shader
-	result.set_shader_parameter("base_a", Color("#31545b") if dance else Color("#ad947a"))
-	result.set_shader_parameter("base_b", Color("#264249") if dance else Color("#b7a38a"))
-	return result
-
-func painted(color: Color) -> ShaderMaterial:
-	var shader := Shader.new()
-	shader.code = """shader_type spatial;
-	uniform vec3 tone : source_color;
-	varying vec3 piece;
-	void vertex() { piece = VERTEX; }
-	void fragment() {
-		vec3 p = floor(piece * 135.0);
-		float grain = fract(sin(dot(p,vec3(12.9898,78.233,55.54)))*43758.5453);
-		ALBEDO = tone * mix(0.84, 1.10, grain);
-		ROUGHNESS = 0.75;
-	}
-	"""
-	var result := ShaderMaterial.new()
-	result.shader = shader
-	result.set_shader_parameter("tone", color)
-	return result
-

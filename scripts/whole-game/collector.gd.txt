@@ -1,0 +1,118 @@
+# Appended to the shared private passage driver by run-extra.py.
+func brush(down: bool):
+	var button := InputEventMouseButton.new()
+	button.button_index = MOUSE_BUTTON_LEFT
+	button.pressed = down
+	send(button)
+
+func approach(dest: Vector2) -> bool:
+	var gap := dest-Vector2(g.eye.position.x,g.eye.position.z)
+	await aim(Vector3(dest.x,g.eye.position.y-0.12*gap.length(),dest.y),16)
+	key(KEY_W,true)
+	for i in 170:
+		gap = dest-Vector2(g.eye.position.x,g.eye.position.z)
+		if gap.length()<0.07 or failed:
+			break
+		await advance()
+	key(KEY_W,false)
+	return gap.length()<0.07 and not failed
+
+func face_roller(label: String):
+	var center := g.parked_collector.global_position
+	await aim(center+Vector3.UP*0.64,28)
+	await advance(22)
+	snap(label)
+
+func run():
+	print("STAGED Express with Motor IV. Real key events and 60 Hz simulation, no simulated payouts.")
+	if not open_stage(8):
+		fail("Express load")
+		return
+	chapter("Midnight Express | platform")
+	await advance(55)
+	snap("01-station")
+	chapter("Platform | walk around the parked collector")
+	if not g.parked_collector.visible or not await approach(Vector2(-0.83,8.83)):
+		fail("approach from station")
+		return
+	await face_roller("01a-back")
+	if not await approach(Vector2(-0.83,4.64)):
+		fail("front clearance")
+		return
+	await face_roller("01b-front")
+	if not await approach(Vector2(-0.25,6.62)) or not g.ride.can_board(Vector2(g.eye.position.x,g.eye.position.z)):
+		fail("walk to vehicle")
+		return
+	await face_roller("01c-door")
+	tap(KEY_V)
+	await advance(50)
+	if not g.ride.mounted or not g.cab.visible or g.mount.visible:
+		fail("seat")
+		return
+	chapter("Collector | twin rollers")
+	snap("02-cab")
+	key(KEY_W,true)
+	brush(true)
+	await advance(62)
+	snap("03-collect")
+	key(KEY_A,true)
+	await advance(24)
+	key(KEY_A,false)
+	snap("04-steer")
+	if not g.collector_audio.drive.playing or not g.collector_audio.rollers.playing:
+		fail("inaudible traction or rollers")
+		return
+	key(KEY_W,false)
+	brush(false)
+	var last := g.ride.pos
+	var entry_speed := g.ride.speed
+	chapter("Collector | brake")
+	key(KEY_SPACE,true)
+	await advance(10)
+	snap("05-brake")
+	await advance(26)
+	key(KEY_SPACE,false)
+	var distance := last.distance_to(g.ride.pos)
+	print("COLLECTOR removed=",g.tour.removed," balance=",g.field.live_count," speed_mps=",entry_speed," stopping_m=",distance," yaw=",g.ride.yaw)
+	if entry_speed < 6.79 or g.tour.removed <= 0 or g.tour.removed+g.field.live_count!=g.tour.total() or g.ride.speed!=0 or absf(g.ride.yaw)<0.1 or distance > 1.55:
+		fail("drive, steer, pickup or brake")
+		return
+	chapter("Collector | reverse turn and dismount")
+	var stopped := g.ride.pos
+	var heading := g.ride.yaw
+	var removed := g.tour.removed
+	key(KEY_S,true)
+	key(KEY_D,true)
+	await advance(41)
+	key(KEY_D,false)
+	key(KEY_S,false)
+	var reverse_speed := g.ride.speed
+	key(KEY_SPACE,true)
+	await advance(16)
+	key(KEY_SPACE,false)
+	var reverse_m := stopped.distance_to(g.ride.pos)
+	var turn := absf(angle_difference(heading,g.ride.yaw))
+	print("REVERSE speed_mps=",reverse_speed," distance_m=",reverse_m," turn_rad=",turn)
+	if reverse_speed >= -2.6 or reverse_m < 1.2 or turn < 0.25 or g.ride.speed != 0 or g.tour.removed != removed:
+		fail("reverse, turn, brake or idle rollers")
+		return
+	tap(KEY_V)
+	await advance(38)
+	snap("06-walk")
+	if not g.parked_collector.visible or g.collector_audio.drive.playing or g.collector_audio.rollers.playing:
+		fail("parked body or motor silence")
+		return
+	if not await approach(Vector2(g.eye.position.x,g.eye.position.z)+Vector2(0,1.40).rotated(-g.ride.yaw)):
+		fail("walk beside parked body")
+		return
+	await face_roller("07-park")
+	if g.ride.mounted or g.cab.visible or not g.mount.visible or not g._checkpoint():
+		fail("step off")
+		return
+	var check := Tour.new()
+	if not check.restore(g.origin_path) or check.removed != g.tour.removed or check.bin != g.tour.bin:
+		fail("save")
+		return
+	print("COLLECTOR PASS ",ticks," ticks")
+	g.free()
+	get_tree().quit(0)

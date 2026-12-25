@@ -1,0 +1,112 @@
+# Appended to the private passage driver. The initial near-full load is staged
+# from real field spans. No direct credit, motion or collection during replay.
+const Field = preload("res://game/scale/field.gd")
+const SPACE_LEFT := 50000
+
+func prepare(seed: Tour) -> bool:
+	seed.root = folder+"/isolated/depot"
+	seed.stage = 8
+	seed.rank = 5
+	seed.skills = [2,2,1]
+	seed.motor = 4
+	seed.medals = 255
+	var field := Field.new()
+	if not field.setup(seed.total(),seed.seed_value(),{},true,true):
+		return false
+	var needed := seed.capacity()-SPACE_LEFT
+	for i in Field.CELLS:
+		if needed == 0:
+			break
+		if field.remaining[i] <= 0:
+			continue
+		var at := field.centers[i]
+		if at.y > 1.0:
+			break
+		var n := field.pull(Vector3(at.x,field.height(at)+0.25,at.y),Vector3.DOWN,needed,1.5)
+		if n <= 0 or not seed.collect(n):
+			return false
+		needed -= n
+	return needed == 0 and seed.save(field.snapshot())
+
+func reopen(path: String) -> bool:
+	if g:
+		g.free()
+	g = Game.new()
+	g.automated = true
+	g.origin_path = path
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	return g.ready_to_save and g.playing and g.tour.stage == 8 and not g.ride.mounted
+
+func brush(down: bool):
+	var button := InputEventMouseButton.new()
+	button.button_index = MOUSE_BUTTON_LEFT
+	button.pressed = down
+	send(button)
+
+func brake():
+	key(KEY_SPACE,true)
+	await advance(26)
+	key(KEY_SPACE,false)
+
+func run():
+	var seed := Tour.new()
+	if not prepare(seed) or not reopen(seed.root) or g.tour.bin != seed.bin or g.tour.cash:
+		fail("staged Express load")
+		return
+	print("STAGED Express, manual bin=",seed.bin," spare=",SPACE_LEFT," skills=",seed.skills)
+	chapter("Depot | board with a near-full manual bin")
+	await advance(50)
+	snap("01-arrival")
+	tap(KEY_V)
+	await advance(26)
+	if not g.ride.mounted:
+		fail("boarding")
+		return
+	chapter("Collector | last fifty thousand")
+	key(KEY_W,true)
+	brush(true)
+	await advance(38)
+	key(KEY_W,false)
+	await brake()
+	brush(false)
+	snap("02-full")
+	if g.ride.speed != 0 or g.tour.removed != seed.bin+SPACE_LEFT or g.tour.bin != seed.capacity() or g.tour.cash or g.field.live_count != seed.total()-seed.capacity():
+		fail("pickup, limit or balance at "+str(g.ride.pos))
+		return
+	chapter("Depot | reverse and brake at station")
+	key(KEY_S,true)
+	for i in 145:
+		if g.ride.pos.y>=7.84 or failed:
+			break
+		await advance()
+	key(KEY_S,false)
+	await brake()
+	snap("03-brake")
+	print("DOCK at=",g.ride.pos," bin=",g.tour.bin," pending=",g.tour.pending_cash())
+	if not g._near_station() or not g.ride.mounted or g.ride.speed != 0 or g.tour.bin != seed.capacity():
+		fail("station approach")
+		return
+	chapter("Depot | transfer once, then dismount and reopen")
+	tap(KEY_E)
+	await advance(68)
+	snap("04-transfer")
+	var paid := seed.capacity() / 1000
+	if g.tour.cash != paid or g.tour.bin or g.save_failed:
+		fail("mounted transfer")
+		return
+	tap(KEY_E)
+	await advance(20)
+	tap(KEY_V)
+	await advance(30)
+	if g.ride.mounted or not g.parked_collector.visible or not reopen(seed.root):
+		fail("dismount and reload")
+		return
+	await advance(38)
+	snap("05-reopen")
+	if g.tour.cash != paid or g.tour.bin or g.tour.removed != seed.capacity() or g.field.live_count != seed.total()-seed.capacity():
+		fail("duplicate credit or restoration")
+		return
+	print("DEPOT PASS ",ticks," ticks, paid=",paid," live=",g.field.live_count)
+	g.free()
+	get_tree().quit(0)

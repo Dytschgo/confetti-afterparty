@@ -1,0 +1,208 @@
+extends Node
+## Private camera survey of staged hotel and club states with the HUD hidden.
+const Hotel = preload("res://main.tscn")
+const Tour = preload("res://game/scale/tour.gd")
+const DT := 1.0/60.0
+var game
+var folder: String
+var failed := false
+var ticks := 0
+var started := 0
+
+func _ready():
+	var args := OS.get_cmdline_user_args()
+	if args.is_empty() or DisplayServer.get_name()!="Windows" or AudioServer.get_driver_name()!="Dummy" or not OS.has_feature("template") or not ProjectSettings.get_setting("display/window/size/no_focus",false):
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/")
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not safe() or not folder.is_absolute_path() or not DirAccess.dir_exists_absolute(folder) or DirAccess.dir_exists_absolute(folder+"/isolated") or FileAccess.file_exists(folder+"/000.jpg"):
+		get_tree().quit(2)
+		return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 60
+	get_tree().set_meta("tour_settings",{"low_graphics":args.has("--low") or folder.contains("low")})
+	started = Time.get_ticks_msec()
+	run.call_deferred()
+
+func safe() -> bool:
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED
+
+func fail(reason: String):
+	failed = true
+	printerr("PROPS FAILED ",reason," at tick ",ticks)
+	get_tree().quit(1)
+
+func chapter(title: String):
+	print("CHAPTER ",title," at tick ",ticks," wall_ms ",Time.get_ticks_msec()-started)
+
+
+# Grab the last fully drawn frame without holding the action for extra ticks.
+func snap(id: String):
+	var image := get_viewport().get_texture().get_image()
+	if not safe() or image.save_png(folder+"/"+id+".png")!=OK:
+		fail("capture "+id)
+	print("SNAP ",id," ",image.get_size())
+
+func run():
+	var low := OS.get_cmdline_user_args().has("--low")
+	if not OS.get_cmdline_user_args().has("--save-dir="+folder+"/shift") or DirAccess.dir_exists_absolute(folder+"/shift"):
+		fail("invalid disposable profile")
+		return
+	game = Hotel.instantiate()
+	get_tree().root.add_child(game)
+	game.walkthrough = true
+	game.set_physics_process(false)
+	game.ledger.settings.low_graphics = low
+	game.set_mode("play")
+	game.ui.hide()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	print("STAGED prop and finish checks. HUD hidden. Lighting as in gameplay. Camera positions and states scripted.")
+	await lobby_views()
+	if not failed:
+		await dance_views()
+	if not failed:
+		print("PROPS PASS ",ticks," frames, Low ",low)
+	game.shutdown(1 if failed else 0)
+
+func hold(n: int) -> void:
+	for i in n:
+		if failed:
+			return
+		if not safe() or Time.get_ticks_msec()-started>110000:
+			fail("guard")
+			return
+		ticks+=1
+		await RenderingServer.frame_post_draw
+
+func orbit(room: String, pos: Vector3):
+	chapter(room+" | standing turnaround")
+	for i in 360:
+		var a := TAU*float(i)/360
+		frame(pos,pos+Vector3(sin(a),-0.055,-cos(a)))
+		await hold(1)
+		if i%90==0:
+			snap(room+"-"+str(i))
+
+func lobby_views() -> void:
+	game.ledger.room = 0
+	game.ledger.relic = false
+	game.ledger.levels = {}
+	game.make_venue()
+	game.apply_graphics()
+	await orbit("Lobby",Vector3(0,1.64,4.50))
+	var station := Vector3(-5.7, 0, 6.0)
+	frame(station + Vector3(2.55, 1.64, -3.8), station + Vector3(0, 1.33, 0))
+	await shot("lobby-station-approach")
+	frame(station + Vector3(0.8, 1.63, -2.05), station + Vector3(0, 1.39, -0.08))
+	await shot("lobby-station-close")
+	frame(station + Vector3(0.22, 2.03, -0.69), station + Vector3(-0.59, 1.74, 0.25))
+	await shot("display-vacuum-close")
+	frame(Vector3(-3.7, 1.72, -5.30), Vector3(-4.65, 1.50, -8.75))
+	await shot("hotel-reception")
+	frame(Vector3(-1.5, 1.70, -5.45), Vector3(0, 1.60, -9.65))
+	await shot("lobby-gate")
+	frame(Vector3(3.91,1.64,-7.22), Vector3(3.91,2.64,-9.8))
+	await shot("quietest-guest")
+	frame(Vector3(2.86,1.64,-8.75), Vector3(3.91,1.59,-9.8))
+	await shot("guest-award")
+	frame(Vector3(3.85, 1.61, 4.1), Vector3(6.5, 0.72, 3.5))
+	await shot("booth-and-dressing")
+	frame(Vector3(4.85,0.23,1.74),Vector3(2.24,0.02,0.16))
+	await shot("terrazzo")
+	frame(Vector3(-2.0, 1.64, 4.6), Vector3(-1.2, 0.0, 1.84), true)
+	await shot("pickup-glove-and-confetti")
+	frame(Vector3(-2.2, 1.64, 4.6), Vector3(-1.2, 0.25, 1.84), true)
+	game.ledger.levels = {"vacuum": 1}
+	await shot("equipped-vacuum")
+	if not game.vacuum.is_visible_in_tree():
+		printerr("Equipped vacuum did not appear in play mode.")
+		failed = true
+
+func dance_views() -> void:
+	game.ledger.room = 1
+	game.ledger.relic = true
+	game.ledger.remote = false
+	game.ledger.fan = false
+	game.make_venue()
+	game.apply_graphics()
+	await orbit("Club",Vector3(0,1.64,2.1))
+	frame(Vector3(0.6, 1.65, -3.2), Vector3(0.0, 2.03, -9.9))
+	await shot("stage-and-speakers")
+	frame(Vector3(1.8, 2.2, 2.7), Vector3(0.0, 4.60, -1.0))
+	await shot("mirror-ball-and-lighting")
+	frame(Vector3(6.60, 0.94, -7.10), Vector3(6.80, 0.02, -8.18))
+	await shot("confetti-close")
+	var station := Vector3(-8.6, 0, 6.4)
+	frame(station + Vector3(2.55, 1.64, -3.8), station + Vector3(0, 1.33, 0))
+	await shot("dance-station-approach")
+	frame(station + Vector3(0.8, 1.63, -2.05), station + Vector3(0, 1.39, -0.08))
+	await shot("dance-station-close")
+	frame(station + Vector3(1.01, 2.04, -0.66), station + Vector3(0.68, 1.86, 0.11))
+	await shot("display-skate-close")
+	frame(Vector3(5.15, 1.64, -3.51), Vector3(6.5, 0.12, -5.5))
+	await shot("remote-approach")
+	frame(Vector3(6.09, 0.67, -4.73), Vector3(6.5, 0.13, -5.5))
+	await shot("remote-close")
+	frame(Vector3(4.93, 1.64, -5.06), Vector3(8.6, 1.23, -8.92))
+	await shot("fan-approach")
+	frame(Vector3(7.71, 1.57, -6.08), Vector3(8.6, 1.29, -8.92))
+	await shot("fan-close")
+	var before: Basis = game.venue.fan_rotor.basis
+	chapter("After Hours | fan motor and coast")
+	game.ledger.remote = true
+	game.ledger.position = Vector3(7.71,0,-6.08)
+	var offset: Vector3 = Vector3(8.6,1.29,-8.92) - game.ledger.position - Vector3.UP*1.64
+	game.ledger.yaw = atan2(-offset.x,-offset.z)
+	game.ledger.pitch = atan2(offset.y,Vector2(offset.x,offset.z).length())
+	game.camera.rotation = Vector3.ZERO
+	game.photo_busy = false
+	game.set_physics_process(true)
+	game.start_fan()
+	for i in 170:
+		if game.fan_time < 2.32 or failed:
+			break
+		await hold(1)
+	if game.venue.fan_rotor.basis.is_equal_approx(before) or game.venue.remote_display.visible or game.fan_time <= 0.0:
+		fail("running rotor")
+		return
+	snap("fan-running")
+	for i in 230:
+		if game.fan_time <= 0.0 or failed:
+			break
+		await hold(1)
+	game.set_physics_process(false)
+	if not game.ledger.fan or game.fan_time>0:
+		fail("no settlement")
+		return
+	var stopped: Basis = game.venue.fan_rotor.basis
+	await hold(15)
+	if not stopped.is_equal_approx(game.venue.fan_rotor.basis):
+		fail("rotor kept spinning after coast")
+		return
+	game.make_venue()
+	game.apply_graphics()
+	game.photo_busy = false
+	var reopened: Basis = game.venue.fan_rotor.basis
+	await hold(20)
+	if not game.venue.fan_rotor.basis.is_equal_approx(reopened) or game.venue.remote_display.visible:
+		fail("parked rotor")
+		return
+	frame(Vector3(7.71,1.57,-6.08),Vector3(8.6,1.29,-8.92))
+	await shot("fan-settled")
+
+func frame(eye: Vector3, target: Vector3, show_tool := false) -> void:
+	game.photo_busy = not show_tool
+	game.aim_indicator.hide()
+	game.rig.position = eye
+	game.rig.rotation = Vector3.ZERO
+	game.camera.position = Vector3.ZERO
+	game.camera.look_at(target)
+
+func shot(label: String):
+	if failed:
+		return
+	chapter(("Lobby" if game.ledger.room==0 else "After Hours")+" | "+label.replace("-"," "))
+	await hold(26)
+	snap(label)
+	await hold(20)

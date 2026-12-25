@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "room": "dance",
+  "origin_xz_mm": [-12500, -11000],
+  "grid_xz": [100, 88],
+  "cell_mm": 250,
+  "scoring_rect_indices_xz": [3, 12, 85, 66]
+}

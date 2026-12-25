@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "trace_id": "buried-venue-v1",
+  "seed": 4819,
+  "geometry": {
+    "walk_aabb_xz_mm": [-11820, -10180, 11820, 10180],
+    "station_blocker_aabb_xz_mm": [-9730, 6140, -7470, 7100],
+    "station_xz_mm": [-8600, 6400],
+    "station_use_radius_mm": 2050,
+    "gate_use_radius_mm": 1850,
+    "fan_interact_center_xz_mm": [6800, -8300],
+    "fan_use_radius_mm": 3000,
+    "fan_lane_aabb_xz_mm": [-1220, -7750, 1220, 2780]
+  },
+  "waypoints_xz_mm": {
+    "return_gate": [0, 8700],
+    "doorway": [0, 7900],
+    "apron_turn": [0, 5050],
+    "station_use": [-8600, 5050],
+    "lane_near": [0, 2500],
+    "lane_far": [0, -7500],
+    "fan_switch": [6100, -7500]
+  },
+  "service_route": ["return_gate", "doorway", "apron_turn", "station_use"],
+  "lane_route": ["apron_turn", "lane_near", "lane_far", "fan_switch"],
+  "poses": {
+    "doorway": {"waypoint": "doorway", "look_yaw_pitch_mdeg": [0, 0]},
+    "fan_switch": {"waypoint": "fan_switch", "look_yaw_pitch_mdeg": [-41186, 0]},
+    "station_use": {"waypoint": "station_use", "look_yaw_pitch_mdeg": [-180000, 0]},
+    "face": null,
+    "top": null,
+    "sweep": null
+  },
+  "targets": {
+    "face_hit_xyz_mm": null,
+    "top_hit_xyz_mm": null,
+    "strip_aabb_xz_mm": null,
+    "sweep_left_hit_xyz_mm": null,
+    "sweep_right_hit_xyz_mm": null
+  },
+  "stage_preconditions": {
+    "idle": "Doorway approach clear, camera heading faces the loaded paper.",
+    "camera": "Same initial layout and doorway stance as idle.",
+    "face": "Camera outside the loaded bank; horizontal aim is inward along the face normal and +30 degrees hits exposed paper.",
+    "top": "Hand equipped, free bag capacity, exposed top target at +48 degrees.",
+    "cut": "Vacuum equipped, bag has capacity for the sweep, strip face loaded and reachable.",
+    "overlap": "Same initial strip, loadout and nozzle track as cut; both legs run in one state.",
+    "fan": "Remote found, fan off, switch reachable, runway clear before gust and fan payload present.",
+    "unload": "Station within use range, bag contains held IDs, and no payout is active."
+  },
+  "layouts": {
+    "DENSE": {"pieces": 1380, "initial": null, "presets": null},
+    "STRESS_50K": {"pieces": 50000, "initial": null, "presets": null},
+    "STRETCH_100K": {"pieces": 100000, "initial": null, "presets": null}
+  }
+}

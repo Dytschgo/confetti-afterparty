@@ -1,0 +1,319 @@
+extends Node
+## Private Windows copy only. Observe the viewport and inject synthetic local
+## input. Never inspect game objects, pick a target, move a player or save.
+## One atomically published command.json at a time. A step holds its inputs
+## across N physics ticks. Adjacent identical buttons stay down. A click is
+## one UI press/release in screenshot pixels. The launcher owns the private
+## desktop and disposable profile. STOP does not synthesize a save command.
+
+const KEYS := {
+	"A":KEY_A,"B":KEY_B,"C":KEY_C,"D":KEY_D,"E":KEY_E,"F":KEY_F,"G":KEY_G,
+	"I":KEY_I,"P":KEY_P,"Q":KEY_Q,"R":KEY_R,"S":KEY_S,"V":KEY_V,"W":KEY_W,"X":KEY_X,
+	"SHIFT":KEY_SHIFT,"SPACE":KEY_SPACE,"TAB":KEY_TAB,"ENTER":KEY_ENTER,
+	"ESCAPE":KEY_ESCAPE,"UP":KEY_UP,"DOWN":KEY_DOWN,"LEFT":KEY_LEFT,"RIGHT":KEY_RIGHT
+}
+const BUTTONS := {"LMB":MOUSE_BUTTON_LEFT,"RMB":MOUSE_BUTTON_RIGHT}
+const IDLE_MS := 600000
+const HZ := 60
+enum Phase { START, IDLE, DRIVE, DRAW, END }
+
+var phase := Phase.START
+var folder := ""
+var serial := 1
+var resumed := false
+var size := Vector2i.ZERO
+var deadline := 0
+var poll := 0
+var held_keys := []
+var held_mouse := []
+var steps := []
+var step := 0
+var elapsed := 0
+var ticks := 0
+var files := []
+var started_us := 0
+var first_draw := 0
+var first_frame := 0
+var warmup := 4
+
+func _read(path: String) -> Dictionary:
+	var stream := FileAccess.open(path,FileAccess.READ)
+	if not stream or stream.get_length()>65536:
+		return {}
+	var parser := JSON.new()
+	if parser.parse(stream.get_as_text())!=OK or not parser.data is Dictionary:
+		return {}
+	return parser.data
+
+func _integer(v: Variant, highest: int) -> bool:
+	return (v is float or v is int) and v>=1 and v<=highest and v==int(v)
+
+func _isolated() -> bool:
+	var args := OS.get_cmdline_user_args()
+	if args.size()!=3 or DisplayServer.get_name()!="Windows" or not OS.has_feature("template") \
+			or AudioServer.get_driver_name()!="Dummy":
+		return false
+	var home := OS.get_executable_path().replace("\\","/")
+	var temp := OS.get_environment("TEMP").replace("\\","/").simplify_path().to_lower()
+	if home.get_file()!="ConfettiAfterparty.exe" or home.get_base_dir().get_base_dir().to_lower()!=temp \
+			or not home.get_base_dir().get_file().begins_with("PlayerView-"):
+		return false
+	folder = args[0]
+	if not folder.is_absolute_path() or folder!=folder.simplify_path() or folder.substr(1,2)!=":/" \
+			or folder.to_lower().begins_with(OS.get_user_data_dir().replace("\\","/").to_lower()) \
+			or args[1]!="--save-dir="+folder+"/shift" or args[2]!="--player-view" \
+			or not DirAccess.dir_exists_absolute(folder) or FileAccess.file_exists(folder+"/ready.json") \
+			or FileAccess.file_exists(folder+"/000000.png") or FileAccess.file_exists(folder+"/shift"):
+		return false
+	var session_file := folder+"/session.json"
+	if FileAccess.file_exists(session_file):
+		var session := _read(session_file)
+		if session.is_empty() or not session.get("resume",false) is bool or not _integer(session.get("first_id",1),999999) \
+				or str(session.get("exe_dir",home.get_base_dir())).to_lower()!=home.get_base_dir().to_lower():
+			return false
+		resumed = session.get("resume",false)
+		serial = int(session.get("first_id",1))
+	var directory := DirAccess.open(folder)
+	return directory!=null and not directory.is_link("shift") and resumed==DirAccess.dir_exists_absolute(folder+"/shift") \
+			and (resumed or serial==1) and not FileAccess.file_exists(folder+"/STOP")
+
+func _safe() -> bool:
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) \
+			and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) \
+			and Input.mouse_mode==Input.MOUSE_MODE_VISIBLE and Engine.physics_ticks_per_second==HZ \
+			and is_equal_approx(Engine.time_scale,1.0)
+
+func _ready() -> void:
+	if not _isolated():
+		get_tree().quit(2)
+		return
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not _safe():
+		get_tree().quit(2)
+		return
+	process_mode=Node.PROCESS_MODE_ALWAYS
+	process_physics_priority=-10000
+	process_priority=10000
+	Input.use_accumulated_input=false
+	Engine.max_fps=HZ
+
+func _publish(name: String, data: PackedByteArray) -> bool:
+	var path := folder+"/"+name
+	var tmp := path+".part"
+	if data.is_empty() or FileAccess.file_exists(path) or FileAccess.file_exists(tmp):
+		return false
+	var stream := FileAccess.open(tmp,FileAccess.WRITE)
+	if not stream:
+		return false
+	stream.store_buffer(data)
+	stream.flush()
+	var ok := stream.get_error()==OK
+	stream.close()
+	return ok and DirAccess.rename_absolute(tmp,path)==OK
+
+func _json(name: String, data: Dictionary) -> bool:
+	return _publish(name,JSON.stringify(data).to_utf8_buffer())
+
+func _valid_buttons(values: Variant, names: Dictionary) -> bool:
+	if not values is Array or values.size()>names.size():
+		return false
+	var seen := {}
+	for v in values:
+		if not v is String or not names.has(v) or seen.has(v):
+			return false
+		seen[v]=true
+	return true
+
+func _pair(values: Variant) -> bool:
+	if not values is Array or values.size()!=2:
+		return false
+	for v in values:
+		if not (v is float or v is int) or not is_finite(v) or absf(v)>16384:
+			return false
+	return true
+
+func _valid(cmd: Dictionary) -> bool:
+	if cmd.size()!=2 or not _integer(cmd.get("id"),999999) or cmd.id!=serial or not cmd.get("steps") is Array \
+			or cmd.steps.is_empty() or cmd.steps.size()>120:
+		return false
+	var total := 0
+	for item in cmd.steps:
+		if not item is Dictionary or not _integer(item.get("ticks"),3600) or not item.get("shot",false) is bool:
+			return false
+		for key in item:
+			if key not in ["ticks","keys","mouse","look","click","shot"]:
+				return false
+		total+=int(item.ticks)
+		if total>7200 or not _valid_buttons(item.get("keys",[]),KEYS) or not _valid_buttons(item.get("mouse",[]),BUTTONS) \
+				or not _pair(item.get("look",[0,0])):
+			return false
+		if item.has("click"):
+			var c = item.click
+			if not _pair(c) or c[0]<0 or c[1]<0 or c[0]>=size.x or c[1]>=size.y \
+					or not item.get("keys",[]).is_empty() or not item.get("mouse",[]).is_empty() or item.has("look"):
+				return false
+	return true
+
+func _inject(event: InputEventFromWindow) -> void:
+	event.window_id=get_window().get_window_id()
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+func _button(at: Vector2, code: MouseButton, down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.position=at
+	e.global_position=at
+	e.button_index=code
+	e.pressed=down
+	_inject(e)
+
+func _hold(keys: Array, mouse: Array) -> void:
+	for down in [false,true]:
+		for key in (keys if down else held_keys):
+			if (key in held_keys)==(key in keys):
+				continue
+			var e := InputEventKey.new()
+			e.keycode=KEYS[key]
+			e.physical_keycode=e.keycode
+			e.pressed=down
+			e.shift_pressed=key=="SHIFT" and down or key!="SHIFT" and "SHIFT" in keys
+			_inject(e)
+		for key in (mouse if down else held_mouse):
+			if (key in held_mouse)!=(key in mouse):
+				_button(Vector2(size)*0.5,BUTTONS[key],down)
+	held_keys=keys
+	held_mouse=mouse
+
+func _motion(at: Vector2, movement: Vector2) -> void:
+	var e := InputEventMouseMotion.new()
+	e.position=at
+	e.global_position=at
+	e.relative=movement
+	e.screen_relative=movement
+	_inject(e)
+
+func _stop(code: int) -> void:
+	phase=Phase.END
+	_hold([],[])
+	get_tree().quit(code)
+
+func _poll(now: int) -> void:
+	if now>=deadline:
+		_stop(0)
+		return
+	if now<poll:
+		return
+	poll=now+50
+	var path := folder+"/command.json"
+	if not FileAccess.file_exists(path):
+		return
+	var cmd := _read(path)
+	if not _valid(cmd) or DirAccess.remove_absolute(path)!=OK:
+		return
+	if FileAccess.file_exists(folder+"/%06d.json"%serial) or FileAccess.file_exists(folder+"/%06d.png"%serial):
+		_stop(2)
+		return
+	steps=cmd.steps
+	files=[]
+	ticks=0
+	step=0
+	elapsed=0
+	started_us=Time.get_ticks_usec()
+	first_draw=Engine.get_frames_drawn()
+	first_frame=Engine.get_physics_frames()
+	phase=Phase.DRIVE
+	get_tree().paused=false
+
+func _physics_process(_delta: float) -> void:
+	if phase!=Phase.DRIVE:
+		return
+	if not _safe() or FileAccess.file_exists(folder+"/STOP"):
+		_stop(0 if _safe() else 2)
+		return
+	# Catch a second physics tick before a draw without letting the game
+	# advance past a requested observation boundary.
+	if elapsed==steps[step].ticks:
+		get_tree().paused=true
+		return
+	var action: Dictionary=steps[step]
+	if elapsed==0:
+		_hold(action.get("keys",[]),action.get("mouse",[]))
+		if action.has("click"):
+			var at := Vector2(action.click[0],action.click[1])
+			_motion(at,Vector2.ZERO)
+			_button(at,MOUSE_BUTTON_LEFT,true)
+			_button(at,MOUSE_BUTTON_LEFT,false)
+	if action.has("look"):
+		_motion(Vector2(size)*0.5,Vector2(action.look[0],action.look[1])/float(action.ticks))
+	elapsed+=1
+	ticks+=1
+	if elapsed==action.ticks and step+1<steps.size() and not action.get("shot",false):
+		step+=1
+		elapsed=0
+
+func _process(_delta: float) -> void:
+	if phase==Phase.END:
+		return
+	if not _safe() or FileAccess.file_exists(folder+"/STOP"):
+		_stop(0 if _safe() else 2)
+		return
+	if phase==Phase.IDLE:
+		_poll(Time.get_ticks_msec())
+	elif phase==Phase.START:
+		warmup-=1
+		if warmup==0:
+			_capture(true)
+	elif phase==Phase.DRIVE and elapsed==steps[step].ticks:
+		_capture(false)
+
+func _capture(initial: bool) -> void:
+	phase=Phase.DRAW
+	var final := not initial and step+1==steps.size()
+	if final:
+		get_tree().paused=false
+		_hold([],[])
+	# Draw the game before the pause notification clears one-shot HUD receipts.
+	# A marked step inside a command has no idle interval and must not pause.
+	await RenderingServer.frame_post_draw
+	if phase!=Phase.DRAW or not _safe():
+		_stop(2)
+		return
+	var image := get_viewport().get_texture().get_image()
+	if not image or image.is_empty() or (not initial and image.get_size()!=size):
+		_stop(2)
+		return
+	if initial or final:
+		get_tree().paused=true
+	var png := image.save_png_to_buffer()
+	if initial:
+		size=image.get_size()
+		if not _publish("000000.png",png) or not _json("ready.json",{"width":size.x,"height":size.y,"first_id":serial,"resume":resumed}):
+			_stop(2)
+			return
+	else:
+		if steps[step].get("shot",false):
+			var name := "%06d-%03d.png"%[serial,step+1]
+			if not _publish(name,png):
+				_stop(2)
+				return
+			files.append(name)
+		if not final:
+			step+=1
+			elapsed=0
+			phase=Phase.DRIVE
+			get_tree().paused=false
+			return
+		var name := "%06d.png"%serial
+		if not _publish(name,png):
+			_stop(2)
+			return
+		files.append(name)
+		var receipt := {"id":serial,"ticks":ticks,"steps":steps.size(),"files":files,"active_sec":float(ticks)/HZ,
+			"wall_ms":(Time.get_ticks_usec()-started_us)/1000.0,"physics_hz":HZ,
+			"physics_frames":Engine.get_physics_frames()-first_frame,"draw_frames":Engine.get_frames_drawn()-first_draw}
+		if not _json("%06d.json"%serial,receipt):
+			_stop(2)
+			return
+		serial+=1
+	deadline=Time.get_ticks_msec()+IDLE_MS
+	phase=Phase.IDLE

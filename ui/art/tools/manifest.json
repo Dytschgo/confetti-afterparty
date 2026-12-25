@@ -1,0 +1,628 @@
+{
+ "sources": {
+  "01-room-and-objective.png": "0e0dcfd89f9afdf70c1c453f08ef060b5ee87e2e664faed6731cd0efd0ca8db0",
+  "02-cleanup-progress.png": "29326b194998fc0a88615166028a617cb0b7f91034f3bb0dfdf73125a7526be0",
+  "03-cash-and-pending.png": "d84a0e28d839a92f17e2c6398b2ff2334d39ba8eb1a5901aa382201c9538833c",
+  "04-bag-and-tool.png": "70392a8a5a2f9f86719be448256f333dc5acb974bab49b99ab98e95733ffcb49",
+  "05-interaction-and-alerts.png": "0da9af67459d8cc0f698a13586bab33924ffcaea386f0127246ccaf087801780",
+  "06-relic-shelf.png": "d794567d45592f58805575649318620483d3c7a0707893d6979f4f63e09244d9",
+  "07-button-states.png": "08510a3ca872e53e112eadb44853674bd3c4f72e0d7b237fc29c060ec0fb8cf0",
+  "08-settings-controls.png": "f78b595effb3dbb02ef23632beba7e1bc7341f8ea87f8ac0c75fd9318ae4dba4",
+  "09-supplies-shop.png": "fc934b398cf13d2b0b057a0fdceb4c5034fa7d2c2b253ab08240d6002e45645f",
+  "10-upgrade-icons.png": "eeafa4bf0c043468454c0935ff2d9b0f6e7676bf99acfc636aa0fe6f4a03f70d",
+  "11-menu-shells.png": "698937b801fd2b44fdf8b003dfcd7c4639f66a10bc02f032f207ce85b7da6f01",
+  "12-photo-frame.png": "66d56381eb1fb230091e93932482746cbda4f3750f551b187cd10f72ea891348",
+  "13-title-backdrop.png": "4ea59dc5aa16ab3c692685b5982c9ae70236b838c132debfdd6206bd3f1accfe",
+  "14-sunrise-backdrop.png": "7772b66d33510b54ba5148aea5860a71f6c8e0e912b5a816b0c3cee7c4d24a92",
+  "15-disco-skate.png": "fdd9ff7a7f092fb65c46bd88dd0cf5315f66d9f6df4803338f6ca58d0c4666b7",
+  "16-stage-fan-remote.png": "2ba31da537ce3c62edd02b70338c7184a8dcde67c2e1a67a32b7f04fa0e5c190",
+  "17-stage-fan.png": "83156e4d9383241415151ebd9bc6133b06a57591a0a81a92ddb1ba9d106e76a5",
+  "18-party-crown.png": "4fd631f8e79cd691be97104e50a14e82dfe9ab14aebd88df2ef8b69babcb7a32",
+  "19-lobby-vac.png": "c0020df25aefdb55af274a80545073567b599751078e50f0856733ff6dffe307"
+ },
+ "textures": {
+  "room_plate": {
+   "source": "01-room-and-objective.png",
+   "search_box": [
+    150,
+    60,
+    1870,
+    290
+   ],
+   "scale": 0.3571,
+   "size": [
+    649,
+    80
+   ]
+  },
+  "objective_plate": {
+   "source": "01-room-and-objective.png",
+   "search_box": [
+    300,
+    420,
+    1560,
+    260
+   ],
+   "scale": 0.3505,
+   "size": [
+    524,
+    68
+   ]
+  },
+  "progress_plate": {
+   "source": "02-cleanup-progress.png",
+   "search_box": [
+    40,
+    90,
+    2100,
+    370
+   ],
+   "scale": 0.3311,
+   "size": [
+    680,
+    107
+   ]
+  },
+  "progress_tick": {
+   "source": "02-cleanup-progress.png",
+   "search_box": [
+    190,
+    500,
+    150,
+    140
+   ],
+   "scale": 0.3311,
+   "size": [
+    36,
+    32
+   ]
+  },
+  "progress_fill": {
+   "source": "02-cleanup-progress.png",
+   "search_box": [
+    460,
+    530,
+    1560,
+    95
+   ],
+   "scale": 0.3311,
+   "size": [
+    504,
+    19
+   ]
+  },
+  "cash_plate": {
+   "source": "03-cash-and-pending.png",
+   "search_box": [
+    140,
+    10,
+    1890,
+    310
+   ],
+   "scale": 0.2941,
+   "size": [
+    545,
+    80
+   ]
+  },
+  "pending_plate": {
+   "source": "03-cash-and-pending.png",
+   "search_box": [
+    520,
+    330,
+    1130,
+    205
+   ],
+   "scale": 0.3636,
+   "size": [
+    392,
+    60
+   ]
+  },
+  "delta_chip": {
+   "source": "03-cash-and-pending.png",
+   "search_box": [
+    840,
+    540,
+    495,
+    175
+   ],
+   "scale": 0.4242,
+   "size": [
+    193,
+    56
+   ]
+  },
+  "bag_plate": {
+   "source": "04-bag-and-tool.png",
+   "search_box": [
+    90,
+    0,
+    1990,
+    380
+   ],
+   "scale": 0.3373,
+   "size": [
+    660,
+    116
+   ]
+  },
+  "bag_fill": {
+   "source": "04-bag-and-tool.png",
+   "search_box": [
+    110,
+    390,
+    1945,
+    190
+   ],
+   "scale": 0.3373,
+   "size": [
+    644,
+    52
+   ]
+  },
+  "tool_plate": {
+   "source": "04-bag-and-tool.png",
+   "search_box": [
+    450,
+    580,
+    1255,
+    145
+   ],
+   "scale": 0.4786,
+   "size": [
+    580,
+    56
+   ]
+  },
+  "keycap": {
+   "source": "05-interaction-and-alerts.png",
+   "search_box": [
+    70,
+    110,
+    350,
+    300
+   ],
+   "scale": 0.2738,
+   "size": [
+    85,
+    72
+   ]
+  },
+  "prompt_plate": {
+   "source": "05-interaction-and-alerts.png",
+   "search_box": [
+    470,
+    125,
+    1260,
+    275
+   ],
+   "scale": 0.3684,
+   "size": [
+    444,
+    84
+   ]
+  },
+  "unload_plate": {
+   "source": "05-interaction-and-alerts.png",
+   "search_box": [
+    10,
+    505,
+    930,
+    265
+   ],
+   "scale": 0.6299,
+   "size": [
+    560,
+    141
+   ]
+  },
+  "alert_plate": {
+   "source": "05-interaction-and-alerts.png",
+   "search_box": [
+    940,
+    450,
+    830,
+    345
+   ],
+   "scale": 0.3841,
+   "size": [
+    301,
+    116
+   ]
+  },
+  "relic_shelf": {
+   "source": "06-relic-shelf.png",
+   "search_box": [
+    200,
+    15,
+    1370,
+    425
+   ],
+   "scale": 0.3762,
+   "size": [
+    500,
+    146
+   ]
+  },
+  "slot_empty": {
+   "source": "06-relic-shelf.png",
+   "search_box": [
+    450,
+    475,
+    395,
+    395
+   ],
+   "scale": 0.4457,
+   "size": [
+    160,
+    160
+   ]
+  },
+  "slot_owned": {
+   "source": "06-relic-shelf.png",
+   "search_box": [
+    930,
+    475,
+    395,
+    395
+   ],
+   "scale": 0.4469,
+   "size": [
+    160,
+    160
+   ]
+  },
+  "button_primary": {
+   "source": "07-button-states.png",
+   "search_box": [
+    350,
+    0,
+    1470,
+    146
+   ],
+   "scale": 0.6619,
+   "size": [
+    960,
+    92
+   ]
+  },
+  "button_secondary": {
+   "source": "07-button-states.png",
+   "search_box": [
+    350,
+    146,
+    1470,
+    146
+   ],
+   "scale": 0.6715,
+   "size": [
+    960,
+    92
+   ]
+  },
+  "button_pressed": {
+   "source": "07-button-states.png",
+   "search_box": [
+    350,
+    440,
+    1470,
+    146
+   ],
+   "scale": 0.6815,
+   "size": [
+    960,
+    92
+   ]
+  },
+  "button_disabled": {
+   "source": "07-button-states.png",
+   "search_box": [
+    350,
+    586,
+    1470,
+    139
+   ],
+   "scale": 0.6866,
+   "size": [
+    960,
+    92
+   ]
+  },
+  "slider_track": {
+   "source": "08-settings-controls.png",
+   "search_box": [
+    320,
+    0,
+    1530,
+    160
+   ],
+   "scale": 0.2963,
+   "size": [
+    446,
+    40
+   ]
+  },
+  "slider_fill": {
+   "source": "08-settings-controls.png",
+   "search_box": [
+    425,
+    165,
+    1320,
+    85
+   ],
+   "scale": 0.2963,
+   "size": [
+    384,
+    18
+   ]
+  },
+  "slider_thumb": {
+   "source": "08-settings-controls.png",
+   "search_box": [
+    1000,
+    245,
+    175,
+    165
+   ],
+   "scale": 0.4088,
+   "size": [
+    56,
+    56
+   ]
+  },
+  "toggle_off": {
+   "source": "08-settings-controls.png",
+   "search_box": [
+    560,
+    385,
+    500,
+    185
+   ],
+   "scale": 0.3291,
+   "size": [
+    153,
+    52
+   ]
+  },
+  "toggle_on": {
+   "source": "08-settings-controls.png",
+   "search_box": [
+    1115,
+    385,
+    500,
+    185
+   ],
+   "scale": 0.3291,
+   "size": [
+    154,
+    52
+   ]
+  },
+  "readout_plate": {
+   "source": "08-settings-controls.png",
+   "search_box": [
+    780,
+    570,
+    615,
+    154
+   ],
+   "scale": 0.438,
+   "size": [
+    255,
+    60
+   ]
+  },
+  "shop_shell": {
+   "source": "09-supplies-shop.png",
+   "search_box": [
+    40,
+    10,
+    1460,
+    615
+   ],
+   "scale": 0.7027,
+   "size": [
+    1000,
+    409
+   ]
+  },
+  "shop_row": {
+   "source": "09-supplies-shop.png",
+   "search_box": [
+    140,
+    628,
+    1255,
+    195
+   ],
+   "scale": 0.8941,
+   "size": [
+    1093,
+    152
+   ]
+  },
+  "shop_row_selected": {
+   "source": "09-supplies-shop.png",
+   "search_box": [
+    140,
+    822,
+    1255,
+    200
+   ],
+   "scale": 0.8994,
+   "size": [
+    1099,
+    152
+   ]
+  },
+  "icon_width": {
+   "source": "10-upgrade-icons.png",
+   "search_box": [
+    10,
+    200,
+    450,
+    360
+   ],
+   "scale": 0.3153,
+   "size": [
+    128,
+    91
+   ]
+  },
+  "icon_speed": {
+   "source": "10-upgrade-icons.png",
+   "search_box": [
+    455,
+    230,
+    440,
+    300
+   ],
+   "scale": 0.3184,
+   "size": [
+    128,
+    82
+   ]
+  },
+  "icon_capacity": {
+   "source": "10-upgrade-icons.png",
+   "search_box": [
+    900,
+    140,
+    375,
+    450
+   ],
+   "scale": 0.3026,
+   "size": [
+    105,
+    128
+   ]
+  },
+  "icon_value": {
+   "source": "10-upgrade-icons.png",
+   "search_box": [
+    1310,
+    210,
+    405,
+    345
+   ],
+   "scale": 0.3432,
+   "size": [
+    128,
+    109
+   ]
+  },
+  "icon_unload": {
+   "source": "10-upgrade-icons.png",
+   "search_box": [
+    1720,
+    170,
+    440,
+    415
+   ],
+   "scale": 0.3184,
+   "size": [
+    128,
+    124
+   ]
+  },
+  "dialog_frame": {
+   "source": "11-menu-shells.png",
+   "search_box": [
+    15,
+    10,
+    1425,
+    705
+   ],
+   "scale": 0.7035,
+   "size": [
+    980,
+    474
+   ]
+  },
+  "stat_plate": {
+   "source": "11-menu-shells.png",
+   "search_box": [
+    1460,
+    215,
+    700,
+    285
+   ],
+   "scale": 0.4571,
+   "size": [
+    302,
+    112
+   ]
+  },
+  "photo_frame": {
+   "source": "12-photo-frame.png",
+   "search_box": [
+    50,
+    15,
+    1570,
+    910
+   ],
+   "scale": 0.6013,
+   "size": [
+    920,
+    524
+   ]
+  },
+  "item_skate": {
+   "source": "15-disco-skate.png",
+   "search_box": null,
+   "scale": 0.2642,
+   "size": [
+    256,
+    292
+   ]
+  },
+  "item_remote": {
+   "source": "16-stage-fan-remote.png",
+   "search_box": null,
+   "scale": 0.2296,
+   "size": [
+    175,
+    256
+   ]
+  },
+  "item_fan": {
+   "source": "17-stage-fan.png",
+   "search_box": null,
+   "scale": 0.3026,
+   "size": [
+    256,
+    310
+   ]
+  },
+  "item_crown": {
+   "source": "18-party-crown.png",
+   "search_box": null,
+   "scale": 0.5391,
+   "size": [
+    600,
+    591
+   ]
+  },
+  "item_vac": {
+   "source": "19-lobby-vac.png",
+   "search_box": null,
+   "scale": 0.366,
+   "size": [
+    400,
+    385
+   ]
+  },
+  "button_focus_overlay": {
+   "source": "07-button-states.png",
+   "derived_from": "button_focused"
+  },
+  "title_backdrop": {
+   "source": "13-title-backdrop.png",
+   "scale": 1.0
+  },
+  "sunrise_backdrop": {
+   "source": "14-sunrise-backdrop.png",
+   "scale": 1.0
+  }
+ }
+}

@@ -1,0 +1,245 @@
+extends Node
+const Hotel = preload("res://game/main.gd")
+const Game = preload("res://game/scale/grand_tour.gd")
+const Tour = preload("res://game/scale/tour.gd")
+class Driver:
+	extends "res://verify/driver.gd"
+	# Synthetic look is already in the canvas coordinates of the walkthrough.
+	func mouse(at:Vector2,movement:Vector2) -> void:
+		var e:=InputEventMouseMotion.new()
+		e.position=at
+		e.global_position=at
+		e.relative=movement
+		e.screen_relative=movement
+		get_viewport().push_input(e,true)
+var driver := Driver.new()
+var folder := ""
+var base := ""
+var low := false
+var legacy := false
+var started := 0
+var h:Hotel
+var rows := []
+var failed := false
+
+func safe() -> bool:
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode==Input.MOUSE_MODE_VISIBLE
+
+func _ready():
+	var args:=OS.get_cmdline_user_args()
+	if DisplayServer.get_name()!="Windows" or not OS.has_feature("template") or AudioServer.get_driver_name()!="Dummy" or args.size()!=2:
+		get_tree().quit(2)
+		return
+	folder=args[0].replace("\\","/")
+	base=folder+"/shift"
+	low=folder.get_base_dir().get_file()=="low"
+	legacy=folder.get_file()=="tour"
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not safe() or not folder.is_absolute_path() or args[1]!="--save-dir="+base or FileAccess.file_exists(folder+"/title.json"):
+		get_tree().quit(2)
+		return
+	get_tree().node_added.connect(guard)
+	Engine.max_fps=60
+	add_child(driver)
+	started=Time.get_ticks_msec()
+	run.call_deferred()
+
+func guard(node:Node):
+	if node is Hotel:
+		node.ready.connect(after_ready.bind(node),CONNECT_ONE_SHOT)
+	elif node is WorldEnvironment and node.get_parent() is Hotel:
+		# After reserved-flag checks, before a possible new-game auto-start.
+		node.get_parent().native_proof=true
+	elif node is Game:
+		node.automated=true
+		var active = get_tree().get_meta("journey_session", null)
+		check(active != null and active.profile.tour_path == base+"/grand-tour-v1","actual journey handoff")
+
+func after_ready(scene:Hotel):
+	scene.native_proof=false
+	scene.walkthrough=true
+	h=scene
+	driver.game=scene
+
+func _process(_delta):
+	if not safe() or Time.get_ticks_msec()-started>60000:
+		check(false,"isolation or watchdog")
+
+func check(ok:bool,note:String)->bool:
+	if not ok and not failed:
+		failed=true
+		printerr("TITLE FAILED ",note," at ",rows.size()," ",focus())
+		get_tree().quit(1)
+	return ok and not failed
+
+func focus()->String:
+	var owner:=get_viewport().gui_get_focus_owner()
+	return str(owner.name) if owner else ""
+
+func shot(name_id:String)->bool:
+	await driver.frames(5)
+	await RenderingServer.frame_post_draw
+	var img:=get_viewport().get_texture().get_image()
+	if not check(safe() and img.save_png(folder+"/"+name_id+".png")==OK,"snap"):
+		return false
+	if rows.is_empty():
+		if not check(img.save_jpg(folder+"/000000.jpg",0.85)==OK,"first frame"):
+			return false
+	var scene:=get_tree().current_scene
+	rows.append({"id":name_id,"focus":focus(),"mode":scene.mode if scene is Hotel else "tour","ms":Time.get_ticks_msec()-started})
+	print("TITLE ",rows.back())
+	return true
+
+func btn(id:String)->BaseButton:
+	return h.ui.find_child(id,true,false) as BaseButton
+
+func activate(id:String)->bool:
+	var b:=btn(id)
+	if not check(b!=null and b.is_visible_in_tree() and not b.disabled,"enabled "+id):
+		return false
+	b.grab_focus()
+	await driver.frames(2)
+	if not check(focus()==id,"focus "+id):
+		return false
+	await press(KEY_ENTER)
+	return not failed
+
+func press(code:Key):
+	for down in [true,false]:
+		var e:=InputEventKey.new()
+		e.keycode=code
+		e.physical_keycode=code
+		e.window_id=get_window().get_window_id()
+		e.pressed=down
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+		await driver.ticks(2)
+	await driver.frames(6)
+
+func title(progress:bool)->bool:
+	if not check(is_instance_valid(h) and h.mode=="title","title"):
+		return false
+	var n:=btn("StartButton") as Button
+	var r:=btn("ResumeButton") as Button
+	return check(n and r and n.text=="New Game" and not n.disabled and r.text=="Resume Game" and r.disabled!=progress,"campaign choices")
+
+func reload_title(progress:bool)->bool:
+	if not check(get_tree().reload_current_scene()==OK,"reload"):
+		return false
+	await get_tree().scene_changed
+	await driver.frames(10)
+	return title(progress)
+
+func hashes()->Dictionary:
+	var files:={}
+	for f in DirAccess.get_files_at(base):
+		if f.begins_with("journey-") or f.begins_with("shift-") or f.begins_with("room-"):
+			files[f]=FileAccess.get_sha256(base.path_join(f))
+	return files
+
+func lobby(root_path:String)->bool:
+	await driver.frames(12)
+	if not check(is_instance_valid(h) and h.started and h.mode=="play" and h.ledger.room==0 and h.ledger.save_dir==root_path,"lobby origin "+root_path):
+		return false
+	return check(await driver.wait_until(func(): return not h.photo_busy,120),"lobby ready")
+
+func hotel_route()->bool:
+	if not title(false) or not await shot("01-fresh"):
+		return false
+	if not await activate("SettingsButton") or not check(h.mode=="settings","settings"):
+		return false
+	var old:=float(h.ledger.settings.sensitivity)
+	h.ui.find_child("SensitivitySlider",true,false).grab_focus()
+	await press(KEY_RIGHT)
+	if bool(h.ledger.settings.low_graphics)!=low:
+		btn("LowGraphicsToggle").grab_focus()
+		await press(KEY_SPACE)
+	if not check(h.ledger.settings.sensitivity>old and h.ledger.settings.low_graphics==low,"settings changed") or not await shot("02-settings"):
+		return false
+	await press(KEY_ESCAPE)
+	if not title(false) or not await reload_title(false) or not await shot("03-settings-only"):
+		return false
+	if not await activate("StartButton") or not await lobby(base) or not await shot("04-lobby"):
+		return false
+	if not await driver.clear_range(0,h.ledger.fields[0].points.size(),func(): return h.ledger.bag_units()>0):
+		return check(false,"collect first scrap")
+	await press(KEY_ESCAPE)
+	if not check(h.mode=="pause" and not h.dirty and h.ledger.revision>0 and h.ledger.bag_units()>0,"paused with paper") or not await shot("05-pause"):
+		return false
+	var held:=h.ledger.bag_units()
+	var masks: Array=h.ledger.snapshot().masks
+	if not await reload_title(true) or not await shot("06-progress"):
+		return false
+	if not await activate("ResumeButton") or not await lobby(base) or not check(held==h.ledger.bag_units() and h.ledger.snapshot().masks==masks,"same paper on resume") or not await shot("07-resumed"):
+		return false
+	await press(KEY_ESCAPE)
+	if not check(h.mode=="pause" and not h.dirty,"save resumed lobby") or not await reload_title(true):
+		return false
+	var source:=hashes()
+	if not check(not source.is_empty(),"old saves present") or not await activate("StartButton"):
+		return false
+	if not check(h.mode=="confirm_new" and focus()=="CancelButton","cancel default") or not await shot("08-prompt"):
+		return false
+	await press(KEY_ENTER)
+	if not title(true) or not check(hashes()==source,"cancel preserved") or not await shot("09-cancel"):
+		return false
+	if not await activate("StartButton") or not check(h.mode=="confirm_new" and focus()=="CancelButton","reconfirm"):
+		return false
+	var prior:=h.get_instance_id()
+	var fresh:=base+"/campaigns/00000001"
+	if not await activate("ConfirmButton") or not await lobby(fresh):
+		return false
+	if not check(h.get_instance_id()!=prior and h.ledger.bag_units()==0 and h.ledger.cash==0 and h.ledger.fields[0].left==h.ledger.fields[0].points.size() and hashes()==source,"clean new scene, original intact") or not await shot("10-confirmed"):
+		return false
+	await press(KEY_ESCAPE)
+	if not check(h.mode=="pause" and not h.dirty,"new pause") or not await reload_title(true) or not await activate("ResumeButton") or not await lobby(fresh):
+		return false
+	if not check(hashes()==source and not h.ledger.bag_units(),"new profile persists and first stays intact") or not await shot("11-new-resume"):
+		return false
+	var f:=FileAccess.open(folder+"/original.json",FileAccess.WRITE)
+	f.store_string(JSON.stringify(source))
+	f.close()
+	return true
+
+func tour_route()->bool:
+	var t:=Tour.new()
+	if not check(t.restore(base+"/grand-tour-v1") and t.generation>0 and hashes().is_empty(),"Tour only") or not title(true) or not await shot("01-tour-title"):
+		return false
+	if h.ledger.settings.low_graphics != low:
+		if not await activate("SettingsButton"):
+			return false
+		btn("LowGraphicsToggle").grab_focus()
+		await press(KEY_SPACE)
+		await press(KEY_ESCAPE)
+		if not title(true) or not check(h.ledger.settings.low_graphics==low,"true applied preset"):
+			return false
+	if not await activate("ResumeButton"):
+		return false
+	await driver.frames(20)
+	var g:=get_tree().current_scene as Game
+	print("Restored split save ",[g.journey.current,g.tour.stage,g.journey.kit.cash,g.journey.kit.count,g.tour.removed,g.low,t.stage,t.cash,t.bin,t.removed] if g and g.journey else [])
+	if not check(g and g.automated and g.playing and g.ready_to_save and g.origin_path==t.root
+			and g.journey!=null and g.journey.current==t.stage+2 and g.journey.legacy_return==t.stage+2
+			and g.journey.kit.cash==t.cash and g.journey.kit.count==t.bin
+			and g.tour.stage==t.stage and g.tour.removed==t.removed
+			and g.low==low and not g.save_failed,"Tour restored"):
+		return false
+	return await shot("02-tour-resume")
+
+func run():
+	await driver.frames(14)
+	# Godot can add the launch scene before the autoload is ready.
+	if not is_instance_valid(h) and get_tree().current_scene is Hotel:
+		after_ready(get_tree().current_scene as Hotel)
+	var ok:=false
+	if legacy:
+		ok=await tour_route()
+	else:
+		ok=await hotel_route()
+	if not check(ok and safe(),"route incomplete"):
+		return
+	var f:=FileAccess.open(folder+"/title.json",FileAccess.WRITE)
+	f.store_string(JSON.stringify({"tour":legacy,"steps":rows,"resolution":str(get_window().size)}, "  "))
+	f.close()
+	print("TITLE PASS ",folder)
+	get_tree().quit()

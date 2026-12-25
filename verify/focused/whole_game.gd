@@ -1,0 +1,555 @@
+extends SceneTree
+## The whole way through in the real scenes, without a window: title, every
+## hall in order, the Works and the Proprietor. In each hall the player tries
+## the locked door, buys, sweeps by hand, sells, sees every delivery, opens and
+## leaves every hall game, quits to the title in the middle and resumes, and
+## walks out through the door. Only the bulk of the sweeping is shortened.
+##   --from=0 --to=11   places in the route; 11 is the Works and the fight.
+## Needs --collection-06, the switch that opens the real game's saves.
+## A later start begins from a save made by the game's own model.
+const Fixture = preload("res://verify/focused/fixture.gd")
+const Facts = preload("res://verify/fixtures/old_save_facts.gd")
+const Journey = Facts.Journey
+const HOTEL := "res://main.tscn"
+const VENUE := "res://game/scale/grand_tour.tscn"
+const WORKS := "res://game/factory/factory_host.tscn"
+const FIRST := ["vacuum","bag","motor","wide","walk","shock"]
+const PURCHASES := 6
+var t := Fixture.new("whole-game")
+var path := ""
+var mark := 0
+
+func _initialize() -> void:
+	path = Fixture.arg("save-dir")
+	if DisplayServer.get_name() != "headless" or not Fixture.flag("collection-06") or not path.is_absolute_path() or DirAccess.dir_exists_absolute(path):
+		quit(2)
+		return
+	_run.call_deferred()
+
+func _run() -> void:
+	Input.use_accumulated_input = false
+	auto_accept_quit = false
+	var from := int(Fixture.arg("from","0"))
+	var to := int(Fixture.arg("to","11"))
+	var order: Array = Journey.Identity.ORDER
+	var good := _stage(from) if from else true
+	good = good and await _title(from > 0)
+	for place in range(from,to+1):
+		if not good:
+			break
+		mark = Time.get_ticks_msec()
+		if place == order.size():
+			good = await _finale()
+		elif order[place] < 2:
+			good = await _hotel(order[place])
+		else:
+			good = await _hall(order[place],place)
+		print("TIME place %d: %.1f s" % [place,(Time.get_ticks_msec()-mark)/1000.0])
+	t.check(good,"the route from %d to %d can be played through" % [from,to])
+	if current_scene:
+		current_scene.free()
+	await create_timer(0.4).timeout
+	t.finish(self)
+
+# --- Shared steps ------------------------------------------------------------
+
+func _stage(from: int) -> bool:
+	var order: Array = Journey.Identity.ORDER
+	DirAccess.make_dir_recursive_absolute(path)
+	var j := Facts.open(path)
+	if not t.check(j != null and j.begin(),"a save for a later start"):
+		return false
+	for place in mini(from,order.size()):
+		j.kit.cash += int(200*pow(4.0,place))
+		for i in 2:
+			for id in FIRST+["tips","empty","overdrive"]:
+				j.buy(id)
+		if not t.check(Facts.clean(j,order[place],1.0),"room %d is clean in that save" % order[place]):
+			return false
+		j.kit.unload()
+		if place+1 < order.size() and not t.check(j.travel(order[place+1]),"that save goes on to place %d" % (place+1)):
+			return false
+	return t.check(j.checkpoint(),"that save is written")
+
+func _frames(count: int) -> void:
+	for i in count:
+		await process_frame
+
+func _until(done: Callable, seconds: float) -> bool:
+	for i in int(seconds*60):
+		if done.call():
+			return true
+		await physics_frame
+	return done.call()
+
+func _key(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = down
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+func _tap(code: Key) -> void:
+	_key(code,true)
+	await _frames(2)
+	_key(code,false)
+	await _frames(2)
+
+func _mouse(down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = down
+	if down:
+		e.button_mask = MOUSE_BUTTON_MASK_LEFT
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+func _press(panel: Node, id: String) -> bool:
+	var button: Button = panel.find_child(id,true,false) if panel else null
+	if not t.check(button != null and button.is_visible_in_tree() and not button.disabled,"button "+id+" can be pressed"):
+		return false
+	button.pressed.emit()
+	await _frames(3)
+	return true
+
+func _scene(file: String) -> bool:
+	for i in 600:
+		if current_scene and current_scene.scene_file_path == file and current_scene.is_node_ready():
+			await _frames(3)
+			return true
+		await process_frame
+	return t.check(false,"arrive in "+file.get_file())
+
+func _title(saved: bool) -> bool:
+	change_scene_to_file(HOTEL)
+	return await _scene(HOTEL) and await _press(current_scene.ui,"ResumeButton" if saved else "StartButton")
+
+## Pause, main menu, resume. Everything the player owns must come back.
+func _restart(where: String) -> bool:
+	var before := Facts.of(current_scene.journey)
+	before.left[before.room] = float(current_scene.field.live_count if before.room >= 2 else current_scene.ledger.fields[before.room].left)
+	await _tap(KEY_ESCAPE)
+	if not await _press(current_scene.pages.menus,"TitleButton") or not await _scene(HOTEL):
+		return false
+	# A new start of the program: only what is on disk may help.
+	change_scene_to_file(HOTEL)
+	await _frames(2)
+	if not await _scene(HOTEL) or not await _press(current_scene.ui,"ResumeButton"):
+		return false
+	if before.room >= 2 and not await _scene(VENUE):
+		return false
+	var after := Facts.of(current_scene.journey)
+	var lost := []
+	for key in before:
+		if before[key] != after[key]:
+			lost.append("%s was %s, now %s" % [key,before[key],after[key]])
+	return t.check(lost.is_empty(),"%s: quit and resume loses nothing %s" % [where,"; ".join(lost)])
+
+## Every piece is on the floor, in the air or counted. Never twice.
+func _count_pieces(where: String) -> bool:
+	var j: Journey = current_scene.journey
+	var swept := 0
+	for clock in j.clocks:
+		swept += clock.removed
+	return t.check(j.milestone.lifetime == swept,"%s: every piece counted once (%d, %d)" % [where,swept,j.milestone.lifetime])
+
+## Buy at the open counter like a player: only buttons that can be pressed.
+func _shop(where: String) -> bool:
+	var g = current_scene
+	var j: Journey = g.journey
+	await _tap(KEY_B)
+	if not t.check(g.pages.mode == "shop","%s: B opens the shop" % where):
+		return false
+	var bought := 0
+	var ids: Array = FIRST.duplicate()
+	for id in j.kit.costs().keys()+Journey.Kit.Skills.plugin_ids():
+		if id not in ids:
+			ids.append(id)
+	for id in ids:
+		if bought == PURCHASES:
+			break
+		var button: Button = g.pages.shop.find_child("Buy_"+id,true,false)
+		if button == null or button.disabled or not j.kit.affordable(id):
+			continue
+		for tab: Button in g.pages.shop.find_children("*Tab","Button",true,false):
+			if not button.is_visible_in_tree():
+				tab.pressed.emit()
+				await _frames(2)
+		if not button.is_visible_in_tree():
+			continue
+		var cash := j.kit.cash
+		var price := j.kit.price(id)
+		button.pressed.emit()
+		await _frames(2)
+		if not t.check(j.kit.cash == cash-price and j.kit.cash >= 0,"%s: %s costs its price" % [where,id]):
+			return false
+		bought += 1
+	await _tap(KEY_ESCAPE)
+	await _frames(2)
+	return t.check(g.pages.mode != "shop","%s: the shop closes" % where)
+
+# --- Lobby and After Hours ---------------------------------------------------
+
+func _stand(at: Vector2, look: Vector3) -> void:
+	var g = current_scene
+	g.ledger.position = Vector3(at.x,0,at.y)
+	g.update_pose()
+	var d: Vector3 = look-g.camera.global_position
+	g.ledger.yaw = atan2(-d.x,-d.z)
+	g.ledger.pitch = atan2(d.y,Vector2(d.x,d.z).length())
+	g.update_pose()
+	await _frames(2)
+
+func _hotel_sell(where: String) -> bool:
+	var g = current_scene
+	var j: Journey = g.journey
+	var station: Vector2 = g.venue.station()
+	await _stand(station+Vector2(0,1.2),Vector3(station.x,1,station.y))
+	var due := j.kit.pending()
+	var cash := j.kit.cash
+	# A find may still show its card: the first E then closes that card.
+	for i in 3:
+		await _tap(KEY_E)
+		if j.unloading() or j.kit.count == 0:
+			break
+		await _dismiss_find()
+	if not await _until(func() -> bool: return j.kit.count == 0,8):
+		return t.check(false,"%s: the bag empties at the station (mode %s, notice '%s', near %s, timer %.1f, bag %d, door %s, page %s)" % [where,g.mode,g.notice,g.near_station(),g.ledger.unload_elapsed,j.kit.count,g.near_door(),g.pages.mode])
+	return t.check(j.kit.cash == cash+due and due > 0,"%s: a sale pays what the bag was worth (%d)" % [where,due])
+
+func _dismiss_find() -> void:
+	var g = current_scene
+	for i in 240:
+		if g.mode == "play" and g.finds.pending.is_empty():
+			return
+		if i % 30 == 0:
+			await _tap(KEY_E)
+		await process_frame
+
+func _hotel_sweep(ids: PackedInt32Array) -> void:
+	var g = current_scene
+	var gate: bool = g.ledger.gate_open()
+	g.ledger._commit_pickup(ids)
+	g.journey.commit_main_pickup()
+	g._after_plugin_pickup_hotel(g.ledger.fields[g.ledger.room],gate)
+	g.dirty = true
+
+func _alive(limit: int, only := PackedInt32Array()) -> PackedInt32Array:
+	var field = current_scene.ledger.fields[current_scene.ledger.room]
+	var ids := PackedInt32Array()
+	for id in (only if not only.is_empty() else PackedInt32Array(range(field.points.size()))):
+		if ids.size() >= limit:
+			break
+		if field.alive[id]:
+			ids.append(id)
+	return ids
+
+func _hotel_door(room: int, open: bool) -> bool:
+	var g = current_scene
+	var door = g.venue.doors.forward
+	await _stand(door.approach(),door.global_position+Vector3.UP*1.6)
+	await _tap(KEY_E)
+	if not open:
+		return t.check(g.mode == "play","room %d: the door stays shut while paper is left" % room)
+	if not t.check(g.mode == "door" and g.pages.mode == "door","room %d: E opens the door" % room):
+		return false
+	if not await _press(g.pages.menus,"TravelButton"):
+		return false
+	if room == 1:
+		return await _scene(VENUE)
+	return t.check(g.journey.current == room+1 and g.mode == "play","room %d leads on" % room)
+
+func _hotel(room: int) -> bool:
+	var g = current_scene
+	var where := "room %d" % room
+	if not t.check(g.journey.current == room and g.mode == "play",where+" starts in play"):
+		return false
+	if not await _hotel_door(room,false):
+		return false
+	# A few real pulls with the button held.
+	var field = g.ledger.fields[room]
+	var first := field.points[_alive(1)[0]] as Vector2
+	var before: int = field.left
+	await _stand(first+Vector2(0,1.3),Vector3(first.x,0.05,first.y))
+	_mouse(true)
+	await _until(func() -> bool: return g.ledger.fields[room].left < before,6)
+	_mouse(false)
+	if not t.check(field.left < before,where+": holding the button picks paper up"):
+		return false
+	var restarted := false
+	for trip in 90:
+		g = current_scene
+		field = g.ledger.fields[room]
+		if room == 1 and not g.ledger.remote:
+			_hotel_sweep(_alive(g.ledger.capacity()-g.ledger.bag,PackedInt32Array(range(field.remote_begin,field.relic_begin))))
+		elif room == 1 and not g.ledger.fan and field.lane_obstructions() > 0:
+			_hotel_sweep(_alive(g.ledger.capacity()-g.ledger.bag,field.lane_ids))
+		elif room == 1 and not g.ledger.fan:
+			var pile: Vector2 = g.ledger.Field.FAN_PILE
+			await _dismiss_find()
+			await _stand(pile+Vector2(0,1.8),Vector3(pile.x,0.6,pile.y))
+			await _tap(KEY_E)
+			if not t.check(await _until(func() -> bool: return current_scene.ledger.fan,20),"the stage fan blows"):
+				return false
+		else:
+			_hotel_sweep(_alive(g.ledger.capacity()-g.ledger.bag))
+		await _frames(3)
+		await _dismiss_find()
+		if g.ledger.bag and not await _hotel_sell(where):
+			return false
+		if trip % 4 == 1 and not await _shop(where):
+			return false
+		if not restarted and field.left < field.points.size()/2:
+			restarted = true
+			if not await _restart(where):
+				return false
+			g = current_scene
+			field = g.ledger.fields[room]
+		if field.left == 0:
+			break
+	if not t.check(field.left == 0,where+" can be cleaned (%d left)" % field.left):
+		return false
+	return _count_pieces(where) and await _hotel_door(room,true)
+
+# --- The nine halls ----------------------------------------------------------
+
+func _look(at: Vector2, look: Vector3) -> void:
+	var g = current_scene
+	g.eye.position = Vector3(at.x,g.eye.position.y,at.y)
+	g.eye.look_at(look)
+	await _frames(1)
+
+func _take(count: int) -> void:
+	var g = current_scene
+	count = mini(count,g.tour.capacity()-g.tour.bin)
+	var n: int = g.field.gather(g.eye.position,count)
+	if n and t.check(g.tour.collect(n),"%d swept pieces fit the bag" % n):
+		g.journey.commit_main_pickup()
+		g.dirty = true
+		g.view.apply_pull(false,false,true)
+		g.link.refresh()
+		g._after_skill_pickup()
+
+func _hall_door(room: int, open: bool) -> bool:
+	var g = current_scene
+	var door = g.doors.forward
+	await _look(door.approach(),door.global_position+Vector3.UP*1.5)
+	await _until(func() -> bool: return g.playing,2)
+	await _tap(KEY_E)
+	if not open:
+		return t.check(current_scene == g and g.playing,"room %d: the door stays shut while paper is left" % room)
+	if room == Journey.Identity.FINAL:
+		return await _scene(WORKS)
+	if not t.check(g.pages.mode == "door","room %d: E opens the door" % room):
+		return false
+	var next: int = g.pages.target
+	return await _press(g.pages.menus,"TravelButton") and await _scene(VENUE) \
+			and t.check(current_scene.journey.current == next,"room %d leads on" % room)
+
+func _hall_sell(where: String) -> bool:
+	var g = current_scene
+	var j: Journey = g.journey
+	var at: Vector2 = g.Station.CENTER
+	await _look(at+Vector2(0,1.9),Vector3(at.x,1.0,at.y))
+	var due := j.kit.pending()
+	var cash := j.kit.cash
+	var tips := _tips(g)
+	if due == 0:
+		return true
+	await _tap(KEY_E)
+	if not await _until(func() -> bool: return j.kit.count == 0 and not j.unloading(),6):
+		return t.check(false,where+": the bag empties at the station")
+	return t.check(j.kit.cash == cash+due+_tips(g)-tips,"%s: a sale pays what the bag was worth (%d)" % [where,due])
+
+## The Neon Arena's encores tip for every cleared section, also beside a sale.
+func _tips(g: Node) -> int:
+	return g.deliveries.show_node.tips if g.deliveries and "tips" in g.deliveries.show_node else 0
+
+## Sweep until this much is left on the floor. One real sale, then short ones.
+func _sweep_to(floor_left: int, where: String) -> bool:
+	var g = current_scene
+	for i in 4000:
+		var over: int = g.field.floor_left()-floor_left
+		if over <= 0:
+			return true
+		_take(over)
+		if g.tour.bin >= g.tour.capacity():
+			g.dirty = false
+			var due: int = g.journey.kit.pending()
+			var cash: int = g.journey.kit.cash
+			g.tour.unload()
+			g.dirty = true
+			if g.journey.kit.cash != cash+due:
+				return t.check(false,where+": a sale pays what the bag was worth")
+	return t.check(false,where+": the floor can be swept")
+
+func _portraits() -> bool:
+	var g = current_scene
+	for id in 3:
+		var at: Vector2 = g.hunt.sites[id]
+		await _look(at+Vector2(0,1.0),Vector3(at.x,0.02,at.y))
+		g.hunt.sync()
+		await _tap(KEY_E)
+		if not t.check(g.hunt.found & (1 << id),"portrait %d can be picked up" % id):
+			return false
+	for id in 3:
+		var seat: Vector3 = g.hunt._seats[id].origin
+		await _look(Vector2(17.2,seat.z),Vector3(19.1,0.9,seat.z))
+		await _tap(KEY_E)
+	return t.check(g.hunt.placed == 7,"all three portraits hang")
+
+func _deliveries(where: String) -> bool:
+	var g = current_scene
+	while g.field.released < g.field.waves:
+		var wave: int = g.field.released
+		if g.field.recipe.trigger(wave) < 0.0 and not await _clam(where):
+			return false
+		if not await _sweep_to(int(g.field.total*g.field.recipe.trigger(wave)),where):
+			return false
+		await _look(Vector2(0,7.5),Vector3(0,1.5,0))
+		var live: int = g.field.live_count
+		if not t.check(await _until(func() -> bool: return g.deliveries.active(),5),"%s: delivery %d starts by itself" % [where,wave+1]):
+			return false
+		# Nobody here looks at the trains or opens their doors by hand.
+		if "attended" in g.deliveries.show_node:
+			g.deliveries.show_node.attended = false
+		if wave == 0:
+			# Leave while the paper is still in the air.
+			await _until(func() -> bool: return g.deliveries.clock > 0.5,30)
+			if not await _restart(where+" during a delivery"):
+				return false
+			g = current_scene
+			if not t.check(g.field.live_count == live and g.field.released == 1,where+": paper in the air is not lost by quitting"):
+				return false
+		elif not t.check(await _until(func() -> bool: return not g.deliveries.active(),30+g.deliveries.show_node.seconds(wave)),"%s: delivery %d ends" % [where,wave+1]):
+			return false
+		if not t.check(g.field.live_count == live and g.field.floor_left() > int(g.field.total*g.field.recipe.trigger(wave)),
+				"%s: delivery %d adds paper to the floor, none is lost" % [where,wave+1]):
+			return false
+	return true
+
+## The second tide waits until the visitor has opened the clam out in the sea.
+func _clam(where: String) -> bool:
+	var g = current_scene
+	var sea = g.tidal_crossing
+	if not t.check(await _until(func() -> bool: return sea.openness == 1.0,8),where+": the sea gate opens"):
+		return false
+	var at: Vector2 = sea._world(Vector2(0,-5.7))
+	await _look(at,sea.to_global(sea._lid.position))
+	await _tap(KEY_E)
+	if not t.check(await _until(func() -> bool: return g.finds.current != null,5),where+": the clam offers its pearls"):
+		return false
+	await _until(func() -> bool: return false,0.5)
+	await _tap(KEY_ENTER)
+	if not t.check(await _until(func() -> bool: return sea.taken and g.playing,3),where+": a pearl can be chosen"):
+		return false
+	await _look(Vector2(0,7.5),Vector3(0,1.5,0))
+	return true
+
+func _games(room: int) -> bool:
+	var g = current_scene
+	if g.arcade == null or not g.arcade._mapped():
+		return true
+	for site in 3:
+		await _until(func() -> bool: return g.playing,2)
+		g.arcade._mask |= (1 << site)-1
+		await _look(g.arcade._floor.landmarks["site_%d" % site],g.arcade._floor.targets[site])
+		await _tap(KEY_E)
+		if not t.check(g.arcade.active(),"room %d: game %d opens with E" % [room,site+1]):
+			return false
+		for code: Key in [KEY_W,KEY_SPACE,KEY_D]:
+			_key(code,true)
+			for i in 12:
+				await physics_frame
+			_key(code,false)
+		if g.arcade.active():
+			await _tap(KEY_ESCAPE)
+		if not t.check(not g.arcade.active(),"room %d: Escape leaves game %d" % [room,site+1]):
+			return false
+		await _until(func() -> bool: return g.playing,2)
+		if not t.check(g.playing and g.eye.current,"room %d: play goes on after game %d" % [room,site+1]):
+			return false
+	return true
+
+func _hall(room: int, _place: int) -> bool:
+	var g = current_scene
+	var where := "room %d" % room
+	var total: int = Journey.TOTALS[room]
+	if not t.check(g.journey.current == room and g.field.total == total,where+" is the right hall with its full total"):
+		return false
+	await _until(func() -> bool: return g.playing,3)
+	if not await _hall_door(room,false):
+		return false
+	# Real pulls first, then most of the floor at once.
+	var paper: Vector3 = g.field.nearest(Vector3(0,1.6,4))
+	await _look(Vector2(paper.x,paper.z+1.5),paper)
+	var before: int = g.field.live_count
+	_mouse(true)
+	await _until(func() -> bool: return g.field.live_count < before,3)
+	await _until(func() -> bool: return false,0.5)
+	_mouse(false)
+	if not t.check(g.field.live_count < before,where+": holding the button picks paper up"):
+		return false
+	_take(g.tour.capacity())
+	if not await _hall_sell(where) or not await _shop(where):
+		return false
+	if not await _sweep_to(total/2,where):
+		return false
+	if g.field.waves == 0 and not await _restart(where):
+		return false
+	if not await _hall_sell(where) or not await _shop(where) or not await _deliveries(where):
+		return false
+	g = current_scene
+	if not await _sweep_to(int(total*0.009),where) or not await _hall_sell(where):
+		return false
+	# The last one percent comes to the held vacuum.
+	await _look(Vector2(0,7.5),Vector3(0,1.5,0))
+	_mouse(true)
+	await _until(func() -> bool: return g.field.live_count == 0 or g.tour.bin >= g.tour.capacity(),20)
+	_mouse(false)
+	if g.field.live_count:
+		if not await _hall_sell(where):
+			return false
+		await _look(Vector2(0,7.5),Vector3(0,1.5,0))
+		_mouse(true)
+		await _until(func() -> bool: return g.field.live_count == 0,20)
+		_mouse(false)
+	if not t.check(g.field.live_count == 0,"%s: the last scraps come in (%d left)" % [where,g.field.live_count]):
+		return false
+	if g.hunt and not await _portraits():
+		return false
+	if not await _games(room) or not await _hall_sell(where):
+		return false
+	return _count_pieces(where) and await _hall_door(room,true)
+
+# --- The Works and the fight -------------------------------------------------
+
+func _finale() -> bool:
+	if current_scene.scene_file_path == VENUE and not await _hall_door(Journey.Identity.FINAL,true):
+		return false
+	var host = current_scene
+	var valley: int = host._active.get_instance_id()
+	await _frames(30)
+	host._active.trigger_test_detonate_all()
+	if not t.check(await _until(func() -> bool: return host._active != null and host._active.get_instance_id() != valley,40),"the Works end and the Proprietor appears"):
+		return false
+	var boss = host._active
+	await _frames(10)
+	boss.skip_intro()
+	for phase in 2:
+		boss.apply_test_damage_boss(boss.get_state().boss_max_hp*0.6)
+		await _until(func() -> bool: return boss.get_state().state == "fight",6)
+	if not t.check(await _until(func() -> bool: return boss.get_state().state == "victory",20),"the Proprietor can be beaten"):
+		return false
+	await _until(func() -> bool: return boss.get_state().menu != "",30)
+	boss._on_menu_action(&"continue")
+	if not await _scene(HOTEL):
+		return false
+	var j := Facts.open(path)
+	if not t.check(j != null and j.boss_defeated and j.valley_cleared,"the save remembers the Works and the victory"):
+		return false
+	change_scene_to_file(HOTEL)
+	await _frames(2)
+	return await _scene(HOTEL) and await _press(current_scene.ui,"ResumeButton") \
+		and t.check(current_scene.journey.boss_defeated and current_scene.journey.current == 0,"after the fight the game resumes in the Lobby")

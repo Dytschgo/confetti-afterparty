@@ -1,0 +1,9 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://game/curtain_call/curtain_call.gd" id="1_controller"]
+[ext_resource type="PackedScene" path="res://game/curtain_call/curtain_call.glb" id="2_art"]
+
+[node name="CurtainCall" type="Node3D"]
+script = ExtResource("1_controller")
+
+[node name="Artwork" parent="." instance=ExtResource("2_art")]

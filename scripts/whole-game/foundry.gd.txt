@@ -1,0 +1,312 @@
+extends Node
+## Staged kit, untouched field. G is the only camera input.
+const Game = preload("res://game/scale/grand_tour.gd")
+const Tour = preload("res://game/scale/tour.gd")
+const DT := 1.0/60.0
+var g: Game
+var folder: String
+var failed := false
+var ticks := 0
+var started := 0
+
+func _ready():
+	var args := OS.get_cmdline_user_args()
+	if args.is_empty() or DisplayServer.get_name()!="Windows" or AudioServer.get_driver_name()!="Dummy" or not OS.has_feature("template") or not ProjectSettings.get_setting("display/window/size/no_focus",false):
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/")
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not safe() or not folder.is_absolute_path() or not DirAccess.dir_exists_absolute(folder) or DirAccess.dir_exists_absolute(folder+"/isolated") or FileAccess.file_exists(folder+"/000.jpg"):
+		get_tree().quit(2)
+		return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 60
+	get_tree().set_meta("tour_settings",{"low_graphics":args.has("--low") or folder.contains("low")})
+	started = Time.get_ticks_msec()
+	run.call_deferred()
+
+func safe() -> bool:
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED
+
+func fail(reason: String):
+	failed = true
+	printerr("FOUNDRY FAILED ",reason," at tick ",ticks)
+	get_tree().quit(1)
+
+func chapter(title: String):
+	print("CHAPTER ",title," at tick ",ticks," wall_ms ",Time.get_ticks_msec()-started)
+
+
+# Grab the last fully drawn frame without holding the action for extra ticks.
+func snap(id: String):
+	var image := get_viewport().get_texture().get_image()
+	if not safe() or image.save_png(folder+"/"+id+".png")!=OK:
+		fail("capture "+id)
+	print("SNAP ",id," ",image.get_size())
+
+func advance(n := 1):
+	for i in n:
+		if failed:
+			return
+		if not safe() or Time.get_ticks_msec()-started > 115000:
+			fail("window guard or time bound")
+			return
+		if g.playing:
+			g.automated = false
+			g._physics_process(DT)
+			g.automated = true
+		ticks += 1
+		await RenderingServer.frame_post_draw
+
+func send(event: InputEvent):
+	g.automated = g.finds.current != null
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+	g.automated = true
+
+func key(code: Key, pressed: bool):
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = pressed
+	send(e)
+
+func tap(code: Key):
+	key(code,true)
+	key(code,false)
+
+func suction(down: bool):
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = down
+	send(e)
+
+const Forge = preload("res://game/scale/forge.gd")
+const Show = preload("res://game/scale/forge_show.gd")
+const Field = preload("res://game/scale/field.gd")
+var rings := 0
+
+func _cue(id: StringName) -> void:
+	if id == &"forge":
+		rings += 1
+
+func pos() -> Vector2:
+	return Vector2(g.eye.position.x,g.eye.position.z)
+
+func open_foundry(path: String) -> bool:
+	g = Game.new()
+	g.origin_path = path
+	g.automated = true
+	g.sound.cue_dispatched.connect(_cue)
+	get_tree().root.add_child(g)
+	g.set_physics_process(false)
+	return g.playing and g.ready_to_save and g.tour.stage==6 and g.forge!=null and g.foundry_bays==null and pos()==Vector2(0,8) and g._near_station()
+
+func guided(i: int) -> bool:
+	var pin := g.forge_show._markers[i] as MeshInstance3D
+	var anchor := Vector2(pin.position.x,pin.position.z)
+	var live := g.field.height(anchor)
+	return pin.visible and live>0 and anchor.distance_to(Forge.SITES[i])<=Forge.RADIUS and is_equal_approx(live,pin.position.y) and -g.eye.basis.z.dot(g.eye.position.direction_to(pin.position))>0.999
+
+func plate(i: int) -> bool:
+	var site := Forge.SITES[i]
+	var nameplate := ["east","west","north"][i] as String
+	var label := "Seal %d | %s" % [i+1,nameplate]
+	var before := g.tour.removed
+	var previous := rings
+	chapter(label+" | G from a distance")
+	var start := pos()
+	tap(KEY_G)
+	if pos()!=start or not guided(i):
+		return false
+	await advance(32)
+	key(KEY_W,true)
+	for frame in 360:
+		if failed or not g.playing or pos().distance_to(site)<3.25:
+			break
+		await advance()
+	key(KEY_W,false)
+	await advance(38)
+	tap(KEY_G)
+	if not guided(i) or pos().distance_to(site)>=3.25 or absf(g.eye.position.y-1.64-g.field.footing(pos()))>0.001:
+		return false
+	chapter(label+" | standing marker observation")
+	var still := g.eye.transform
+	await advance(84)
+	snap(nameplate+"-approach")
+	if not g.eye.transform.is_equal_approx(still):
+		return false
+	key(KEY_W,true)
+	for frame in 90:
+		if failed or not g.playing or pos().distance_to(site)<0.65:
+			break
+		await advance()
+	key(KEY_W,false)
+	if pos().distance_to(site)>=0.65:
+		return false
+	chapter(label+" | aim and pull with G")
+	tap(KEY_G)
+	await advance(32)
+	snap(nameplate+"-close")
+	var retargets := 0
+	suction(true)
+	for frame in 360:
+		if failed or not g.playing or g.forge.mask & (1<<i):
+			break
+		if g.cooldown<=DT+0.000001:
+			tap(KEY_G)
+			if not guided(i):
+				suction(false)
+				return false
+			if g.field.height(site)==0:
+				retargets += 1
+				if retargets==1:
+					chapter(label+" | G retarget after centre empty")
+		await advance()
+	suction(false)
+	print("SEAL ",i+1," rings=",rings," mask=",g.forge.mask," taken=",g.tour.removed-before," charge=",g.charge," retargets=",retargets)
+	if failed or not g.playing or rings!=previous+1 or not (g.forge.mask & (1<<i)) or g.tour.removed<=before or g.forge_show._markers[i].visible or not g.forge_show._echoes[i].visible:
+		return false
+	chapter(label+" | ring")
+	await advance(10)
+	snap(nameplate+"-ring")
+	await advance(102)
+	return not g.forge_show._echoes[i].visible and g.forge_show._plates[i].visible
+
+func run():
+	var seed := Tour.new()
+	seed.root = folder+"/isolated/fresh"
+	seed.stage = 6
+	seed.rank = 5
+	seed.skills = [2,2,1]
+	seed.medals = 63
+	seed.motor = 4
+	seed.upgrades.shock = 4
+	if not seed.save({}) or not open_foundry(seed.root) or g.forge.mask!=0 or g.field.live_count!=40000000 or g.charge!=0 or g.tour.bin!=0:
+		fail("fresh Ember load")
+		return
+	chapter("Ember Foundry | staged gear, untouched 40M, no shutters")
+	var radius := g._shock_radius()
+	await advance(50)
+	snap("station")
+	for i in [0,2,1]:
+		if not await plate(i):
+			fail("seal "+str(i+1))
+			return
+	if rings!=3 or g.forge.mask!=7 or not g.forge_show._key.visible or not is_equal_approx(g._shock_radius(),radius+1.0) or g.charge<g._charge_cost():
+		fail("Night Key or earned charge")
+		return
+	chapter("Charged Q | last G heading, earned extra metre")
+	var before := g.tour.removed
+	# If no paper intersects the last ray, keep its bearing and walk ahead.
+	for attempt in 16:
+		tap(KEY_Q)
+		if g.tour.removed>before:
+			break
+		key(KEY_W,true)
+		await advance(4)
+		key(KEY_W,false)
+	if g.tour.removed<=before or g.charge!=0 or not is_equal_approx(g.pull_radius,radius+1.0):
+		fail("productive Q on last G heading")
+		return
+	print("Q swept=",g.tour.removed-before," radius=",g.pull_radius)
+	await advance(9)
+	snap("earned-q")
+	await advance(65)
+	chapter("G | inspect Night Key")
+	tap(KEY_G)
+	await advance(85)
+	snap("night-key")
+	var taken := g.tour.removed
+	if -g.eye.basis.z.dot(g.eye.position.direction_to(Show.KEY_AT))<0.999 or g.tour.bin!=taken or g.field.live_count+taken!=40000000 or not g._checkpoint():
+		fail("G, conservation or checkpoint")
+		return
+	g.free()
+	await get_tree().process_frame
+	if not open_foundry(seed.root) or g.forge.mask!=7 or g.tour.bin!=taken or g.tour.removed!=taken or not is_equal_approx(g._shock_radius(),radius+1.0):
+		fail("reload")
+		return
+	chapter("Reload at station | G finds Night Key")
+	tap(KEY_G)
+	await advance(102)
+	snap("reload-key")
+	if rings!=3 or not g.forge_show._key.visible or -g.eye.basis.z.dot(g.eye.position.direction_to(Show.KEY_AT))<0.999:
+		fail("restored G target or duplicate ring")
+		return
+	var wallet := g.tour.cash
+	tap(KEY_E)
+	var paid := g.tour.cash
+	await advance(50)
+	tap(KEY_E)
+	if paid<=wallet or g.tour.bin!=0 or g.tour.cash!=paid:
+		fail("single E payout")
+		return
+	print("FRESH PASS taken=",taken," payout=",paid-wallet)
+	g.free()
+	await get_tree().process_frame
+	if failed:
+		return
+	# Explicitly separate fixture. Wide sweeps in the fresh route frequently
+	# light the entire seal before its centre is depleted.
+	chapter("Separate staged hollow centre | partial save, stock kit")
+	var stock := Tour.new()
+	stock.root = folder+"/isolated/hollow"
+	stock.stage = 6
+	stock.medals = 63
+	var field := Field.new()
+	if not field.setup(stock.total(),stock.seed_value(),{},true,true):
+		fail("hollow field")
+		return
+	var plates := Forge.new()
+	plates.setup(field)
+	var site := Forge.SITES[0]
+	for i in 2:
+		var old := plates.target(field,0)
+		var cut := field.pull(old+Vector3.UP,Vector3.DOWN,stock.capacity()-stock.bin,0.22)
+		if not stock.collect(cut) or plates.refresh(field) or field.height(site)!=0 or plates.target(field,0)==old:
+			fail("hollow centre prep")
+			return
+	if not stock.save(field.snapshot()) or not open_foundry(stock.root) or g.forge.mask!=0 or g.field.height(site)!=0:
+		fail("hollow reload")
+		return
+	var expected := plates.target(field,0)
+	if not g.forge_show._markers[0].position.is_equal_approx(expected):
+		fail("saved target mismatch")
+		return
+	await advance(38)
+	chapter("G retarget after centre empty | staged reload, east")
+	tap(KEY_G)
+	if not guided(0):
+		fail("G retarget from station")
+		return
+	await advance(52)
+	snap("hollow-from-station")
+	key(KEY_W,true)
+	for frame in 240:
+		if failed or pos().distance_to(site)<1.5:
+			break
+		await advance()
+	key(KEY_W,false)
+	await advance(40)
+	tap(KEY_G)
+	if not guided(0) or pos().distance_to(site)>=1.5:
+		fail("G retarget on approach")
+		return
+	await advance(84)
+	snap("hollow-aim")
+	var partial := g.tour.removed
+	suction(true)
+	await advance()
+	suction(false)
+	var hit := g.field.last_hit
+	if g.tour.removed<=partial or Vector2(hit.x,hit.z).distance_to(site)>Forge.RADIUS or rings!=3:
+		fail("hollow G-guided pull")
+		return
+	print("HOLLOW staged=",partial," target=",expected," hit=",hit," removed=",g.tour.removed-partial)
+	await advance(50)
+	snap("hollow-pull")
+	g.free()
+	if failed:
+		return
+	print("FOUNDRY PASS ",ticks," ticks")
+	get_tree().quit(0)

@@ -1,0 +1,346 @@
+extends "res://verify/train_motion_probe.gd"
+## Inherit the packaged train probe's desktop guard, clocks and trace writer.
+## The train remains on its natural _process clock. Only the driver uses
+## simulated 60 Hz controls, never the keyboard or mouse of the desktop.
+class SeatedGame extends Game:
+	var attempts := 0
+	var duration_us := 0
+	var driver_tick := -1
+	var last_pull := -1
+
+	func _sweep(alt: bool, burst := false) -> int:
+		attempts += 1
+		last_pull = driver_tick
+		var start := Time.get_ticks_usec()
+		var take := super._sweep(alt,burst)
+		duration_us += Time.get_ticks_usec()-start
+		return take
+
+# Opt-in meter only. Keep the short route's pulse timer and save path unchanged.
+class SaveMeter extends SeatedGame:
+	var events := []
+	var frame_index := -1
+	var cost_us := 0
+	var generation_before := 0
+	var timer_before := 0.0
+	var dirty_before := false
+	var first_touch := false
+
+	func begin(frame: int) -> void:
+		frame_index = frame
+		generation_before = tour.generation
+		timer_before = autosave
+		dirty_before = dirty
+		cost_us = 0
+
+	func _sweep(alt: bool, burst := false) -> int:
+		var count := super._sweep(alt,burst)
+		if attempts == 1:
+			first_touch = dirty and count > 0 and tour.bin == count
+		return count
+
+	func _checkpoint() -> bool:
+		var old := tour.generation
+		var pending := dirty
+		var start := Time.get_ticks_usec()
+		var ok := super._checkpoint()
+		var finish := Time.get_ticks_usec()
+		cost_us += finish-start
+		events.append({"frame":frame_index,"tick":driver_tick,"start_us":start,"finish_us":finish,
+			"duration_us":finish-start,"old":old,"new":tour.generation,"bin":tour.bin,
+			"removed":tour.removed,"dirty_before":pending,"dirty_after":dirty,"ok":ok})
+		return ok
+
+	func annotate(row: Dictionary, tick: int, start: int, finish: int) -> void:
+		row.merge({"tick_start":tick,"start_us":start,"end_us":finish,"bin":tour.bin,
+			"timer_start":timer_before,"timer_end":autosave,"dirty_start":dirty_before,"dirty":dirty,
+			"generation_start":generation_before,"generation":tour.generation,
+			"checkpoint_ms":cost_us*0.001,"saves":tour.generation-generation_before})
+
+var rig: SeatedGame
+var meter: SaveMeter
+
+func _guard() -> bool:
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) \
+		and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) \
+		and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+
+func _send(e: InputEvent) -> void:
+	rig.automated = false
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	rig.automated = true
+
+func _key(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = down
+	_send(e)
+
+func _brush(down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = down
+	_send(e)
+
+# Snapshot counters outside sampled frames. Video memory is renderer accounting,
+# not adapter residency. Release builds may expose zero for unsupported metrics.
+func _collector_bytes() -> Dictionary:
+	return {"static":OS.get_static_memory_usage(),"peak_static":OS.get_static_memory_peak_usage(),
+		"video":RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED),
+		"texture":RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED),
+		"buffer":RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED)}
+
+func run() -> void:
+	report["load"] = {"probe_entry":Time.get_ticks_usec()}
+	var args := OS.get_cmdline_user_args()
+	if args.is_empty() or not _guard():
+		get_tree().quit(2)
+		return
+	out = args[0]
+	if not out.is_absolute_path() or not args.has("--save-dir="+out+"/shift") or DirAccess.dir_exists_absolute(out+"/isolated"):
+		get_tree().quit(2)
+		return
+	var low := out.get_file().contains("low")
+	var size := Vector2i(1280,720) if low else Vector2i(1920,1080)
+	if DisplayServer.window_get_size() != size:
+		_fail("Unexpected window size")
+		return
+	get_tree().set_meta("tour_settings",{"low_graphics":low})
+	report["load"]["game_start"] = Time.get_ticks_usec()
+	if ProjectSettings.get_setting("collector_probe/save_window",false):
+		meter = SaveMeter.new()
+		rig = meter
+	else:
+		rig = SeatedGame.new()
+	rig.origin_path = out+"/isolated"
+	rig.automated = true
+	get_tree().root.add_child(rig)
+	report["load"]["game_ready"] = Time.get_ticks_usec()
+	rig.set_physics_process(false)
+	rig.tour.stage = 8
+	rig.tour.rank = 5
+	rig.tour.skills = [2,1,2]
+	rig.tour.motor = 4
+	rig.tour.medals = 255
+	rig.tour.elite = [3,3,2]
+	report["load"]["stage_start"] = Time.get_ticks_usec()
+	rig._load_stage()
+	report["load"]["stage_ready"] = Time.get_ticks_usec()
+	var hall := rig.room
+	if not rig.ready_to_save or not rig.playing or not rig._near_station() or rig.low != low \
+			or rig.tour.machine()!=8 or rig.field.live_count!=TOTAL or not hall.moving \
+			or hall.moving.name!=&"NightTrain" or not hall.is_processing() or hall._venue!=8:
+		_fail("Expected fresh 100M Midnight Express at station with live NightTrain")
+		return
+	var bound := []
+	var cars := 0
+	for child in hall.find_children("*","MeshInstance3D",true,false):
+		var mesh := child as MeshInstance3D
+		if not mesh.mesh or not mesh.is_visible_in_tree():
+			continue
+		if mesh == hall.moving or hall.moving.is_ancestor_of(mesh):
+			cars += 1
+		for i in mesh.mesh.get_surface_count():
+			var mat := mesh.get_active_material(i)
+			if mat is ShaderMaterial and mat in hall.platform_decks and mat not in bound:
+				bound.append(mat)
+	if not cars or hall.platform_decks.size()!=bound.size() or bound.size()!=(0 if low else 2):
+		_fail("Missing train mesh or active platform material")
+		return
+	if meter:
+		if rig.tour.bin or rig.dirty or rig.tour.generation or rig.tour.removed or rig.express_playtest or rig.tour.root!=out+"/isolated":
+			_fail("Expected fresh backed collector with empty bin")
+			return
+		report.merge({"save_window":true,"active_ticks":1218,"initial_bin":rig.tour.bin})
+	_key(KEY_V,true)
+	_key(KEY_V,false)
+	if not rig.ride.mounted or not rig.cab or not rig.cab.is_visible_in_tree() or rig.mount.visible or rig.ride.pos.distance_to(Vector2(0,8))>rig.ride.REACH:
+		_fail("V failed to board at station")
+		return
+	report.merge({"empty_viewport":false,"no_train":false,"collector_hz":60,"carriage_meshes":cars,
+		"stage":rig.tour.stage,"start_live":rig.field.live_count,"low":low,"boarded":true,
+		"gpu":RenderingServer.get_video_adapter_name(),"window":[size.x,size.y],
+		"route":"standing=seated, walking=drive, sweep=continue driving with left suction"})
+	for pose in ["standing","walking","sweep"]:
+		if not await _record(pose):
+			return
+	report["load"]["samples_complete"] = Time.get_ticks_usec()
+	report["load"]["samples_complete_bytes"] = _collector_bytes()
+	var remaining := 0
+	for i in rig.field.CELLS:
+		var count := rig.field.remaining[i]
+		if count < 0 or count > rig.field.first[i+1]-rig.field.first[i]:
+			_fail("Column outside ID span")
+			return
+		remaining += count
+	if picked <= 0 or remaining != rig.field.live_count or remaining+picked != TOTAL or rig.tour.removed != picked:
+		_fail("Collector pickup ledger mismatch")
+		return
+	report["picked"] = picked
+	report["remaining"] = remaining
+	if meter:
+		if not meter.first_touch:
+			_fail("First pickup did not mark the bin dirty")
+			return
+		report.merge({"checkpoints":meter.events,"end_generation":rig.tour.generation,
+			"end_bin":rig.tour.bin,"end_dirty":rig.dirty})
+	_save_trace()
+	FileAccess.open(out+"/train.json",FileAccess.WRITE).store_string(JSON.stringify(report))
+	get_tree().quit()
+
+func _tick(pose: String, tick: int) -> void:
+	# Two braking reversals each way per driving window. The second window
+	# continues from the first one's end, so there is no camera reset.
+	if pose != "standing":
+		# Veer west, away from the key inspection on the east side.
+		match tick % 279:
+			0: _key(KEY_W,true)
+			24: _key(KEY_A,true)
+			38: _key(KEY_A,false)
+			46: _key(KEY_D,true)
+			60: _key(KEY_D,false)
+			70:
+				_key(KEY_W,false)
+				_key(KEY_SPACE,true)
+			102:
+				_key(KEY_SPACE,false)
+				_key(KEY_S,true)
+			232:
+				_key(KEY_S,false)
+				_key(KEY_SPACE,true)
+			254: _key(KEY_SPACE,false)
+	rig.driver_tick = tick
+	rig.automated = false
+	rig._physics_process(1.0/HZ)
+	rig.automated = true
+
+func _record(pose: String) -> bool:
+	var hall := rig.room
+	var viewport := get_viewport().get_viewport_rid()
+	var tree := get_tree()
+	var ride := rig.ride
+	for i in 30:
+		await RenderingServer.frame_post_draw
+		if i == 0 and not report["load"].has("first_draw"):
+			report["load"]["first_draw"] = Time.get_ticks_usec()
+			report["load"]["first_draw_bytes"] = _collector_bytes()
+			var client := DisplayServer.window_get_size()
+			var root_size := get_window().size
+			report["window"] = [client.x, client.y]
+			report["viewport"] = [root_size.x, root_size.y]
+			var backing := get_viewport().get_texture().get_size()
+			report["texture_size"] = [int(backing.x), int(backing.y)]
+			report["gpu"] = RenderingServer.get_video_adapter_name()
+	var start := Time.get_ticks_usec()
+	var last := start
+	var prev := hall.moving.position.x
+	var clock := hall._elapsed
+	var distance := 0.0
+	var travelled := 0.0
+	var reverse := 0.0
+	var peak := 0.0
+	var steer := 0.0
+	var stops := 0
+	var worst_drift := 0.0
+	var wraps := []
+	var times := []
+	var tick := 0
+	var pulses := 0
+	var sweep := pose=="sweep"
+	# Four 279-tick laps, then 102 ticks through the final braking stop.
+	var extended := meter != null and sweep
+	var limit := 1218 if extended else PAIRED_FRAMES
+	var duration := 20300000 if extended else SAMPLE_US
+	while last-start < duration or (meter and tick < limit):
+		if times.size() >= MAX_FRAMES_PER_POSE or not _guard():
+			return _fail("Window isolation or trace bound")
+		var sim_start := Time.get_ticks_usec()
+		var tick_start := tick
+		if meter:
+			meter.begin(times.size())
+		if tick==0 and sweep:
+			_brush(true)
+		var attempts := rig.attempts
+		var before := rig.tour.removed
+		rig.duration_us = 0
+		# Sample real wall time, dispatch at most one overdue pulse per draw.
+		var due := mini(limit,1+floori((last-start)*HZ/1000000.0))
+		if sweep:
+			due = mini(due,(pulses+1)*6)
+		while tick < due:
+			var prior := ride.pos
+			var speed := ride.speed
+			_tick(pose,tick)
+			var path := prior.distance_to(ride.pos)
+			travelled += path
+			if ride.speed < 0:
+				reverse += path
+			if speed != 0 and ride.speed == 0 and ride.brake_light:
+				stops += 1
+			peak = maxf(peak,ride.speed)
+			steer = maxf(steer,absf(ride.steering))
+			if ride.blocked or not rig.playing or not ride.mounted or not rig.cab.visible:
+				return _fail("Lost driving route %s at %d pos=%s blocked=%s inspection=%s" % [pose,tick,ride.pos,ride.blocked,rig.finds.current!=null])
+			tick += 1
+		var take := rig.tour.removed-before
+		var input_tick := rig.last_pull if rig.attempts!=attempts else -1
+		if rig.attempts!=attempts:
+			if not sweep or rig.attempts!=attempts+1 or input_tick!=pulses*6:
+				return _fail("Unexpected roller timing")
+			pulses += 1
+		picked += take
+		var sim_end := Time.get_ticks_usec()
+		await tree.process_frame
+		var process_start := Time.get_ticks_usec()
+		await RenderingServer.frame_pre_draw
+		var draw_start := Time.get_ticks_usec()
+		await RenderingServer.frame_post_draw
+		var now := Time.get_ticks_usec()
+		var ms := (now-last)*0.001
+		var x := hall.moving.position.x
+		var step := prev-x
+		var wrap := step < -PITCH*0.5
+		if wrap:
+			step += PITCH
+			wraps.append(ms)
+		var drift := 0.0
+		for mat in hall.platform_decks:
+			drift = maxf(drift,absf(x-mat.get_shader_parameter("carriage_x")))
+		worst_drift = maxf(worst_drift,drift)
+		var expected := (hall._elapsed-clock)*SPEED
+		distance += step
+		trace.append({"pose":pose,"frame":times.size(),"ms":ms,"input_tick":input_tick,
+			"probe_ms":(sim_start-last)*0.001,"sim_ms":(sim_end-sim_start)*0.001,
+			"wait_process_ms":(process_start-sim_end)*0.001,"update_ms":(draw_start-process_start)*0.001,
+			"submit_ms":(now-draw_start)*0.001,"render_cpu_ms":RenderingServer.viewport_get_measured_render_time_cpu(viewport),
+			"gpu_ms":RenderingServer.viewport_get_measured_render_time_gpu(viewport),
+			"pulse_ms":rig.duration_us*0.001,"taken":take,"x":x,"step":step,"distance":distance,
+			"expected_step":expected,"wrap":wrap,"drift":drift,"tick":tick,"speed":ride.speed,
+			"cab":[ride.pos.x,ride.pos.y,ride.yaw],"steer":ride.steering,"brake":ride.brake_light})
+		if meter:
+			meter.annotate(trace.back(),tick_start,last,now)
+		if not is_finite(drift) or drift>0.00001 or not is_finite(step) or step<=0 or absf(step-expected)>0.00001:
+			return _fail("Train motion or reflection mismatch at "+str(times.size()))
+		times.append(ms)
+		clock = hall._elapsed
+		prev = x
+		last = now
+	if sweep:
+		_brush(false)
+	if wraps.size()<3 or distance<PITCH*3 or pulses!=(limit/6 if sweep else 0):
+		return _fail("Missing loops or suction inputs in "+pose)
+	if pose=="standing":
+		if travelled!=0:
+			return _fail("Parked cab moved")
+	elif travelled<22 or reverse<10 or peak<6.79 or steer<0.2 or stops!=(9 if extended else 4) or ride.speed!=0:
+		return _fail("Drive, steering, braking or reverse incomplete in "+pose)
+	times.sort()
+	report[pose] = {"frames":times.size(),"m_per_s":distance*1000000/(last-start),
+		"start_us":start,"last_draw_us":last,
+		"wraps_ms":wraps,"distance":distance,"p95":times[ceili(times.size()*0.95)-1],
+		"p99":times[ceili(times.size()*0.99)-1],"max":times.back(),"drift":worst_drift,
+		"decks":hall.platform_decks.size(),"pulses":pulses,"stops":stops,"drive_m":travelled,
+		"reverse_m":reverse,"top_speed":peak,"max_steering":steer,"ticks":tick}
+	return true

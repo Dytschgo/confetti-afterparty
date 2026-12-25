@@ -1,0 +1,309 @@
+extends RefCounted
+## External, single-use observer. The host owns the disposable process,
+## isolated save, focus watchdog, navigation, purchases and capture.
+const Field = preload("res://game/scale/field.gd")
+const Look = preload("res://game/look_motion.gd")
+const Press = preload("res://game/campaign/winter_press.gd")
+const COUNTER := Vector2(0,8.75)
+const CORDON := Rect2(-1.8,5.1,4.0,3.0)
+
+var progress: Callable
+var checkpoint: Callable
+var ticks := 0
+var pulses := 0
+var holds := 0
+var deposits := 0
+var paid := 0
+var inspections := 0
+var walking := 0.0
+var last := {}
+var fault := ""
+var held := false
+var moving := false
+var game
+var f: Field
+var _stage: int
+var _jam := 0
+var _headless := false
+var _window_id: int
+var _pointer: Vector2
+
+
+func _safe() -> bool:
+	return AudioServer.get_driver_name()=="Dummy" and (_headless or (
+		DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS)
+		and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH)
+		and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED))
+
+
+func _event(e: InputEventFromWindow) -> void:
+	e.window_id = _window_id
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+func _key(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = down
+	_event(e)
+
+
+func _tap(code: Key) -> void:
+	_key(code,true)
+	_key(code,false)
+
+
+func _walk_key(down: bool) -> void:
+	if down != moving:
+		moving = down
+		_key(KEY_W,down)
+
+
+func _hold(down: bool) -> void:
+	if down == held:
+		return
+	held = down
+	holds += int(down)
+	var e := InputEventMouseButton.new()
+	e.position = _pointer
+	e.global_position = e.position
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = down
+	_event(e)
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) != held:
+		fault = "left mouse edge"
+
+
+func _release() -> void:
+	_walk_key(false)
+	_hold(false)
+
+
+func _turn(ray: Vector3) -> void:
+	var rotation: Vector3 = game.eye.rotation
+	var pitch := atan2(ray.y,Vector2(ray.x,ray.z).length())
+	var yaw := atan2(-ray.x,-ray.z)
+	var e := InputEventMouseMotion.new()
+	e.screen_relative = Vector2(angle_difference(yaw,rotation.y),rotation.x-pitch) / (Look.RADIANS_PER_PIXEL * game.sensitivity)
+	e.relative = e.screen_relative
+	e.window_id = _window_id
+	game.get_viewport().push_input(e,true)
+
+
+func _pos() -> Vector2:
+	return Vector2(game.eye.position.x,game.eye.position.z)
+
+
+func _valid() -> bool:
+	if not is_instance_valid(game) or not game.is_inside_tree() or game.field != f or game.tour.stage != _stage:
+		fault = "changed scene"
+	elif not _safe() or game.automated or not game.is_physics_processing() or game.get_tree().paused:
+		fault = "window or tick guard"
+	elif not game.playing and not game.finds.current:
+		fault = "unexpected modal"
+	elif game.save_failed:
+		fault = "checkpoint rejected"
+	elif ticks > 120000:
+		fault = "tick limit"
+	return fault.is_empty()
+
+
+func _mark(event: String) -> void:
+	if checkpoint.is_valid():
+		var result: Variant = await checkpoint.call(game,self,event)
+		if result is bool and not result:
+			fault = "observer stopped on " + event
+	_valid()
+
+
+func _tick() -> void:
+	if fault:
+		return
+	await game.get_tree().physics_frame
+	ticks += 1
+	if not _valid():
+		return
+	if progress.is_valid():
+		var result: Variant = progress.call(game,self)
+		if result is bool and not result:
+			fault = "observer stopped"
+			return
+	if game.finds.current:
+		var resume_walk := moving
+		var resume_pull := held
+		_release()
+		inspections += 1
+		await _mark("inspection")
+		if fault:
+			return
+		_tap(KEY_ENTER)
+		if not game.playing or game.finds.current:
+			fault = "inspection not dismissed"
+			return
+		_walk_key(resume_walk)
+		_hold(resume_pull)
+
+
+func _leg(at: Vector2) -> void:
+	if fault:
+		return
+	var start := _pos()
+	var ray := at-start
+	if ray.length()<0.056:
+		return
+	_turn(Vector3(ray.x,-ray.length()*0.4,ray.y))
+	_walk_key(true)
+	for i in 620:
+		if fault or _pos().distance_to(at)<0.056:
+			break
+		await _tick()
+	_walk_key(false)
+	if fault:
+		return
+	walking += _pos().distance_to(start)
+	if _pos().distance_to(at)>0.10:
+		fault = "missed walk %s to %s from %s"%[_pos(),at,start]
+
+
+func _walk(at: Vector2) -> void:
+	_hold(false)
+	# Walk around the raised juice counter, parked collector and dock.
+	if game.press and game.press.opened:
+		var box := Press.BOX.grow(0.31)
+		if box.has_point(at):
+			at.y = box.position.y-0.12 if at.y<0 else box.end.y+0.12
+		var block := AABB(Vector3(box.position.x,-1,box.position.y),Vector3(box.size.x,2,box.size.y))
+		if block.intersects_segment(Vector3(_pos().x,0,_pos().y),Vector3(at.x,0,at.y)) != null:
+			var x := box.position.x-0.2 if _pos().x < box.get_center().x else box.end.x+0.2
+			var z := box.position.y-0.2 if _pos().y<0 else box.end.y+0.2
+			if _pos().x < box.position.x or _pos().x > box.end.x:
+				await _leg(Vector2(x,_pos().y))
+			else:
+				await _leg(Vector2(_pos().x,z))
+			await _leg(Vector2(x,z))
+			var end := box.position.y-0.2 if at.y<0 else box.end.y+0.2
+			await _leg(Vector2(x,end))
+			if at.x < box.position.x or at.x > box.end.x:
+				await _leg(Vector2(at.x,end))
+	if _stage in [4,7,8]:
+		if CORDON.has_point(_pos()):
+			await _leg(COUNTER)
+		if fault:
+			return
+		if CORDON.has_point(at):
+			at.y = 4.70 if at.y<6.55 else 8.60
+		if CORDON.intersects(Rect2(_pos(),at-_pos()).abs().grow(0.05)):
+			var side := -2.25 if at.x<0 else 2.65
+			var edge := 4.65 if _pos().y<6.6 else 8.60
+			await _leg(Vector2(_pos().x,edge))
+			await _leg(Vector2(side,edge))
+			await _leg(Vector2(side,4.65 if at.y<6.6 else 8.60))
+	await _leg(at)
+
+
+func _sale() -> void:
+	await _walk(COUNTER)
+	if fault:
+		return
+	var before: int = game.tour.cash
+	var due: int = game.tour.pending_cash()
+	_turn(game.station.slot-game.eye.position)
+	if game.link.prompt() != "E  Unload":
+		fault = "unexpected station prompt " + game.link.prompt()
+		return
+	_tap(KEY_E)
+	if game.tour.bin or game.tour.cash != before+due:
+		fault = "station payout"
+		return
+	deposits += 1
+	paid += due
+	await _mark("sale")
+
+
+func _pulse(cell: int) -> void:
+	var p := f.centers[cell]
+	var eye: Vector3 = game.eye.position
+	var ray := eye.direction_to(Vector3(p.x,0,p.y))
+	var hit := f.aim(eye,ray,game.tour.reach())
+	if not hit.is_finite() or ray.y<sin(-1.559) or (f.furnished and Field._over_reservation(_pos(),p)):
+		var dest := p.clamp(Vector2(-9.45,-9.25),Vector2(9.45,8.75))
+		if dest.distance_to(p)<0.2:
+			dest.x += 0.45 if p.x<0 else -0.45
+		await _walk(dest)
+		_jam += 1
+		if not fault and _jam>3:
+			fault = "no sightline to %s from %s"%[p,eye]
+		return
+	var before := f.live_count
+	_turn(ray)
+	_hold(true)
+	for i in 14:
+		if fault or before!=f.live_count:
+			break
+		await _tick()
+	if fault:
+		return
+	if before==f.live_count or game.tour.removed+f.live_count!=game.tour.total():
+		fault = "miss or conservation at %s eye %s live %s"%[p,eye,f.live_count]
+		return
+	_jam = 0
+	pulses += 1
+	if not f.live_count:
+		if f.taken.size()<3 or (before==1 and f.taken!=PackedInt32Array([cell,f.first[cell],1])):
+			fault = "no final ID span"
+			return
+		last = {"target_cell":cell,"hit":str(f.last_hit),"count":before,"first_span_id":f.taken[1],"standing":str(eye)}
+	if pulses>25000:
+		fault = "pulse bound"
+
+
+func drive(g) -> Dictionary:
+	_headless = DisplayServer.get_name()=="headless"
+	if game or not _safe() or not g.journey or not g.playing or g.ride.mounted or g.tour.elite[1]>=3 \
+			or Engine.physics_ticks_per_second != 60 or Engine.time_scale != 1.0 or g.tour.bin \
+			or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_physical_key_pressed(KEY_W):
+		return {"ok":false,"fault":"need a fresh pilot, clear controls, safe 60 Hz connected floor and empty bag"}
+	game = g
+	_window_id = g.get_window().get_window_id()
+	_pointer = g.get_viewport().get_visible_rect().size * 0.5
+	f = g.field
+	_stage = g.tour.stage
+	var initial := f.live_count
+	var start := str(game.eye.position)
+	var total: int = game.tour.total()
+	if not _valid():
+		return {"ok":false,"fault":fault}
+	await _mark("start")
+	# Start input on a physics boundary. Subsequent awaits observe the outcome
+	# of the previous tick, even if several ticks precede a single draw.
+	await _tick()
+	for band in range(Field.DEPTH/10):
+		for i in Field.WIDTH:
+			var x := i if band%2==0 else Field.WIDTH-1-i
+			for j in 10:
+				var c := (Field.DEPTH-1-band*10-j)*Field.WIDTH+x
+				while f.remaining[c]>0 and not fault:
+					if game.tour.bin == game.tour.capacity():
+						await _sale()
+					if not fault:
+						await _pulse(c)
+			if fault:
+				break
+		if fault:
+			break
+	_release()
+	if not fault and game.tour.bin:
+		await _sale()
+	if not fault:
+		await _mark("finish")
+	if not is_instance_valid(game):
+		return {"ok":false,"fault":"scene released during drive"}
+	var ok := bool(not fault and pulses and last and not f.live_count and f.remaining.count(0)==Field.CELLS
+			and game.tour.removed==total and not game.tour.bin)
+	return {"ok":ok,"fault":fault,"mode":"caller","stage":_stage,
+		"initial":initial,"live":f.live_count,"removed":game.tour.removed,"pulses":pulses,"holds":holds,
+		"walk_m":snappedf(walking,0.01),"start":start,"end_pull":last,"deposits":deposits,
+		"station_paid":paid,"spent":0,"inspections":inspections,"model_upgrades":0,"motor":game.tour.motor,
+		"cash":game.tour.cash,"campaign_motor":game.journey.kit.level("motor"),"ticks":ticks}

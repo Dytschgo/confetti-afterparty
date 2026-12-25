@@ -1,0 +1,193 @@
+extends Node
+## Private autoload. Leave the exported main scene and scene-change path intact.
+const Hotel = preload("res://game/main.gd")
+const Game = preload("res://game/scale/grand_tour.gd")
+const Tour = preload("res://game/scale/tour.gd")
+const Driver = preload("res://verify/driver.gd")
+var folder := ""
+var path := ""
+var guarded := 0
+var hooks := []
+var checked := 0
+var last_generation := 0
+var driver := Driver.new()
+
+func _ready():
+	var args := OS.get_cmdline_user_args()
+	if DisplayServer.get_name()!="Windows" or not OS.has_feature("template") or AudioServer.get_driver_name()!="Dummy" or args.size()!=2:
+		get_tree().quit(2)
+		return
+	folder = args[0].replace("\\","/")
+	path = folder+"/shift/grand-tour-v1"
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,true)
+	if not safe() or not folder.is_absolute_path() or args[1]!="--save-dir="+folder+"/shift" or DirAccess.dir_exists_absolute(path):
+		get_tree().quit(2)
+		return
+	get_tree().node_added.connect(_guard)
+	add_child(driver)
+	run.call_deferred()
+
+func safe():
+	return DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS) and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH) and Input.mouse_mode==Input.MOUSE_MODE_VISIBLE
+
+func _guard(node: Node):
+	if node is Game:
+		# SceneTree fires this before the scene's _ready / _resume.
+		# The automated switch also bypasses --save-dir parsing, so point
+		# the scene explicitly at the exact directory that flag would select.
+		node.automated = true
+		node.origin_path = path
+		guarded += 1
+		hooks.append({"pre_ready":not node.is_node_ready(),"hotel":get_tree().has_meta("hotel_fittings"),
+			"path_ok":get_tree().get_meta("campaign_tour_path","")==path})
+
+func _process(_delta):
+	checked += 1
+	if not safe() or Time.get_ticks_msec()>60000:
+		fail("safety/timeout")
+
+func fail(reason):
+	printerr("HANDOFF FAILED ",reason)
+	get_tree().quit(1)
+	return false
+
+func shot(label):
+	await driver.frames(6)
+	await RenderingServer.frame_post_draw
+	var err := get_viewport().get_texture().get_image().save_png(folder+"/"+label+".png")
+	await driver.frames(1)
+	if err!=OK:
+		return fail("write "+label)
+	return true
+
+func arrived(index: int, width: int):
+	for step in 180:
+		var scene := get_tree().current_scene
+		if scene is Game and guarded==index and scene.is_node_ready():
+			var g := scene as Game
+			var saved := Tour.new()
+			if not g.playing or not g.automated or g.origin_path!=path or g.save_failed or g.tour.stage!=0 or g.tour.cash!=0 or g.tour.motor!=0 or g.tour.removed!=0 or g.field.live_count!=1000000:
+				return fail("Grand Tour start")
+			if not hooks.back().pre_ready or not hooks.back().hotel or not hooks.back().path_ok or get_tree().has_meta("hotel_fittings"):
+				return fail("scene guard or inherited twice")
+			if not saved.restore(path) or saved.generation<1 or saved.generation!=g.tour.generation or saved.upgrades.wide!=width or g.tour.upgrades.wide!=width or not is_equal_approx(g.tour.radius(),0.72+0.15*width):
+				return fail("Big Sweep missing on disk or in game")
+			if index==2 and saved.generation!=last_generation:
+				return fail("checkpoint changed while reopening")
+			last_generation = saved.generation
+			print("HANDOFF arrival ",index," ",saved.upgrades," radius ",g.tour.radius())
+			return true
+		await get_tree().process_frame
+	return fail("scene transition")
+
+func run():
+	await driver.frames(8)
+	var hotel := get_tree().current_scene as Hotel
+	if not hotel or hotel.mode!="title" or hotel.ledger.save_dir!=folder+"/shift" or not hotel.ledger.ending or hotel.ledger.room!=1:
+		fail("expected copied hotel ending")
+		return
+	# Main._ready already finished without --walk, so this only keeps the
+	# pointer free when Resume Game switches the hotel to play.
+	hotel.walkthrough = true
+	driver.game = hotel
+	var width := hotel.ledger.level("width")
+	var revision := hotel.ledger.revision
+	if width!=1 or revision<=0:
+		fail("expected earned Big Sweep I")
+		return
+	if not await shot("01-resume") or not await driver.click_button("ResumeButton"):
+		return
+	for step in 180:
+		if hotel.mode=="play" and not hotel.photo_busy:
+			break
+		await get_tree().physics_frame
+	if hotel.mode!="play" or hotel.photo_busy or not safe():
+		fail("resume")
+		return
+	var start := driver.position2()
+	if not await shot("02-after-hours"):
+		return
+	if not await driver.walk(Vector2(0,7.58),0.15):
+		fail("approach rear door")
+		return
+	driver.look(PI,-0.08)
+	await driver.ticks(12)
+	var destination := driver.position2()
+	if not hotel.near_door() or hotel.near_station() or not hotel.context_text().contains("E  Grand Tour") or start.distance_to(destination)<1.0:
+		fail("door prompt")
+		return
+	if not await shot("03-grand-tour-door"):
+		return
+	await driver.ticks(36)
+	await driver.tap(KEY_E)
+	if not await arrived(1,width):
+		return
+	await driver.frames(45)
+	if not await shot("04-ballroom"):
+		return
+	var g := get_tree().current_scene as Game
+	var speech_check := "introduction_started" in g.tour
+	var finished := [false]
+	if speech_check:
+		if not g.commentator.playing:
+			fail("missing first introduction")
+			return
+		g.commentator.finished.connect(func(): finished[0] = true, CONNECT_ONE_SHOT)
+	g._workbench()
+	if not g.shopping or not g.overlay.find_child("Upgrade_wide",true,false):
+		fail("shop")
+		return
+	if not await shot("05-big-sweep"):
+		return
+	if speech_check:
+		var deadline := Time.get_ticks_msec() + 20000
+		while not finished[0]:
+			if g.commentator.stream_paused or not safe() or Time.get_ticks_msec() > deadline:
+				fail("introduction interrupted in Supplies")
+				return
+			await get_tree().process_frame
+	else:
+		await driver.frames(62)
+	# Return through the actual Title action, then click Resume Game. This
+	# exercises the campaign destination rather than reloading the Tour scene.
+	g._menu()
+	var title: Button
+	for b in g.overlay.find_children("*","Button",true,false):
+		if b.is_visible_in_tree() and b.text == "Title":
+			title = b
+			break
+	if not title:
+		fail("no return to title")
+		return
+	driver.game = null
+	title.pressed.emit()
+	await get_tree().scene_changed
+	await driver.frames(8)
+	var reopened := get_tree().current_scene as Hotel
+	if not reopened or reopened.mode!="title" or not reopened.campaign.tour_ready or not safe():
+		fail("campaign title did not restore the Tour")
+		return
+	reopened.walkthrough = true
+	driver.game = reopened
+	var active := get_viewport().gui_get_focus_owner()
+	if not active or active.name!="ResumeButton":
+		fail("wrong default on return")
+		return
+	if not await shot("05b-resume-game") or not await driver.click_button("ResumeButton"):
+		return
+	if not await arrived(2,width):
+		return
+	await driver.frames(45)
+	if speech_check and (get_tree().current_scene as Game).commentator.playing:
+		fail("introduction repeated on reopen")
+		return
+	if not await shot("06-reopened"):
+		return
+	await driver.frames(25)
+	var report := {"shop_intro_finished":finished[0],"speech_check":speech_check,"hotel_revision":revision,"walk_metres":start.distance_to(destination),"big_sweep":width,
+		"radius_m":(get_tree().current_scene as Game).tour.radius(),"generation":last_generation,
+		"guard_hooks":hooks,"free_pointer_checks":checked,"campaign_resume":true,
+		"limits":"Hotel walk, rear E and both Resume Game clicks use injected Godot events. Direct shop and pause calls, Title button signal. Repeated hotel fittings leave the saved Tour generation unchanged."}
+	FileAccess.open(folder+"/handoff.json",FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
+	print("HANDOFF PASS")
+	get_tree().quit(0)

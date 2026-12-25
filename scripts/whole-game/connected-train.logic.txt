@@ -1,0 +1,92 @@
+extends SceneTree
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size()!=1 or not args[0].begins_with("--save-dir=") or DisplayServer.get_name()!="headless" or AudioServer.get_driver_name()!="Dummy":
+		quit(2)
+		return
+	var path := args[0].trim_prefix("--save-dir=")
+	if not path.is_absolute_path() or DirAccess.dir_exists_absolute(path):
+		quit(2)
+		return
+	for mode in 4:
+		var seated := mode%2==0
+		var low := mode>=2
+		var name := "collector_train.gd" if seated else "foot.gd"
+		var script = load(get_script().resource_path.get_base_dir().path_join(name))
+		var probe = script.new() # Never attach Windows observer or enter the draw loop.
+		probe.report["load"] = {}
+		var actor = script.SeatedGame.new() if seated else script.Game.new()
+		if not probe._attach(self,actor,low,path.path_join(name+str(mode)+"-data"),seated):
+			print("Attach failed ",probe.report,actor.playing,actor.dirty)
+			quit(3)
+			return
+		print(probe.report.connected)
+		var pulls := []
+		if seated:
+			probe.rig = actor
+			probe._key(KEY_V,true)
+			probe._key(KEY_V,false)
+			if not actor.ride.mounted:
+				print("Failed to board ",actor.eye.position)
+				quit(4)
+				return
+			for pose in ["standing","walking","sweep"]:
+				var stops := 0
+				var travelled := 0.0
+				var reverse := 0.0
+				if pose=="sweep":
+					probe._brush(true)
+				for tick in 558:
+					var prior: Vector2 = actor.ride.pos
+					var speed: float = actor.ride.speed
+					probe._tick(pose,tick)
+					travelled += prior.distance_to(actor.ride.pos)
+					if actor.ride.speed < 0:
+						reverse += prior.distance_to(actor.ride.pos)
+					if speed!=0 and actor.ride.speed==0 and actor.ride.brake_light:
+						stops += 1
+					if actor.ride.blocked or not actor.ride.mounted or not actor.playing or actor.sweeping_last_tick != (pose=="sweep"):
+						print("Lost drive ",pose,tick,actor.ride.pos,actor.sweeping_last_tick)
+						quit(5)
+						return
+					if actor.last_pull==tick and pose=="sweep":
+						if tick!=probe._deadline(pulls.size()):
+							print("Unexpected tick ",tick," at ",pulls.size())
+							quit(6)
+							return
+						pulls.append(tick)
+				if pose!="standing" and (stops!=4 or travelled<22 or reverse<10 or actor.ride.speed!=0):
+					print("Drive mismatch ",stops,travelled,reverse)
+					quit(9)
+					return
+			probe._brush(false)
+		else:
+			probe.game = actor
+			for tick in 558:
+				if tick%6:
+					actor._tick_drive(1.0/60)
+					continue
+				if tick:
+					actor._tick_drive(1.0/60)
+				var sec := tick/60.0
+				actor.eye.position = Vector3(6.5*sin(sec*0.65),4.1,5.5*cos(sec*0.65))
+				actor.eye.rotation.x = -1.25
+				var ready: bool = actor.boost<=0
+				var take: int = actor._sweep(true)
+				if ready!=(pulls.size()%7==0) or take<=0:
+					print("Unexpected piston ",tick," take ",take," ready ",ready)
+					quit(7)
+					return
+				pulls.append(tick)
+		print(name," pulls ",pulls.size()," live ",actor.field.live_count," kit ",actor.journey.kit.count," removed ",actor.tour.removed)
+		if pulls.size()!=(155 if seated else 93) or actor.journey.kit.count!=actor.tour.removed or actor.field.live_count+actor.tour.removed!=100000000 or not actor.tour.removed:
+			quit(8)
+			return
+		actor.free()
+		probe.free()
+	print("Connected train logic PASS")
+	quit(0)

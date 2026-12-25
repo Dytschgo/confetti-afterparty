@@ -1,0 +1,2 @@
+# Godot writes import metadata with LF on every platform.
+*.import text eol=lf

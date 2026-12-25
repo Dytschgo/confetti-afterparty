@@ -1,0 +1,5 @@
+# Private local review takes under the ElevenLabs Sound Effects terms.
+/generated/*
+!/generated/.gdignore
+
+__pycache__/

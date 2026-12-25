@@ -1,0 +1,380 @@
+extends SceneTree
+## Run with --headless --audio-driver Dummy --script res://verify/focused/factory_valley.gd.
+const Fixture = preload("res://verify/focused/fixture.gd")
+const Valley = preload("res://game/factory/valley/valley_scene.gd")
+const Lock = preload("res://game/factory/valley/lock.gd")
+const Hand = preload("res://verify/focused/lock_hand.gd")
+const Mill = preload("res://game/factory/valley/mill.gd")
+const DT := 1.0 / 60.0
+var t := Fixture.new("factory-valley")
+
+
+func _initialize() -> void:
+	if DisplayServer.get_name() != "headless" or AudioServer.get_driver_name() != "Dummy":
+		quit(2)
+		return
+	_run.call_deferred()
+
+
+func _open(low: bool, starting: int) -> Valley:
+	var scene := Valley.new()
+	scene.position.y = 640
+	scene.configure(starting, low, low)
+	root.add_child(scene)
+	scene.set_physics_process(false)
+	t.check(scene.camera.current and scene.camera.global_position.y > 640, "local camera at host elevation")
+	t.check(scene.audio.get_child_count() == 0, "Dummy does not allocate audio voices")
+	t.check(scene.world.factories.size() == 4 and scene.get_state().factories_left == 4, "four mills")
+	for site in scene.world.factories:
+		t.check(site.trunk.is_inside_tree() and site.core.is_inside_tree() and site.star.visible,
+				"trunk, core and dynamite at " + site.name)
+		t.check(scene.world.passable(site.position + Mill.DOOR, 0.38)
+				and not scene.world.passable(site.position + Vector3(7, 0, 9), 0.38),
+				"clear entrance and solid wall at " + site.name)
+	for site in scene.world.factories:
+		var ticks := site.core.find_child("Ticks", true, false) as MultiMeshInstance3D
+		var matching := ticks != null and ticks.multimesh.instance_count == 40
+		for i in 40:
+			# The needle points at a mark when the turn is half a revolution past it.
+			site.dial(0.5 - i / 40.0, 0)
+			var angle := fposmod(site.pointer.rotation.z, TAU)
+			matching = matching and site.gold_mark(angle) == Lock.gold_mark(site.index, -i / 40.0, low)
+		t.check(matching, "gold marks cover the timing window at " + site.name)
+		site.pointer.hide()
+		t.check(site.shell.find_child("Outfall", true, false).position.is_equal_approx(
+				scene.Layout.outfall(site.index) - site.position + Vector3(0, 10.6, -4)), "paper leaves the outfall lip at " + site.name)
+	t.check(not scene.world.passable(Vector3(20, 0, 27), 0.38)
+			and scene.world.passable(Vector3(0, 0, 27), 1.96), "river crossing requires a bridge")
+	t.check(scene.get_state().collected_confetti == starting, "initial counter")
+	t.check(scene.hud.calm == low, "motion preset reaches HUD")
+	t.check(scene.tour.machine() == 0 and scene.tour.motor == 0 and scene.tour.skills == [0, 0, 0],
+			"standalone starts with the classic Lobby Vac")
+	t.check(scene.world.tool.vacuum_rest == Transform3D.IDENTITY
+			and scene.world.tool.intake == scene.world.vacuum_intake
+			and scene.world.tool.airflow.get_parent() == scene.world.vacuum_intake,
+			"campaign rig and airflow share the authored intake socket")
+	for pylon_name: String in ["WestPylon", "EastPylon"]:
+		var pylon := scene.world.find_child(pylon_name, true, false) as Node3D
+		var crown := pylon.find_child("PylonCrown", true, false) as Node3D
+		t.check(is_equal_approx(absf(pylon.position.x), 78.0) and is_equal_approx(pylon.position.z, 13.0)
+				and is_equal_approx(crown.position.y + 1.125, scene.Architecture._cable_height(pylon.position.x)),
+				"pylon plinth and sheave meet the cable at " + pylon_name)
+	return scene
+
+
+func _ticks(scene: Valley, n: int) -> void:
+	for i in n:
+		scene._physics_process(DT)
+
+
+func _key(scene: Valley, code: Key, pressed: bool) -> void:
+	var key := InputEventKey.new()
+	key.physical_keycode = code
+	key.keycode = code
+	key.pressed = pressed
+	scene._input(key)
+
+
+func _tap(scene: Valley, code: Key) -> void:
+	_key(scene, code, true)
+	_key(scene, code, false)
+
+
+func _walk(scene: Valley, code: Key, frames: int) -> void:
+	_key(scene, code, true)
+	_ticks(scene, frames)
+	_key(scene, code, false)
+	_ticks(scene, 12)
+
+
+func _controls(scene: Valley) -> void:
+	t.check(scene.hud.panel.relic_panel.visible and not scene.hud.panel.lane_panel.visible,
+		"Valley shows one live skill shelf from the first frame")
+	scene.hud.refresh(0, 0, 0, 10008, 10000000, "Vacuum", false, "")
+	t.check(scene.hud.panel.bag_value.text == "10.0k / 10.00M"
+			and scene.hud.panel.bag_value.accessibility_name == "10,008 / 10,000,000",
+		"large bags fit on the plate and retain their exact accessible counts")
+	t.check(Valley.ThemeKit.short_count(9999999) == "9.99M", "a nearly full bag never reads full")
+	_tap(scene, KEY_E)
+	t.check(not scene.get_state().carrying_dynamite, "no remote dynamite pickup")
+	var start := scene.player_pos
+	_tap(scene, KEY_ESCAPE)
+	_walk(scene, KEY_W, 20)
+	t.check(scene.hud.paused and scene.player_pos == start, "pause freezes play")
+	t.check(scene.hud.menus.get_button("ResumeButton").has_focus(),
+		"the shared pause card starts on Resume")
+	scene.hud.resume_requested.emit()
+	var look := InputEventMouseMotion.new()
+	look.relative = Vector2(60, 15)
+	scene._input(look)
+	_ticks(scene, 1)
+	t.check(scene.camera.rotation.y < -0.1, "mouse look turns camera")
+	look.relative = -look.relative
+	scene._input(look)
+	_tap(scene, KEY_SPACE)
+	_ticks(scene, 7)
+	t.check(scene.player_pos.y > 0.2, "hop leaves ground")
+	_ticks(scene, 45)
+	t.check(is_zero_approx(scene.player_pos.y), "hop lands")
+	_key(scene, KEY_SHIFT, true)
+	_walk(scene, KEY_W, 16)
+	_key(scene, KEY_SHIFT, false)
+	t.check(scene.player_pos.z < start.z - 2, "first-person sprint")
+	var before := scene.collected_confetti
+	var mouse := InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.pressed = true
+	scene._pitch = 0.6
+	scene._input(mouse)
+	_ticks(scene, 10)
+	t.check(scene.collected_confetti == before, "the vacuum takes nothing while aimed at the sky")
+	var place := scene.player_pos
+	var pile: Vector3 = scene.banks.crests(place, place, 40.0, 1).front()
+	scene.player_pos = Vector3(pile.x, 0, pile.z + 3.2)
+	scene._yaw = 0.0
+	scene._pitch = -atan2(1.73 - pile.y * 0.4, 3.2)
+	_ticks(scene, 10)
+	t.check(scene._aim_ring.visible, "the aim ring marks the paper under the crosshair")
+	mouse.pressed = false
+	scene._input(mouse)
+	t.check(scene.collected_confetti > before and scene.banks._pull.visible, "hand vacuum draws and credits")
+	var changed := false
+	for bank in scene.banks.banks:
+		if bank.left < bank.capacity:
+			changed = scene.collected_confetti - before == (bank.capacity - bank.left) * scene.banks.PAPER_PER_LOAD \
+				and bank.view.multimesh.visible_instance_count == bank.live
+			break
+	t.check(changed, "the pile loses exactly the paper that is credited")
+	scene.player_pos = place
+	scene._pitch = 0.09
+	_tap(scene, KEY_V)
+	t.check(scene.get_state().in_vehicle and not scene.world.nozzle.visible, "board nearby collector")
+	var parked := scene.world.collector.position
+	before = scene.collected_confetti
+	_walk(scene, KEY_W, 45)
+	t.check(scene.player_pos.z < parked.z - 3 and scene.world.collector.position == scene.player_pos,
+			"drive the collector")
+	t.check(scene.collected_confetti > before, "automatic wide sweep")
+	_walk(scene, KEY_A, 6)
+	t.check(scene.world.collector.rotation.y > 0.1, "steer left")
+	_walk(scene, KEY_D, 6)
+	_tap(scene, KEY_V)
+	t.check(not scene.get_state().in_vehicle and scene.world.nozzle.visible, "dismount")
+
+
+func _banks(scene: Valley) -> void:
+	var banks := scene.banks
+	var locked := banks.banks[0]
+	var site := scene.world.factories[0]
+	var center := locked.view.position
+	var point := scene.player_pos
+	t.check(banks.collect_area(point, center, 1.0, 180000) == 0,
+		"a ranged cast cannot take workshop paper from outside")
+	t.check(banks.aim(point + Vector3.UP * 1.7, Vector3.UP, 14.0) == Vector3.INF, "sky is never a target")
+	var left := locked.left
+	var eye := center + Vector3.UP * 2.0
+	var aim := banks.aim(eye, Vector3.DOWN, 14.0)
+	t.check(aim.is_finite() and aim.y > center.y, "aim meets the live ridge at its visible height")
+	var taken := banks.collect_area(site.position, aim, 1.0, 180005)
+	t.check(taken == 180000 and (left - locked.left) * banks.PAPER_PER_LOAD == taken,
+		"the last partial packet cannot exceed the skill budget")
+	t.check(locked.live == locked.view.multimesh.visible_instance_count
+			and locked.live == locked.far_view.multimesh.visible_instance_count,
+		"skill cleanup compacts both LOD meshes together")
+	var finish := center + Vector3.RIGHT * 4.0
+	left = locked.left
+	taken = banks.collect_area(site.position, center - Vector3.RIGHT * 4.0, 3.0, 100000000, finish)
+	t.check(taken == left * banks.PAPER_PER_LOAD and not locked.view.visible and not locked.far_view.visible,
+		"Express clears a continuous lane and retires both empty meshes")
+	t.check(not banks.aim(eye, Vector3.DOWN, 14.0).is_finite(), "a depleted mound cannot be cast on again")
+	scene._sale_receipt(15, true)
+	scene._sale_receipt(35, true)
+	t.check(scene._receipt_paid == 50 and "$50" in scene._notice, "rapid automatic sales share one exact receipt")
+
+
+## The machine cuts one circle around the aim, never a lane ahead of the player.
+func _brush(scene: Valley) -> void:
+	var banks := scene.banks
+	var bank = banks.banks[26]
+	var center: Vector3 = bank.view.position
+	var eye := center + Vector3(0, 1.73, 3.0)
+	var hit: Dictionary = banks.strike(eye, eye.direction_to(center + Vector3.UP * 0.2), 6.5)
+	t.check(hit.get("paper", false), "the crosshair meets paper within reach")
+	t.check(banks.strike(eye, Vector3(0, 0.3, -1).normalized(), 6.5).is_empty(), "sky is out of reach")
+	var heights := {}
+	for i in bank.live:
+		heights[bank.slots[i]] = bank.loads[i]
+	var credited: int = banks.pull(eye, eye, hit.at, 20000.0, 1.2)
+	var removed := 0
+	var outside := false
+	for cell: int in heights:
+		var i: int = bank.at[cell]
+		var now: int = bank.loads[i] if i >= 0 else 0
+		removed += heights[cell] - now
+		if now < heights[cell]:
+			var half: int = bank.span / 2
+			var spot := center + Vector3(cell % bank.span - half, 0, cell / bank.span - half) * banks._pitch
+			outside = outside or Vector2(spot.x - hit.at.x, spot.z - hit.at.z).length() > 1.2 + banks._pitch
+	t.check(credited > 0 and removed * banks.PAPER_PER_LOAD == credited and not outside,
+		"one pull credits exactly the paper missing from its circle")
+	var ok := true
+	for i in bank.live:
+		ok = ok and bank.at[bank.slots[i]] == i
+	t.check(ok, "surviving stacks keep their own places")
+
+
+func _service_shop(scene: Valley) -> void:
+	var arrival := scene.player_pos
+	scene.player_pos = scene.Layout.SERVICE + Vector3(0, 0, 2.0)
+	scene.cash = 1_000
+	_tap(scene, KEY_E)
+	var panel := scene.hud.find_child("TourShop", true, false)
+	if t.check(panel != null and scene.get_state().shopping, "E opens the Grand Tour shop"):
+		var motor := panel.find_child("Upgrade_motor", true, false) as Button
+		var before_cash: int = scene.get_state().cash
+		var before_power := scene.tour.power()
+		var price := scene.tour.upgrade_cost("motor")
+		motor.pressed.emit()
+		t.check(not scene.get_state().shopping and scene.tour.motor == 1
+				and scene.get_state().cash == before_cash - price and scene.tour.power() > before_power,
+				"Motor purchase debits Tour cash and raises the vacuum power")
+	_tap(scene, KEY_E)
+	_tap(scene, KEY_ESCAPE)
+	t.check(not scene.get_state().shopping and not scene.hud.paused, "Esc closes supplies and resumes cleaning")
+	_tap(scene, KEY_E)
+	_tap(scene, KEY_E)
+	t.check(not scene.get_state().shopping, "E closes supplies cleanly")
+	scene.player_pos = arrival
+
+
+func _clear_mill(scene: Valley, site: Mill, ordinal: int) -> void:
+	# Stage only the approach. Walk through the gate and between both props using real key events.
+	scene.player_pos = site.position + Mill.DOOR
+	_walk(scene, KEY_W, 81)
+	_walk(scene, KEY_A, 34)
+	t.check(scene.hud.prompt.contains("Take Dynamite"), "trunk prompt %d" % ordinal)
+	_tap(scene, KEY_E)
+	t.check(scene.get_state().carrying_dynamite and site.taken and not site.star.visible,
+			"take dynamite %d" % ordinal)
+	_tap(scene, KEY_E)
+	t.check(scene.phase == "explore", "cannot plant at trunk")
+	_walk(scene, KEY_D, 79)
+	_walk(scene, KEY_W, 47)
+	t.check(scene.hud.prompt.contains("Rig") or scene.hud.prompt.contains("Plant") or scene.hud.prompt.contains("Core"),
+			"core prompt %d" % ordinal)
+	_tap(scene, KEY_E)
+	t.check(scene.get_state().arming_factory == site.index, "open timing ring %d" % ordinal)
+	var hand := Hand.new()
+	var down := false
+	for _step in 1200:
+		if site.armed:
+			break
+		var want := hand.wants(scene._lock, 1.0 / 60.0)
+		if want != down:
+			_key(scene, KEY_E, want)
+			down = want
+		_ticks(scene, 1)
+	_key(scene, KEY_E, false)
+	t.check(site.armed and not scene.get_state().carrying_dynamite and scene.get_state().factories_armed == ordinal,
+			"armed workshop %d" % ordinal)
+
+
+func _blast_mix(scene: Valley) -> void:
+	var sfx := scene.audio
+	var original := sfx.volume
+	var voice := AudioStreamPlayer.new()
+	sfx.add_child(voice)
+	sfx._local_voices.append(voice)
+	sfx.set_volume(0.75)
+	var nominal := voice.volume_db
+	sfx.set_voice_active(true, 0.035)
+	t.check(voice.volume_db < nominal and voice.volume_db > nominal - 10.0,
+			"an active blast fades under speech without a volume jump")
+	sfx.set_voice_active(true, 0.050)
+	var quiet := voice.volume_db
+	t.check(quiet < nominal - 10.0 and quiet > nominal - 18.0,
+			"detonator leaves room for a voice while retaining the impact")
+	sfx.set_volume(0.5)
+	sfx._play_local(sfx._tone(0.1, 72, 28, 0.0))
+	t.check(is_equal_approx(voice.volume_db, quiet + linear_to_db(0.5 / 0.75)),
+			"master changes and newly triggered blasts respect the current speech mix")
+	sfx.set_voice_active(false, 0.1)
+	t.check(voice.volume_db < linear_to_db(0.5) and voice.volume_db > quiet + linear_to_db(0.5 / 0.75),
+			"the sunset swell recovers gradually between lines")
+	sfx.set_volume(0.0)
+	sfx.set_voice_active(false, 0.5)
+	t.check(not voice.playing and voice.volume_db <= -79.9, "master mute survives release")
+	sfx.set_volume(original)
+	t.check(is_equal_approx(voice.volume_db, linear_to_db(original)), "original gain returns after speech")
+	sfx._local_voices.clear()
+	voice.free()
+
+
+func _slam_detonator(scene: Valley) -> void:
+	t.check(scene.get_state().detonator_ready, "master detonator ready after 4 armed mills")
+	scene.player_pos = scene.Layout.SQUARE + Vector3(0.0, 0.0, 2.2)
+	_ticks(scene, 1)
+	t.check(scene.hud.prompt.contains("Detonator"), "master detonator prompt")
+	var before := scene.collected_confetti
+	if scene.shots() < Valley.FULL_SHOTS:
+		_tap(scene, KEY_E)
+		t.check(scene.phase == "explore", "too few shots are named first")
+	_tap(scene, KEY_E)
+	t.check(scene.phase == "chain", "master plunger starts chain blast")
+	for _step in 360:
+		_ticks(scene, 1)
+		if scene.phase == "sunset":
+			break
+	t.check(scene.phase == "sunset" and scene.factories_destroyed == 4
+			and scene.collected_confetti == mini(Valley.LIMIT, before + 4 * Valley.BLAST_PAPER),
+			"chain blast destroys all four mills and awards payout")
+
+
+func _finish(scene: Valley, events: Array[int], reveal_ticks := 117) -> void:
+	t.check(scene.phase == "sunset" and scene.world.sun.visible, "last blast raises sun")
+	var final := scene.collected_confetti
+	t.check(final > 0 and scene.factories_destroyed == 4, "paper for the fight")
+	_ticks(scene, reveal_ticks)
+	t.check(scene.phase == "blackout" and not scene.world.visible, "cut to black")
+	_ticks(scene, 239)
+	t.check(events.is_empty() and scene.hud.blackout > 3.9, "full awakening before callback")
+	_ticks(scene, 1)
+	_ticks(scene, 60)
+	t.check(scene.phase == "complete" and events.size() == 1 and events[0] == final,
+			"exactly one blackout_complete with final count")
+
+
+func _run() -> void:
+	for low: bool in [false, true]:
+		var scene := _open(low, 1200)
+		var events: Array[int] = []
+		scene.blackout_complete.connect(func(total: int) -> void: events.append(total))
+		_controls(scene)
+		_service_shop(scene)
+		var ordinal := 0
+		for i: int in [0, 2, 3, 1]:
+			ordinal += 1
+			_clear_mill(scene, scene.world.factories[i], ordinal)
+		_slam_detonator(scene)
+		_finish(scene, events, 219)
+		scene.free()
+		await process_frame
+	var hook := _open(true, 0)
+	_blast_mix(hook)
+	_brush(hook)
+	_banks(hook)
+	var done: Array[int] = []
+	hook.blackout_complete.connect(func(total: int) -> void: done.append(total))
+	hook.trigger_test_detonate_all()
+	hook.trigger_test_detonate_all()
+	_finish(hook, done)
+	hook.free()
+	await process_frame
+	var lobby := _open(true, 0)
+	var exits: Array[bool] = []
+	lobby.exit_to_lobby.connect(func() -> void: exits.append(true))
+	_tap(lobby, KEY_ESCAPE)
+	lobby.hud.lobby_requested.emit()
+	t.check(exits.size() == 1 and lobby.phase == "exit", "Return to Lobby exits once")
+	lobby.free()
+	t.finish(self)
