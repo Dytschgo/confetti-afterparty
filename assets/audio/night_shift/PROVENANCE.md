@@ -36,3 +36,13 @@ Nick (`i7oCeRHIZbW2A6cmVWY9`), English Eleven v4, Creative Studio flow `0529kyuJ
 |---|---|---|---|---|
 | `garden_bloom.mp3` | [softly, moved, almost to himself] Leave the petals. Just for a minute. | aWvHL23hVLATEeo7zwEP | Ieyx8SVWfuYrsmMEqb94 | −21.9 / −2.6 |
 | `arena_encore.mp3` | [low, weary, deadpan] I just did that bit. | X4lHsWvuDRnAoYbByIOh | ZslHNaKoVTOeMcTS7Nt3 | −23.1 / −3.0 |
+
+## Neon Arena first encore · 25 December 2026
+
+Nick (`i7oCeRHIZbW2A6cmVWY9`), English Eleven v4, Creative Studio flow `S2iTTGyKaZLVCFmQMkWX`. The first cannon shot now queues this protest in place of `arena_encore.mp3`. David [answers](../narrator/PROVENANCE.md#neon-arena-first-encore--25-december-2026) once Nick has finished. Of two takes, the first put the sharper stress on “hell”.
+
+| File | Prompt | Selected generation | Other take | Final LUFS / dBTP |
+|---|---|---|---|---|
+| `encore_protest.mp3` · 2.72 s | [low, indignant, snapping] What the hell? I just cleaned that! | eNkTjUC9E8j1TA1VAy6Y | FXjVMteF6NdOKApW8S4G | −21.11 / −4.56 |
+
+The voice-bank script applied two-pass FFmpeg normalization targeting −20.5 LUFS and −2.5 dBTP. Mono 44.1 kHz MP3, 128 kbps, looping disabled.

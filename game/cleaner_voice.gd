@@ -81,6 +81,7 @@ const STORY := {
 	&"story_winter": "Snow indoors. Only it's paper. Somebody's making this stuff.",
 	&"story_ocean": "This much cargo? Somebody's shipping it in.",
 	&"story_neon": "No crowd throws this much. Somebody's supplying 'em.",
+	&"encore_protest": "What the hell? I just cleaned that!",
 	&"story_foundry": "Furnaces. Somebody's pressing this stuff fresh.",
 	&"story_orbital": "Even the planets are littered. That's some reach.",
 	&"story_tidal": "Tide keeps bringing more. From where?",

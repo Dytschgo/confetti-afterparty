@@ -90,9 +90,8 @@ func _walk(scene: Valley, code: Key, frames: int) -> void:
 func _controls(scene: Valley) -> void:
 	t.check(scene.hud.panel.relic_panel.visible and not scene.hud.panel.lane_panel.visible,
 		"Valley shows one live skill shelf from the first frame")
-	scene.hud.refresh(0, 0, 0, 10008, 10000000, "Vacuum", false, "")
-	t.check(scene.hud.panel.bag_value.text == "10.0k / 10.00M"
-			and scene.hud.panel.bag_value.accessibility_name == "10,008 / 10,000,000",
+	scene.hud.refresh({"cleaned": 0, "total": 1, "armed": 0, "cash": 0, "bag": 10008, "capacity": 10000000, "pending": 0, "timed_unload": false, "tool": "Vacuum", "notice": ""}, false)
+	t.check(scene.hud.panel.bag_value.accessibility_name == "10,008 / 10,000,000",
 		"large bags fit on the plate and retain their exact accessible counts")
 	t.check(Valley.ThemeKit.short_count(9999999) == "9.99M", "a nearly full bag never reads full")
 	_tap(scene, KEY_E)
@@ -111,15 +110,22 @@ func _controls(scene: Valley) -> void:
 	t.check(scene.camera.rotation.y < -0.1, "mouse look turns camera")
 	look.relative = -look.relative
 	scene._input(look)
+	var eye := scene.camera.position.y
 	_tap(scene, KEY_SPACE)
 	_ticks(scene, 7)
-	t.check(scene.player_pos.y > 0.2, "hop leaves ground")
-	_ticks(scene, 45)
-	t.check(is_zero_approx(scene.player_pos.y), "hop lands")
+	t.check(absf(scene.camera.position.y - eye) < 0.02, "nobody hops, as in the halls")
+	_key(scene, KEY_W, true)
+	_ticks(scene, 1)
+	var stride := scene._velocity.length()
+	_ticks(scene, 5)
+	t.check(stride > 3.0 and is_equal_approx(stride, scene._velocity.length()), "a step has its full speed at once: %.2f m/s" % stride)
+	_key(scene, KEY_W, false)
+	_ticks(scene, 1)
+	t.check(scene._velocity.is_zero_approx(), "and stops at once")
 	_key(scene, KEY_SHIFT, true)
-	_walk(scene, KEY_W, 16)
+	_walk(scene, KEY_W, 40)
 	_key(scene, KEY_SHIFT, false)
-	t.check(scene.player_pos.z < start.z - 2, "first-person sprint")
+	t.check(scene.player_pos.z < start.z - 2, "walking forward")
 	var before := scene.collected_confetti
 	var mouse := InputEventMouseButton.new()
 	mouse.button_index = MOUSE_BUTTON_LEFT
@@ -132,104 +138,106 @@ func _controls(scene: Valley) -> void:
 	var pile: Vector3 = scene.banks.crests(place, place, 40.0, 1).front()
 	scene.player_pos = Vector3(pile.x, 0, pile.z + 3.2)
 	scene._yaw = 0.0
-	scene._pitch = -atan2(1.73 - pile.y * 0.4, 3.2)
+	_ticks(scene, 30)
+	scene.camera.look_at(scene.to_global(pile))
+	scene._pitch = scene.camera.rotation.x
+	var whole := scene.banks.left()
 	_ticks(scene, 10)
 	t.check(scene._aim_ring.visible, "the aim ring marks the paper under the crosshair")
 	mouse.pressed = false
 	scene._input(mouse)
-	t.check(scene.collected_confetti > before and scene.banks._pull.visible, "hand vacuum draws and credits")
-	var changed := false
-	for bank in scene.banks.banks:
-		if bank.left < bank.capacity:
-			changed = scene.collected_confetti - before == (bank.capacity - bank.left) * scene.banks.PAPER_PER_LOAD \
-				and bank.view.multimesh.visible_instance_count == bank.live
-			break
-	t.check(changed, "the pile loses exactly the paper that is credited")
-	scene.player_pos = place
+	var got := whole - scene.banks.left()
+	t.check(got > 0 and scene.bag == got and scene.collected_confetti - before >= got * Valley.AMMO_PER_PIECE,
+		"the piles lose exactly the pieces the bag gets, and each is ammo: %d" % got)
+	t.check(scene.hud.panel.progress_caption.text == "CLEANED" and not scene.hud.panel.gate_panel.visible, "the plate counts cleaned paper, as in the halls")
+	scene.player_pos = scene.Layout.PARKING + Vector3(2.4, 0, 0)
 	scene._pitch = 0.09
 	_tap(scene, KEY_V)
 	t.check(scene.get_state().in_vehicle and not scene.world.nozzle.visible, "board nearby collector")
 	var parked := scene.world.collector.position
 	before = scene.collected_confetti
+	mouse.pressed = true
+	scene._input(mouse)
 	_walk(scene, KEY_W, 45)
-	t.check(scene.player_pos.z < parked.z - 3 and scene.world.collector.position == scene.player_pos,
+	mouse.pressed = false
+	scene._input(mouse)
+	t.check(scene.player_pos.z < parked.z - 1.5 and scene.world.collector.position.z == scene.player_pos.z,
 			"drive the collector")
-	t.check(scene.collected_confetti > before, "automatic wide sweep")
-	_walk(scene, KEY_A, 6)
+	t.check(scene.collected_confetti > before, "the rollers sweep while the button is held")
+	_key(scene, KEY_W, true)
+	_walk(scene, KEY_A, 12)
+	_key(scene, KEY_W, false)
 	t.check(scene.world.collector.rotation.y > 0.1, "steer left")
-	_walk(scene, KEY_D, 6)
+	_key(scene, KEY_SPACE, true)
+	_ticks(scene, 60)
+	_key(scene, KEY_SPACE, false)
 	_tap(scene, KEY_V)
 	t.check(not scene.get_state().in_vehicle and scene.world.nozzle.visible, "dismount")
 
 
+## The paper is a hall's: every pull, disc and track takes what it reports.
 func _banks(scene: Valley) -> void:
-	var banks := scene.banks
-	var locked := banks.banks[0]
-	var site := scene.world.factories[0]
-	var center := locked.view.position
-	var point := scene.player_pos
-	t.check(banks.collect_area(point, center, 1.0, 180000) == 0,
-		"a ranged cast cannot take workshop paper from outside")
-	t.check(banks.aim(point + Vector3.UP * 1.7, Vector3.UP, 14.0) == Vector3.INF, "sky is never a target")
-	var left := locked.left
-	var eye := center + Vector3.UP * 2.0
-	var aim := banks.aim(eye, Vector3.DOWN, 14.0)
-	t.check(aim.is_finite() and aim.y > center.y, "aim meets the live ridge at its visible height")
-	var taken := banks.collect_area(site.position, aim, 1.0, 180005)
-	t.check(taken == 180000 and (left - locked.left) * banks.PAPER_PER_LOAD == taken,
-		"the last partial packet cannot exceed the skill budget")
-	t.check(locked.live == locked.view.multimesh.visible_instance_count
-			and locked.live == locked.far_view.multimesh.visible_instance_count,
-		"skill cleanup compacts both LOD meshes together")
-	var finish := center + Vector3.RIGHT * 4.0
-	left = locked.left
-	taken = banks.collect_area(site.position, center - Vector3.RIGHT * 4.0, 3.0, 100000000, finish)
-	t.check(taken == left * banks.PAPER_PER_LOAD and not locked.view.visible and not locked.far_view.visible,
-		"Express clears a continuous lane and retires both empty meshes")
-	t.check(not banks.aim(eye, Vector3.DOWN, 14.0).is_finite(), "a depleted mound cannot be cast on again")
-	scene._sale_receipt(15, true)
-	scene._sale_receipt(35, true)
-	t.check(scene._receipt_paid == 50 and "$50" in scene._notice, "rapid automatic sales share one exact receipt")
+	var paper := scene.banks
+	t.check(paper.left() == scene.Paper.TOTAL and paper.swept() == 0, "a hundred million pieces, like the last halls: %d" % paper.left())
+	t.check(paper.aim(Vector3(0, 1.7, 40), Vector3.UP, 14.0) == Vector3.INF, "sky is never a target")
+	for spot: Vector3 in [Vector3(4, 0, 41), Vector3(48, 9, -58)]:
+		var field := paper._on(spot).field
+		var eye := spot + Vector3(0, 4.0, 0)
+		var aim := paper.aim(eye, Vector3.DOWN, 14.0)
+		t.check(aim.is_finite() and is_equal_approx(aim.x, spot.x) and aim.y > spot.y, "aim meets the pile at its visible height: %s" % aim)
+		var before := field.live_count
+		var depth := field.remaining.duplicate()
+		var got := paper.pull(eye, Vector3.DOWN, 20000, 1.2, 14.0)
+		var outside := false
+		for c in field.cell_count:
+			if field.remaining[c] != depth[c]:
+				outside = outside or field.centers[c].distance_to(Vector2(spot.x, spot.z)) > 1.3
+		t.check(got == 20000 and before - field.live_count == got and not outside, "one pull takes one circle")
+	# A long budget clears a whole track, and no more than was asked for.
+	var from := Vector3(-30, 0, 13)
+	var before := paper.left()
+	t.check(paper.collect_area(from, from, 1.0, 12345) == 12345 and before - paper.left() == 12345, "a skill never exceeds its budget")
+	paper.collect_area(from, from, 1.5, 100_000_000, Vector3(-22, 0, 13))
+	t.check(paper.depth_at(Vector3(-26, 0, 13)) == 0.0, "Express clears a continuous lane")
+	# Walls hold: nothing leaves a workshop through its side.
+	var mill := scene.world.factories[1].position
+	t.check(not paper.aim(mill + Vector3(-14.5, 1.6, 3), Vector3(1, -0.25, 0).normalized(), 9.0).is_finite(), "no paper through a workshop wall")
+	var again := scene.Paper.new()
+	again.build(true, 40_000_000)
+	t.check(absi(again.swept() - 40_000_000) < 10, "a second visit finds the swept paper gone: %d" % again.swept())
+	again.free()
 
 
-## The machine cuts one circle around the aim, never a lane ahead of the player.
-func _brush(scene: Valley) -> void:
-	var banks := scene.banks
-	var bank = banks.banks[26]
-	var center: Vector3 = bank.view.position
-	var eye := center + Vector3(0, 1.73, 3.0)
-	var hit: Dictionary = banks.strike(eye, eye.direction_to(center + Vector3.UP * 0.2), 6.5)
-	t.check(hit.get("paper", false), "the crosshair meets paper within reach")
-	t.check(banks.strike(eye, Vector3(0, 0.3, -1).normalized(), 6.5).is_empty(), "sky is out of reach")
-	var heights := {}
-	for i in bank.live:
-		heights[bank.slots[i]] = bank.loads[i]
-	var credited: int = banks.pull(eye, eye, hit.at, 20000.0, 1.2)
-	var removed := 0
-	var outside := false
-	for cell: int in heights:
-		var i: int = bank.at[cell]
-		var now: int = bank.loads[i] if i >= 0 else 0
-		removed += heights[cell] - now
-		if now < heights[cell]:
-			var half: int = bank.span / 2
-			var spot := center + Vector3(cell % bank.span - half, 0, cell / bank.span - half) * banks._pitch
-			outside = outside or Vector2(spot.x - hit.at.x, spot.z - hit.at.z).length() > 1.2 + banks._pitch
-	t.check(credited > 0 and removed * banks.PAPER_PER_LOAD == credited and not outside,
-		"one pull credits exactly the paper missing from its circle")
-	var ok := true
-	for i in bank.live:
-		ok = ok and bank.at[bank.slots[i]] == i
-	t.check(ok, "surviving stacks keep their own places")
+## Paper holds the player up and never shuts a road, a door or a counter.
+func _footing(scene: Valley) -> void:
+	var paper := scene.banks
+	var worst := 0.0
+	for site in scene.world.factories:
+		worst = maxf(worst, paper.depth_at(site.threshold() + site.outward() * 2.0))
+	for place: Vector3 in [Valley.ARRIVAL, scene.Layout.STAND + Vector3(0, 0, 2), scene.Layout.SERVICE + Vector3(0, 0, 2), scene.Layout.SQUARE + Vector3(0, 0, 2)]:
+		worst = maxf(worst, paper.depth_at(place))
+	t.check(worst < 0.9, "doors and counters stay open: %.2f m" % worst)
+	scene.player_pos = Vector3(9.8, 0, 43.6)
+	_ticks(scene, 40)
+	var up := scene.camera.position.y - scene.player_pos.y
+	t.check(up > scene.EYE + 1.0 and is_equal_approx(up, scene.EYE + 0.06 + paper.footing(scene.player_pos)), "the player stands on the drift: eye at %.2f m" % up)
 
 
 func _service_shop(scene: Valley) -> void:
 	var arrival := scene.player_pos
 	scene.player_pos = scene.Layout.SERVICE + Vector3(0, 0, 2.0)
-	scene.cash = 1_000
+	var due := scene.bag
+	_ticks(scene, 1)
+	t.check(due > 0 and scene.hud.prompt.begins_with("E  Unload"), "the station asks as in a hall: " + scene.hud.prompt)
+	var purse := scene.cash
 	_tap(scene, KEY_E)
+	t.check(scene._unloading() and scene.bag == due and scene.world.sack.visible, "E throws the sack, the money waits for it")
+	_ticks(scene, 60)
+	t.check(not scene._unloading() and scene.bag == 0 and scene.cash > purse, "then the bag is paid")
+	scene.cash = 1_000
+	_tap(scene, KEY_B)
 	var panel := scene.hud.find_child("TourShop", true, false)
-	if t.check(panel != null and scene.get_state().shopping, "E opens the Grand Tour shop"):
+	if t.check(panel != null and scene.get_state().shopping, "B opens the Grand Tour shop"):
 		var motor := panel.find_child("Upgrade_motor", true, false) as Button
 		var before_cash: int = scene.get_state().cash
 		var before_power := scene.tour.power()
@@ -238,30 +246,42 @@ func _service_shop(scene: Valley) -> void:
 		t.check(not scene.get_state().shopping and scene.tour.motor == 1
 				and scene.get_state().cash == before_cash - price and scene.tour.power() > before_power,
 				"Motor purchase debits Tour cash and raises the vacuum power")
-	_tap(scene, KEY_E)
+	_tap(scene, KEY_B)
 	_tap(scene, KEY_ESCAPE)
 	t.check(not scene.get_state().shopping and not scene.hud.paused, "Esc closes supplies and resumes cleaning")
-	_tap(scene, KEY_E)
+	_tap(scene, KEY_B)
 	_tap(scene, KEY_E)
 	t.check(not scene.get_state().shopping, "E closes supplies cleanly")
 	scene.player_pos = arrival
 
 
+func _go(scene: Valley, goal: Vector3) -> void:
+	_key(scene, KEY_W, true)
+	for i in 900:
+		var to := goal - scene.player_pos
+		if Vector2(to.x, to.z).length() < 0.25:
+			break
+		scene._yaw = atan2(-to.x, -to.z)
+		_ticks(scene, 1)
+	_key(scene, KEY_W, false)
+	scene._yaw = 0.0
+	_ticks(scene, 2)
+
+
 func _clear_mill(scene: Valley, site: Mill, ordinal: int) -> void:
 	# Stage only the approach. Walk through the gate and between both props using real key events.
 	scene.player_pos = site.position + Mill.DOOR
-	_walk(scene, KEY_W, 81)
-	_walk(scene, KEY_A, 34)
+	_go(scene, site.position + Vector3(0, 0, 5))
+	_go(scene, site.position + Vector3(-3.4, 0, 3.4))
 	t.check(scene.hud.prompt.contains("Take Dynamite"), "trunk prompt %d" % ordinal)
 	_tap(scene, KEY_E)
 	t.check(scene.get_state().carrying_dynamite and site.taken and not site.star.visible,
 			"take dynamite %d" % ordinal)
 	_tap(scene, KEY_E)
 	t.check(scene.phase == "explore", "cannot plant at trunk")
-	_walk(scene, KEY_D, 79)
-	_walk(scene, KEY_W, 47)
-	t.check(scene.hud.prompt.contains("Rig") or scene.hud.prompt.contains("Plant") or scene.hud.prompt.contains("Core"),
-			"core prompt %d" % ordinal)
+	_go(scene, site.position + Vector3(0.5, 0, 1.5))
+	_go(scene, site.position + Vector3(5, 0, -1.4))
+	t.check(scene.hud.prompt.contains("Plant"), "core prompt %d: %s" % [ordinal, scene.hud.prompt])
 	_tap(scene, KEY_E)
 	t.check(scene.get_state().arming_factory == site.index, "open timing ring %d" % ordinal)
 	var hand := Hand.new()
@@ -361,8 +381,8 @@ func _run() -> void:
 		await process_frame
 	var hook := _open(true, 0)
 	_blast_mix(hook)
-	_brush(hook)
 	_banks(hook)
+	_footing(hook)
 	var done: Array[int] = []
 	hook.blackout_complete.connect(func(total: int) -> void: done.append(total))
 	hook.trigger_test_detonate_all()

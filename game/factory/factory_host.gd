@@ -152,8 +152,23 @@ func _notification(what: int) -> void:
 		_save_settings()
 
 
+## Where the player is now, for the door in the Lobby. Written when they leave.
+func _note_place(place: int) -> void:
+	if _campaign_journey != null:
+		_campaign_journey.last_finale = place
+		_settings_dirty = true
+
+
+## The hall to go back to, for the menus. Empty without one.
+func _hall_title() -> String:
+	if _campaign_journey == null or not _campaign_return or _campaign_journey.last_hall() == 0:
+		return ""
+	return _campaign_journey.title(_campaign_journey.last_hall())
+
+
 func _start_valley(starting_confetti: int) -> void:
 	_clear_active()
+	_note_place(Journey.WORKS)
 	Controls.scope = "rooms"
 	var valley := Valley.new()
 	if _campaign_journey:
@@ -164,6 +179,7 @@ func _start_valley(starting_confetti: int) -> void:
 	valley.exit_to_lobby.connect(_return_to_lobby)
 	valley.leave_requested.connect(_leave_game)
 	valley.hud.settings = _settings
+	valley.hud.hall = _hall_title()
 	valley.hud.setting_changed.connect(_setting_changed)
 	_active = valley
 	await Card.beat("valley", true)
@@ -312,6 +328,7 @@ func _make_boss(confetti_ammo: int) -> Node3D:
 		boss.losses = int(_campaign_journey.proprietor.get("losses", 0))
 		boss.crown_waits = not _campaign_journey.boss_defeated
 	boss.settings = _settings
+	boss.last_hall = _hall_title()
 	boss.fight_lost.connect(_on_fight_lost)
 	boss.setting_changed.connect(_setting_changed)
 	boss.set_audio_preferences(_volume, _cleaner_gain, _narrator_gain, _subtitles)
@@ -327,6 +344,7 @@ func _make_boss(confetti_ammo: int) -> Node3D:
 func _start_boss(confetti_ammo: int) -> void:
 	_finish_avatar_load()
 	_clear_active()
+	_note_place(Journey.FIGHT)
 	Controls.scope = "fight"
 	if _staged_boss:
 		_active = _staged_boss
@@ -387,6 +405,11 @@ func _persist_victory(summary: Dictionary) -> void:
 
 
 func _return_to_lobby() -> void:
+	_return_to(0)
+
+
+## The Lobby, or a hall the player has been in.
+func _return_to(room: int) -> void:
 	if _switching:
 		return
 	_switching = true
@@ -399,21 +422,37 @@ func _return_to_lobby() -> void:
 		# here used to freeze the victory menu for several seconds.
 		var journey := _campaign_journey if _campaign_journey != null else _open_campaign_journey()
 		if journey != null:
-			if journey.current != 0:
-				journey.travel(0)
-			if journey.current == 0 and journey.hotel.room == 0:
+			if room and journey.current == room:
+				journey.last_finale = 0
+			elif journey.current != 0:
+				journey.travel(0, {}, false, journey.last_finale)
+			if room and journey.current != room:
+				journey.travel(room)
+			if journey.current == 0:
+				room = 0 # The way to the hall could not be saved.
+			if journey.current == room and (room >= 2 or journey.hotel.room == 0):
+				if room >= 2:
+					journey.audio.opening = true
 				get_tree().set_meta("journey_session", journey)
 				if _victory_save_failed:
 					get_tree().set_meta("factory_notice", "Victory could not be saved — check your save folder.")
 				elif _valley_save_failed and not journey.valley_cleared and not journey.boss_defeated:
 					get_tree().set_meta("factory_notice", "The Confetti Works checkpoint could not be saved.")
+				if room >= 2:
+					Card.go(get_tree(), Card.HALL, room)
+					return
 	Card.go(get_tree(), Card.HOTEL, 0)
 
 
-## Main menu or Quit game. The campaign is opened again from its save, just as
+## Main menu, Quit game or the last hall. The campaign is opened again from its save, just as
 ## it is when the player leaves from a hall.
 func _leave_game(id: String) -> void:
 	if _switching:
+		return
+	if id == "hall":
+		if _victory_save_failed:
+			_persist_victory(_active._victory_summary)
+		_return_to(_campaign_journey.last_hall())
 		return
 	_switching = true
 	if _victory_save_failed:

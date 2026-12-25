@@ -36,7 +36,10 @@ func _wave(where: String, wave: int) -> bool:
 	if not await _sweep_to(int(g.field.total*g.field.recipe.trigger(wave)),where):
 		return false
 	await _look(Vector2(0,7.5),Vector3(0,1.5,0))
-	if not t.check(await _until(func() -> bool: return g.deliveries.active() and g.field.released == wave+1,8),"%s: delivery %d starts" % [where,wave+1]):
+	# The arena's second encore waits for the first light and its pot.
+	if not g.deliveries.show_node.ready_for(wave) and not await _sweep_to(0,where):
+		return false
+	if not t.check(await _until(func() -> bool: return g.deliveries.active() and g.field.released == wave+1,12),"%s: delivery %d starts" % [where,wave+1]):
 		return false
 	var held: int = maxi(1,g.field.held_count)
 	var after: int = 0 # still held back for the deliveries after this one

@@ -56,28 +56,14 @@ func _edge(m: C, a: Vector3, b: Vector3) -> void:
 	m.strip(a+inside*.252+Y*.001,b+inside*.252+Y*.001,.018,C.BRONZE)
 	a += outer
 	b += outer
-	m.beam(a+Y*.066,b+Y*.066,.192,rail,.133)
-	m.beam(a+Y*.137,b+Y*.137,.197,C.GOLD,.027)
-	m.beam(a+Y*.791,b+Y*.791,.079,C.BRONZE,.059)
-	m.beam(a+Y*.842,b+Y*.842,.107,C.GOLD,.059)
-	m.beam(a+Y*.875,b+Y*.875,.066,C.EDGE,.016)
-	m.beam(a+Y*.324,b+Y*.324,.038,rail)
+	_rails(m,a,b,rail)
 	var count := maxi(1,ceili(length/1.54))
 	for j in count:
 		var foot := a.lerp(b,float(j)/count)
 		var lamp := j%3==0 and length>.96
 		if absf(absf(foot.x)-12.0)<.27 and minf(absf(foot.z),absf(foot.z+4.0))<.4:
 			lamp = false
-		var tint := C.IVORY if west else rail
-		m.rod(foot+Y*.127,foot+Y*.902,.068 if lamp else .041,tint,12 if lamp else 8)
-		for h: float in [.195,.766]:
-			m.disc(foot+Y*h,.095 if lamp else .066,.089,C.GOLD,14 if lamp else 8)
-		if lamp:
-			m.turn(foot,[Vector2(.106,.862),Vector2(.111,.936),Vector2(.071,.982),
-				Vector2(.081,1.042),Vector2(.115,1.073),Vector2(0,1.073)],
-				[C.BRONZE,C.GOLD,C.GREEN,C.EDGE,C.GOLD],18)
-			m.ball(foot+Y*1.178,Vector3.ONE*.134,glow,18,9)
-			m.glow(foot+Y*1.173+inside*.155,along*.513,Y*.531,glow,.24)
+		_post(m,foot,C.IVORY if west else rail,lamp,glow,along,inside)
 		if length/count>.92 and not m.low:
 			for k in range(1,3):
 				var p := foot+along*(length*k/(3.0*count))
@@ -86,6 +72,27 @@ func _edge(m: C, a: Vector3, b: Vector3) -> void:
 		if j%2==0:
 			m.rod(foot-Y*4.15,foot-Y*.89,.178,C.ROCK,8,.313)
 			m.disc(foot-Y*1.14,.379,.144,C.BRONZE,8)
+
+# Curb, middle rail and capped handrail between two feet.
+func _rails(m: C, a: Vector3, b: Vector3, rail: Color) -> void:
+	m.beam(a+Y*.066,b+Y*.066,.192,rail,.133)
+	m.beam(a+Y*.137,b+Y*.137,.197,C.GOLD,.027)
+	m.beam(a+Y*.791,b+Y*.791,.079,C.BRONZE,.059)
+	m.beam(a+Y*.842,b+Y*.842,.107,C.GOLD,.059)
+	m.beam(a+Y*.875,b+Y*.875,.066,C.EDGE,.016)
+	m.beam(a+Y*.324,b+Y*.324,.038,rail)
+
+func _post(m: C, foot: Vector3, tint: Color, lamp: bool, glow := C.PEARL,
+		along := X, inside := Z) -> void:
+	m.rod(foot+Y*.127,foot+Y*.902,.068 if lamp else .041,tint,12 if lamp else 8)
+	for h: float in [.195,.766]:
+		m.disc(foot+Y*h,.095 if lamp else .066,.089,C.GOLD,14 if lamp else 8)
+	if lamp:
+		m.turn(foot,[Vector2(.106,.862),Vector2(.111,.936),Vector2(.071,.982),
+			Vector2(.081,1.042),Vector2(.115,1.073),Vector2(0,1.073)],
+			[C.BRONZE,C.GOLD,C.GREEN,C.EDGE,C.GOLD],18)
+		m.ball(foot+Y*1.178,Vector3.ONE*.134,glow,18,9)
+		m.glow(foot+Y*1.173+inside*.155,along*.513,Y*.531,glow,.24)
 
 func _intarsia(m: C, holes: Array[PackedVector2Array], press: Vector2, crane: Vector2) -> void:
 	# Flush metal ribbon, well below the live seals and paper. The fine
@@ -210,7 +217,11 @@ func _lodge(m: C) -> void:
 			for h: float in [-.307,.307]:
 				m.disc(light+Y*h,.166,.116,C.GOLD,8)
 			m.glow(light+Z*.129,X*.44,Y*.671,C.AMBER,.31)
-		m.beam(X*side*9.66+Z*.033+Y*.817,X*side*9.66+Z*1.292+Y*.817,.108,C.GOLD)
+		# The quay rail turns at a post and runs home to the lodge wall.
+		var turn := X*side*9.66+Z*1.227
+		_rails(m,X*side*9.66,turn,C.GREEN)
+		if side<0:
+			_post(m,turn,C.GREEN,true)
 	for i in 5:
 		var p := Vector3((i-2)*3.715,4.822,.019)
 		m.cast(_court["LodgeWindow"],Transform3D(Basis.IDENTITY,p))
@@ -336,7 +347,8 @@ func _trusses(m: C) -> void:
 			m.beam(p+Y*.154,p+Y*.154+Z*dz,.36,C.GOLD,.051)
 	for x: float in [-12.63,12.63]:
 		for z: float in [-5.726,-4.04,.04]:
-			_pillar(m,Vector3(x,0,z),6.39)
+			# The northern pair stands a step out, clear of the rail beside it.
+			_pillar(m,Vector3(x+signf(x)*(.18 if z<-5.0 else 0.0),0,z),6.39)
 		var end := Vector3(x,6.319,10.534)
 		m.beam(Vector3(signf(x)*9.287,4.734,10.931),end,.32,C.BRONZE)
 		m.beam(Vector3(signf(x)*9.287,6.32,10.931),end,.32,C.GREEN)
@@ -368,12 +380,7 @@ func _wheel_house(m: C) -> void:
 		m.rod(foot+X*.188*side,hub-Z*1.365+X*.188*side,.105,C.BRONZE,9)
 		m.rod(foot,Vector3(3.827*side,2.62,-14.927),.228,C.COPPER,10)
 		var pillar := Vector3(3.139*side,0,-10.644)
-		_pillar(m,pillar,4.736)
-		m.box(Vector3(2.482*side,.444,-10.741),Vector3(1.731,.887,.644),C.GREEN)
-		m.box(Vector3(2.482*side,.902,-10.741),Vector3(1.731,.063,.717),C.GOLD)
-		for j in 4:
-			var x := side*(1.928+j*.343)
-			m.rod(Vector3(x,.082,-10.379),Vector3(x,.809,-10.379),.026,C.BRONZE,6)
+		_pier(m,pillar,4.736,side)
 		m.disc(pillar+Y*4.742,.353,.24,C.GOLD,14)
 		m.disc(pillar+Y*4.914,.241,.149,C.BRONZE,12)
 		# Hot oil lines link the outboard pedestals to the press court.
@@ -388,6 +395,59 @@ func _wheel_house(m: C) -> void:
 		m.disc(p,.061,.06,C.GOLD,8,Z)
 	m.box(Vector3(0,-.517,-10.573),Vector3(6.718,1.026,1.153),C.ROCK)
 	m.box(Vector3(0,-.164,-11.154),Vector3(6.821,.177,.125),C.BRONZE)
+
+# One arch pier beside the forward door. The column stands clear on its own
+# square pedestal. A lower panelled wall, set back, fills the bay between the
+# pedestal and the door casing. The quay rail turns at
+# a lamp post and ends square on the pedestal's front.
+func _pier(m: C, at: Vector3, h: float, side: int) -> void:
+	var top := .96
+	m.box(at-Y*.42,Vector3(.70,.86,.70),C.ROCK)
+	m.box(at+Y*.07,Vector3(.74,.14,.74),C.GREEN)
+	m.box(at+Y*.158,Vector3(.71,.036,.71),C.GOLD)
+	m.box(at+Y*.53,Vector3(.64,.71,.64),C.GREEN)
+	m.box(at+Y*.895,Vector3(.70,.045,.70),C.BRONZE)
+	m.box(at+Y*.939,Vector3(.76,.045,.76),C.GOLD)
+	# A raised frame with a small sun on each face the visitor can see.
+	for face: Vector3 in [Z,X,-X]:
+		var u := Y.cross(face)
+		var p := at+face*.322+Y*.53
+		for s: int in [-1,1]:
+			m.box(p+Y*s*.255,(u.abs()*.46+Y*.026+face.abs()*.022),C.GOLD)
+			m.box(p+u*s*.217,(u.abs()*.026+Y*.51+face.abs()*.022),C.GOLD)
+		m.disc(p,.105,.03,C.BRONZE,18,face)
+		m.disc(p,.078,.044,C.EDGE,18,face)
+	var foot := at+Y*top
+	var rise := h-top
+	m.turn(foot,[Vector2(.27,0),Vector2(.27,.05),Vector2(.235,.075),Vector2(.215,.125),
+		Vector2(.235,.15),Vector2(.20,.19),Vector2(.178,.215),Vector2(.153,rise-.422),
+		Vector2(.226,rise-.294),Vector2(.248,rise-.174),Vector2(.304,rise-.112),
+		Vector2(.304,rise),Vector2(0,rise)],
+		[C.GOLD,C.EDGE,C.BRONZE,C.GOLD,C.EDGE,C.BRONZE,C.GREEN,C.GOLD,C.COPPER,C.EDGE,C.BRONZE,C.GOLD],18)
+	if not m.low:
+		for j in 8:
+			var ray := X.rotated(Y,j*TAU/8)
+			m.rod(foot+ray*.172+Y*.23,foot+ray*.153+Y*(rise-.443),.016,C.TEAL,6)
+	# The bay: from just inside the pedestal to behind the casing's stepped side.
+	var near := 1.60
+	var far := at.x*side-.31
+	var wall := Vector3((near+far)*.5*side,0,at.z-.10)
+	var wide := far-near
+	m.box(wall+Y*.06,Vector3(wide,.12,.44),C.INK)
+	m.box(wall+Y*.40,Vector3(wide,.62,.34),C.GREEN)
+	m.box(wall+Y*.725,Vector3(wide,.04,.40),C.BRONZE)
+	m.box(wall+Y*.765,Vector3(wide,.045,.46),C.GOLD)
+	for s: int in [-1,1]:
+		m.box(wall+Z*.176+Y*(.415+s*.225),Vector3(wide-.16,.024,.022),C.GOLD)
+	for j in 5:
+		var x := wall+X*((j-2)*(wide-.30)/4.0)+Z*.178
+		m.rod(x+Y*.215,x+Y*.615,.020,C.BRONZE,8)
+	# The rail's last turn, from the corner of the paving to the pedestal.
+	var corner := Vector3(3.313*side,0,-10.043)
+	_rails(m,corner,Vector3(corner.x,0,at.z+.33),C.GREEN)
+	if side<0:
+		# To the east the quay rail starts with a lamp post of its own.
+		_post(m,corner,C.GREEN,true)
 
 func _founders_court(m: C) -> void:
 	# The west service arcade follows the outside of the two clipped

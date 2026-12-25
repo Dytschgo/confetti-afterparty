@@ -4,12 +4,17 @@
     python scripts/gpu_run.py -- --script res://verify/focused/room_gallery.gd -- \
         --save-dir=C:/tmp/save --out=C:/tmp/shots --room=7
 
+The game window opens on a Windows desktop of its own that is never shown. It
+cannot come to the front, take the keyboard or hold the mouse of whoever is at
+the PC. There is no switch for a visible window, on purpose.
+
 At most two windows run at once. --exclusive takes both slots, for frame timings
 that must not include another run. Runs are silent (Dummy audio still mixes, so
 bus captures work) unless --audible. The run is killed after --seconds, or
 2 s after the first script error, since a failed script never quits by itself.
 """
-import msvcrt, os, subprocess, sys, tempfile, threading, time
+import ctypes as c, ctypes.wintypes as w
+import msvcrt, os, subprocess, sys, tempfile, threading, time, uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,6 +37,72 @@ def take(name, wait=True):
             time.sleep(0.25)
 
 
+class Startup(c.Structure):
+    _fields_ = [("cb", w.DWORD), ("reserved", w.LPWSTR), ("desktop", w.LPWSTR), ("title", w.LPWSTR)] \
+        + [(n, w.DWORD) for n in "x y width height xcount ycount fill flags".split()] \
+        + [("show", w.WORD), ("size", w.WORD), ("extra", w.LPVOID)] \
+        + [(n, w.HANDLE) for n in ("stdin", "stdout", "stderr")]
+
+
+class Made(c.Structure):
+    _fields_ = [("process", w.HANDLE), ("thread", w.HANDLE), ("pid", w.DWORD), ("tid", w.DWORD)]
+
+
+class Hidden:
+    """A process whose windows live on a desktop nobody sees. Console output comes back in .stdout."""
+
+    def __init__(self, command):
+        user, self.kernel = c.WinDLL("user32", use_last_error=True), c.WinDLL("kernel32", use_last_error=True)
+        user.CreateDesktopW.restype = w.HANDLE
+        user.CreateDesktopW.argtypes = [w.LPCWSTR, w.LPCWSTR, w.LPVOID, w.DWORD, w.DWORD, w.LPVOID]
+        self.kernel.CreateProcessW.argtypes = [w.LPCWSTR, w.LPWSTR, w.LPVOID, w.LPVOID, w.BOOL, w.DWORD,
+            w.LPVOID, w.LPCWSTR, c.POINTER(Startup), c.POINTER(Made)]
+        self.kernel.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+        self.kernel.GetExitCodeProcess.argtypes = [w.HANDLE, c.POINTER(w.DWORD)]
+        # On a hidden desktop alone, a game that captures the mouse still limits the real
+        # one. The game inherits this session without the right to do that (0x0010).
+        user.OpenWindowStationW.restype = w.HANDLE
+        user.OpenWindowStationW.argtypes = [w.LPCWSTR, w.BOOL, w.DWORD]
+        user.SetProcessWindowStation.argtypes = [w.HANDLE]
+        user.GetProcessWindowStation.restype = w.HANDLE
+        full = user.GetProcessWindowStation()
+        self.kernel.SetHandleInformation.argtypes = [w.HANDLE, w.DWORD, w.DWORD]
+        self.kernel.SetHandleInformation(full, 1, 0)
+        self.station = user.OpenWindowStationW("WinSta0", True, 0x037F & ~0x0010)
+        if not self.station:
+            raise c.WinError(c.get_last_error())
+        name = "ConfettiGpu" + uuid.uuid4().hex
+        # Windows removes the desktop when this process and the game have ended.
+        self.desktop = user.CreateDesktopW(name, None, None, 0, 0x01FF, None)
+        if not self.desktop:
+            raise c.WinError(c.get_last_error())
+        read, write = os.pipe()
+        os.set_inheritable(write, True)
+        out, nothing = msvcrt.get_osfhandle(write), open(os.devnull, "rb")
+        os.set_inheritable(nothing.fileno(), True)
+        start, made = Startup(), Made()
+        start.cb, start.desktop, start.flags = c.sizeof(start), name, 0x100  # use the handles below
+        start.stdin, start.stdout, start.stderr = msvcrt.get_osfhandle(nothing.fileno()), out, out
+        if not user.SetProcessWindowStation(self.station):
+            raise c.WinError(c.get_last_error())
+        line = c.create_unicode_buffer(subprocess.list2cmdline(command))
+        ok = self.kernel.CreateProcessW(None, line, None, None, True, 0x08000000, None, None, c.byref(start), c.byref(made))
+        problem = c.get_last_error()
+        os.close(write)
+        nothing.close()
+        if not ok:
+            raise c.WinError(problem)
+        self.process, self.pid = made.process, made.pid
+        self.stdout = open(read, encoding="utf-8", errors="replace")
+
+    def wait(self, seconds):
+        if self.kernel.WaitForSingleObject(self.process, int(seconds * 1000)):
+            raise subprocess.TimeoutExpired("godot", seconds)
+        code = w.DWORD()
+        self.kernel.GetExitCodeProcess(self.process, c.byref(code))
+        return code.value
+
+
 def main():
     args = sys.argv[1:]
     split = args.index("--") if "--" in args else len(args)
@@ -51,8 +122,7 @@ def main():
                 time.sleep(0.25)
     turn.close()
     audio = [] if "--audible" in own else ["--audio-driver", "Dummy"]
-    run = subprocess.Popen([GODOT, "--path", str(ROOT), *audio, *godot],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    run = Hidden([GODOT, "--path", str(ROOT), *audio, *godot])
     failed = threading.Event()
 
     def relay():

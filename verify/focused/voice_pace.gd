@@ -42,6 +42,7 @@ func _test() -> void:
 		print("SUMMARY %d %d %d %.2f %d" % [room,seconds,count,count*60.0/seconds,longest])
 		t.check(count > 0 and longest <= 2 and errors.is_empty(), "place %d pacing %s" % [i,errors])
 	_check_events()
+	_check_encore()
 	_check_ocean()
 	# The dummy device drains the final MP3 on wall time even with fixed FPS.
 	var until := Time.get_ticks_msec()+400
@@ -71,7 +72,8 @@ func _sample(now: float, players: Array) -> void:
 		var guide := room == 0 and id in ["hand_pickup","station_unload","buy_vacuum","vacuum_sweep","vacuum"]
 		var ending := room == 12 and id == "boss_victory"
 		var answer := count == 1 and id == str(TourAudio.ARRIVAL_LINES.get(room-2,""))
-		if gap < 59.999 and not (guide or ending or answer):
+		var encore := room == 5 and id in ["encore_protest","encore_bonus"]
+		if gap < 59.999 and not (guide or ending or answer or encore):
 			errors.append("early remark "+id)
 		ends[player] = end
 		last_end = end
@@ -135,7 +137,7 @@ func _hall(seconds: int) -> void:
 			if tick%20 == 0: a.cleaner.on_collection(a.story.suppresses_ambient())
 		else:
 			if room == 3 and tick == 1850: a.on_hall_event(&"garden_bloom")
-			if room == 5 and tick == 940: a.on_hall_event(&"arena_encore")
+			if room == 5 and tick == 940: a.on_first_encore(tour)
 			if tick == 240: a.on_boost_picked()
 			if tick == 460: a.on_key_found()
 			if tick == 920: a.on_upgrade_bought()
@@ -210,6 +212,73 @@ func _check_events() -> void:
 		t.check(not a.speaking() and a.cleaner.pending_id == &"" and a.pace.optional(),
 			"%s and three simultaneous wins do not play later" % id)
 		host.free()
+
+func _check_encore() -> void:
+	var host := Node.new()
+	root.add_child(host)
+	var a := TourAudio.new()
+	a.setup(host,null,{},a.on_story_line)
+	a.journey = TourAudio.Journey.new()
+	a.journey.collection = true
+	a.journey.hotel = Hotel.Ledger.new()
+	a.voices = TourAudio.Voices.new()
+	host.add_child(a.voices)
+	a.resume()
+	var tour := a.journey.tour
+	tour.stage = 3
+	tour.removed = 1
+	a.enter_room(tour,0,false)
+	var captions := TourAudio.Subtitles.new()
+	host.add_child(captions)
+	var heard: Array[StringName] = []
+	var players := [a.cleaner.speaker,a.story.speaker,a.commentator,a.voices.speaker]
+	ends.clear()
+	# The first shot lands while another player still owns the voice bus.
+	a.start_introduction(tour)
+	var intro_end := a.commentator.stream.get_length()
+	ends[a.commentator] = intro_end
+	var last := intro_end
+	var quiet_until := 0.0
+	var overlap := false
+	var early := false
+	for tick in 1250:
+		var now := tick*STEP
+		_finish(now)
+		if tick in [0,1,150,250,1120]:
+			a.on_first_encore(tour)
+		if tick in [150,190,350,610]:
+			a.on_key_found()
+			a.on_collection(tour,false,false)
+		if tick == 350:
+			a.voices.place(0)
+		if tick == 610:
+			a.on_hall_event(&"arena_encore")
+		a.tick(STEP,tour,7 if tick >= 190 else 0,false,0.75,null,null)
+		if now > last and now < quiet_until and (a.pace.optional() or a.pace.guidance()):
+			early = true
+		for player: AudioStreamPlayer in players:
+			if not player.playing or ends.has(player):
+				continue
+			overlap = overlap or not ends.is_empty() or now < last
+			var id := StringName(player.stream.resource_path.get_file().get_basename())
+			heard.append(id)
+			a.caption_voices(captions,true)
+			print("ENCORE %.2f %.2f %s %s" % [now,now+player.stream.get_length(),captions.speaker.text,captions.line.text])
+			if id == &"encore_protest":
+				t.check(now >= intro_end+TourAudio.VoiceLines.PAIR_BREAK and player == a.cleaner.speaker
+					and captions.visible and captions.speaker.text == "Cleaner" and captions.line.text == a.cleaner.STORY[id],
+					"the cleaner waits for a fresh turn and captions the protest")
+			if id == &"encore_bonus":
+				t.check(now-last >= TourAudio.VoiceLines.ANSWER_GAP and now-last < 3.0 and player == a.story.speaker
+					and captions.visible and captions.speaker.text == "Narrator" and captions.line.text == a.story.STORY[id],
+					"the narrator captions the bonus after the answer gap")
+				quiet_until = now+player.stream.get_length()+a.pace.rest
+			last = now+player.stream.get_length()
+			ends[player] = last
+	t.check(heard == [&"encore_protest",&"encore_bonus"] and not overlap,"one exchange, no overlap or legacy line: %s" % [heard])
+	t.check(quiet_until > 65.0 and not early and a.pace.optional() and a.pace.guidance(),"full quiet interval after the reply")
+	t.check(a.journey.hotel.narrator_seen.has("encore_protest"),"the run remembers the exchange across scene changes")
+	host.free()
 
 func _check_ocean() -> void:
 	var host := Node.new()

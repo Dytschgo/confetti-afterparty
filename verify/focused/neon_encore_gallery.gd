@@ -89,7 +89,7 @@ func _encore(wave: int) -> void:
 	var show = game.deliveries.show_node
 	var length: float = show.seconds(wave)
 	times.clear()
-	var marks := [[-1.9,"count"],[-0.75,"first_shot"],[0.35,"land1"],[length*0.36,"mid"],[length*0.66,"late"],[length-1.1,"last_shot"],[length-0.35,"last_land"]]
+	var marks := [[-4.2,"promise"],[-1.9,"count"],[-0.75,"first_shot"],[0.35,"land1"],[length*0.36,"mid"],[length*0.66,"late"],[length-1.1,"last_shot"],[length-0.35,"last_land"]]
 	for mark: Array in marks:
 		while game.deliveries.active() and show._clock < mark[0]:
 			# Skip the quiet stretches between two pictures.
@@ -129,16 +129,25 @@ func _encore(wave: int) -> void:
 	journey.kit.unload()
 	await _wait(0.9)
 	await _shot("w%d_paid" % wave)
+	await _wait(1.6)
+	await _shot("w%d_paid_in" % wave)
 	# Then the rest, for the whole pot.
-	for part in show.parts:
-		for c: int in part.cells:
+	for i in show.parts.size():
+		for c: int in show.parts[i].cells:
 			if f.remaining[c]:
 				f.live_count -= f.remaining[c]
 				game.tour.removed += f.remaining[c]
 				f.remaining[c] = 0
-	for i in 8:
-		await _wait(0.2)
-	await _shot("w%d_pot" % wave)
+		if i == show.parts.size()/2+1:
+			await _wait(4.0)
+			await _shot("w%d_pot_half" % wave)
+	times.clear()
+	for i in 3:
+		await _wait(0.9)
+		await _shot("w%d_pot%d" % [wave,i])
+	_worst("wave %d payout" % wave)
+	await _wait(2.5)
+	await _shot("w%d_then" % wave)
 
 func _figure() -> void:
 	var lens := Camera3D.new()

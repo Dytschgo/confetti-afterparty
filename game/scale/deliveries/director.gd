@@ -20,7 +20,7 @@ func active() -> bool:
 func tick(delta: float) -> void:
 	var field = host.field
 	if wave < 0:
-		if field.released < field.waves and field.floor_left() <= int(field.total * field.recipe.trigger(field.released)):
+		if field.released < field.waves and show_node.ready_for(field.released) and field.floor_left() <= int(field.total * field.recipe.trigger(field.released)):
 			start()
 		return
 	clock += delta

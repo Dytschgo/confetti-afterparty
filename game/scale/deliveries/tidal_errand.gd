@@ -2,8 +2,9 @@ extends Node3D
 ## The job a tide sets beside its paper. The first tide has none: its wave lines
 ## are the job. The second carries bottles from the liner on its crest: hold the
 ## vacuum on one until it lets go. Before the spring tide closes, shells lie to
-## the left and right between the two fronts. Only one shines at a time, so the way
-## swings from side to side, shorter each time, as the fronts close in. Ahead of the
+## the left and right between the two fronts. One shines at a time, so the way
+## swings from side to side, shorter each time, as the fronts close in. Any shell
+## can be taken at any time: walk through its ring, or draw it in. Ahead of the
 ## ebb a gold trail runs once round the tank: hold the vacuum down and circle.
 ## What the crest reaches is gone. The bonus comes at the end of the job, double
 ## when nothing was missed.
@@ -29,6 +30,11 @@ const FLIGHT := 0.32
 ## does them from afar: how far and how wide the vacuum takes hold of a mark.
 const REACH := 5.0
 const GRASP := 0.85
+## A shell is taken by walking through the ring round it, with the vacuum on or
+## off. It also comes to a running vacuum that only roughly points its way.
+const TOUCH := 1.3
+const SHELL_GRASP := 1.25
+const SHELL_SIZE := 1.25
 ## The trail goes in its own order: only the next few pieces can be swept.
 const NEXT := 5
 const TRAIL_REACH := 4.0
@@ -71,6 +77,8 @@ var _due := false
 var _shell: Mesh
 var _bottle: Mesh
 var _column: Mesh
+var _hoop: Mesh
+var _hoop_ink := StandardMaterial3D.new()
 var _light := ShaderMaterial.new()
 
 func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool) -> void:
@@ -91,6 +99,14 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool) -> void:
 	tube.cap_top = false
 	tube.cap_bottom = false
 	_column = tube
+	var hoop := TorusMesh.new()
+	hoop.outer_radius = TOUCH/SHELL_SIZE-0.25
+	hoop.inner_radius = hoop.outer_radius-0.05
+	hoop.rings = 40
+	hoop.ring_segments = 6
+	_hoop = hoop
+	_hoop_ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_hoop_ink.albedo_color = Color("ffb52e")
 	_light.shader = BEACON
 	_ink.shader = TRAIL
 	_ribbon.name = "GoldTrail"
@@ -101,7 +117,7 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool) -> void:
 ## Everything once in view, so that the shaders compile while the hall opens.
 func rehearse(on: bool) -> void:
 	if on:
-		_put(_shell)
+		_ring(_put(_shell))
 		_put(_bottle)
 		_lay([Vector2(-1,5),Vector2(1,5)],true)
 		for i in items.size():
@@ -137,7 +153,9 @@ func begin(number: int) -> void:
 			total = LANES.size()
 		Front.SPRING:
 			for p: Vector2 in SHELLS:
-				_put(_shell).node.position = Vector3(p.x,_ground(p),p.y)
+				var item := _put(_shell)
+				item.node.position = Vector3(p.x,_ground(p),p.y)
+				_ring(item)
 			total = SHELLS.size()
 			_lay(SHELLS,true)
 		Front.EBB:
@@ -171,6 +189,17 @@ func _put(mesh: Mesh) -> Item:
 	add_child(item.node)
 	items.append(item)
 	return item
+
+## The ring on the floor that takes a shell when it is walked through.
+func _ring(item: Item) -> void:
+	var hoop := MeshInstance3D.new()
+	hoop.name = "Ring"
+	hoop.mesh = _hoop
+	hoop.material_override = _hoop_ink
+	hoop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hoop.position.y = 0.03
+	hoop.scale.y = 0.35
+	item.node.add_child(hoop)
 
 ## A ribbon through these points, in one piece from each to the next or in
 ## dashes of one length.
@@ -252,7 +281,7 @@ func _move(i: int, delta: float) -> void:
 	if item.state == 2:
 		return
 	item.age += delta
-	var size := 1.7 if wave == Front.EAST_TIDE else 1.25
+	var size := 1.7 if wave == Front.EAST_TIDE else SHELL_SIZE
 	if item.state == 1:
 		var t := clampf(item.age/FLIGHT,0.0,1.0)
 		item.node.global_position = item.from.lerp(host.flight_target(),t*t)
@@ -282,19 +311,23 @@ func _move(i: int, delta: float) -> void:
 		return
 	var turn_now := wave != Front.SPRING or i == _first()
 	item.glow.visible = turn_now
-	if turn_now and item.node.visible and drawn(item.node.global_position+Vector3.UP*0.15):
+	if wave == Front.SPRING:
+		if touched(item.node.global_position):
+			item.grip = 1.0
+	elif item.node.visible and drawn(item.node.global_position+Vector3.UP*0.15):
 		item.grip += delta
 	else:
 		item.grip = maxf(0.0,item.grip-delta*2.0)
 	var need := HOLD if wave == Front.EAST_TIDE else 0.05
 	# It tugs before it lets go.
-	item.size = move_toward(item.size,1.0 if turn_now else 0.6,delta*2.5)
+	item.size = move_toward(item.size,1.0 if turn_now else 0.8,delta*2.5)
 	item.node.scale = Vector3.ONE*size*item.size*(1.0+0.22*clampf(item.grip/need,0.0,1.0))
 	if item.grip >= need:
 		item.state = 1
 		item.age = 0.0
 		item.from = item.node.global_position
-		item.glow.hide()
+		for part: Node3D in item.node.get_children().slice(1):
+			part.hide()
 		_score(item.from)
 		if wave == Front.SPRING:
 			_douse(i)
@@ -358,20 +391,26 @@ func _burn(delta: float) -> void:
 	if changed:
 		_sheet.update(_picture)
 
-## True when the vacuum or the collector takes hold of this place.
-func drawn(at: Vector3, reach := REACH) -> bool:
+## True when the vacuum or the collector takes hold of this place. Only the way
+## it points counts, not how far down the visitor looks: a mark on the floor lies
+## well below the crosshair of someone who walks towards it.
+func drawn(at: Vector3, reach := REACH, grasp := GRASP) -> bool:
 	var eye: Camera3D = host.eye
-	var way := at-eye.global_position
-	var near := Vector2(way.x,way.z).length()
+	var way := Vector2(at.x-eye.global_position.x,at.z-eye.global_position.z)
+	var near := way.length()
 	if host.ride.mounted:
 		return near < 1.9
 	if not host.tool.suction_active:
 		return false
-	var aim := -eye.global_basis.z
-	var along := way.dot(aim)
-	if along <= 0.0:
-		return false
-	return near < 1.0 or (near < minf(reach,host._brush_reach(false)+0.3) and (way-aim*along).length() < GRASP)
+	if near < 1.0:
+		return true
+	# The view from above turns with the head even when it looks straight down.
+	var side := Vector2(eye.global_basis.x.x,eye.global_basis.x.z).normalized()
+	return near < minf(reach,host._brush_reach(false)+0.3) and absf(way.dot(side)) < grasp and way.dot(side.orthogonal()) > 0.0
+
+func touched(at: Vector3) -> bool:
+	var eye: Vector3 = host.eye.global_position
+	return Vector2(at.x-eye.x,at.z-eye.z).length() < TOUCH or drawn(at,REACH,SHELL_GRASP)
 
 ## Pay for what was caught. Never mixed with the money of a sale.
 func settle(now := false) -> void:
@@ -410,7 +449,7 @@ func goal() -> String:
 		Front.EAST_TIDE:
 			return "Vacuum the bottles: $%s   ·   %d/%d" % [money(worth()),caught,total]
 		Front.SPRING:
-			return "Shells before the waves: $%s   ·   %d/%d" % [money(worth()),caught,total]
+			return "Collect the shells: $%s   ·   %d/%d" % [money(worth()),caught,total]
 		Front.EBB:
 			return "Vacuum the gold trail: $%s   ·   %d%%" % [money(worth()),100*caught/total]
 	return ""

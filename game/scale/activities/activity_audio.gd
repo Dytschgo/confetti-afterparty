@@ -104,6 +104,12 @@ func _edge(id: StringName, down: bool) -> bool:
 	_held[id] = down
 	return down and not was_down
 
+## True once each time a counter of the game goes up.
+func _count(id: StringName, value: int) -> bool:
+	var before: int = _held.get(id, value)
+	_held[id] = value
+	return value > before
+
 func _bed(index: int, delta: float, gain: float, pitch: float) -> void:
 	var source := _beds[index]
 	var blend := 1.0 - exp(-delta * 13.0)
@@ -209,17 +215,30 @@ func advance(game, delta: float, volume: float) -> void:
 				pace = clampf(maxf(lift, absf(game.trolley_v)/2.6), 0.0, 1.0)
 				_bed(0, delta, pace * 0.124, 0.68 + pace * (0.49 if game.carrying else 0.87))
 		Mode.KART:
-			if _edge(&"jump", game.kart_flying):
+			var race = game.race
+			var me = race.karts[0]
+			pace = clampf(absf(me.pace()) / race.TOP, 0.0, 1.5)
+			_bed(0, delta, 0.060 + 0.100 * minf(1.0, pace), 0.62 + pace * 1.05 + me.surge * 0.22)
+			_bed(1, delta, minf(1.2, pace) * (0.08 + 0.05 * absf(me.steer) + 0.14 * me.surge), 0.66 + pace * 0.5)
+			# Three low beats and a high one for the start.
+			var beat: int = maxi(0, 4 - ceili(-race.clock)) if race.clock > -3.0 else 0
+			if _count(&"beat", beat):
+				_cue(PLUNGER if beat < 4 else LOCK, 0.42, 1.0 if beat < 4 else 1.4)
+			if _count(&"jump", race.launches):
 				_cue(PLUNGER, 0.42, 1.25)
-			if _edge(&"land", game.kart_landing > 0.8):
-				_cue(COUPLING, 0.46, 0.72)
-			pace = clampf(absf(game.kart_speed) / 24.4, 0.0, 1.0)
-			var rev := 0.62 + pace * 1.56 - smoothstep(0.49, 0.58, pace) * 0.30
-			_bed(0, delta, 0.060 + 0.112 * pace, rev)
-			_bed(1, delta, pace * (0.087 + 0.045 * absf(game.kart_steer)), 0.66 + pace * 0.58)
-			boosting = game.kart_boost_left > 0.0
-			if _edge(&"wall", game.kart_wall_hit > 0.0):
-				_cue(IMPACT, 0.52)
+			if _count(&"land", race.landings):
+				_cue(COUPLING, 0.50, 0.72)
+			if _count(&"can", race.picked):
+				_cue(LOCK, 0.30, 1.7)
+			if _count(&"bump", race.bumps):
+				_cue(IMPACT, 0.30 + 0.35 * race.bump_force, 1.25 - 0.3 * race.bump_force)
+			if _count(&"scrape", race.scrapes):
+				_cue(IMPACT, 0.22 + 0.3 * race.scrape_force, 0.85)
+			if _edge(&"slide", me.drift != 0):
+				_cue(BRAKE, 0.16, 1.5)
+			if _count(&"kick", race.boosts):
+				_cue(SURGE, 0.46, 0.95)
+				_cue(IMPACT, 0.20, 0.55)
 		Mode.BOAT:
 			if _edge(&"ring", game.ring_flash > 0.3):
 				_cue(LOCK, 0.3, 1.25)

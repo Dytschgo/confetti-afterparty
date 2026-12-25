@@ -586,7 +586,7 @@ func set_mode(next: String) -> void:
 	# A door report pauses controls while the old room tone continues into travel.
 	if journey and mode == "door":
 		sound.set_vacuum_intent(false)
-	var keep_room := not bench and (mode == "play" or (journey != null and mode == "door"))
+	var keep_room := not bench and (mode == "play" or (journey != null and mode in ["door", "places"]))
 	sound.set_active(keep_room)
 	if gallery_voice:
 		gallery_voice.set_active(mode=="play")
@@ -604,7 +604,7 @@ func _open_tour() -> void:
 		switching = true
 		get_tree().set_meta("journey_session",journey)
 		sound.stop_all()
-		Card.go(get_tree(),Card.HALL,journey.current)
+		Card.go(get_tree(),Card.HALL,journey.current,journey.travel_saved,_stay_here)
 		return
 	if campaign.recovery_blocked:
 		message("Tour saves unreadable. Your hotel is safe.")
@@ -1694,8 +1694,12 @@ func change_room(next_room: int) -> void:
 			ledger.mark_narrator_seen(seen_id)
 		if not ledger.fan and not ledger.ending and VoiceLines.on("narrator", &"dance_aside"):
 			narrator_voice.queue_cue(&"dance_aside", 0.65, true, false)
+		dirty = true
 	ensure_room_photos()
-	checkpoint()
+	# The journey was saved on its way here. What the narrator said just now
+	# goes with the next save.
+	if not journey:
+		checkpoint()
 
 func start_fan() -> void:
 	cleaner_voice.cancel_pending()
@@ -1745,7 +1749,7 @@ func finish_fan() -> void:
 
 func update_signs() -> void:
 	if journey:
-		venue.doors.refresh(journey.removed(),journey.TOTALS[ledger.room])
+		venue.doors.refresh(journey.removed(),journey.TOTALS[ledger.room],journey.can_choose())
 	if ledger.room == 0:
 		if journey:
 			return
@@ -1876,7 +1880,7 @@ func objective_text() -> String:
 	if journey:
 		var room_id := ledger.room
 		if ledger.fields[room_id].left == 0:
-			return "Go to the lit door: "+journey.title(room_id+1)
+			return "Choose a room at the lit door" if journey.can_choose() else "Go to the lit door: "+journey.title(room_id+1)
 		if room_id == 0 and pages and pages.bag_suggested and not journey.kit.level("bag") and mode == "play" and ledger.unload_elapsed < 0.0:
 			return pages.bag_goal()
 		if room_id == 0 and journey.kit.trying():
@@ -1981,6 +1985,8 @@ func context_text() -> String:
 	if journey:
 		var d = venue.doors.facing(camera.global_position,-camera.global_basis.z)
 		if d:
+			if journey.can_choose():
+				return "E  Choose a room"
 			return ("E  "+d.destination) if d.unlocked else ("%s   ·   %d left" % [d.destination,ledger.fields[ledger.room].left])
 		if wall:
 			var item := wall.inspect_target(camera)
@@ -1988,7 +1994,7 @@ func context_text() -> String:
 				return wall.prompt(item)
 		var approach = venue.doors.approaching(camera.global_position,-camera.global_basis.z)
 		if approach and ledger.unload_elapsed < 0.0:
-			return "Move closer · "+approach.destination
+			return "Move closer · "+("All rooms" if journey.can_choose() else approach.destination)
 	if journey and lobby and lobby.bell_in_reach(camera):
 		return "E  Ring the bell"
 	match _counter_action():
@@ -2151,6 +2157,12 @@ func _attach_journey() -> void:
 func _open_passage(destination: int) -> void:
 	if fan_time>0.0 or ledger.unload_elapsed>=0.0:
 		return
+	if journey.can_choose():
+		var last := journey.last_place()
+		Card.prepare(get_tree(), mini(last,Card.WORKS))
+		checkpoint()
+		set_mode("places")
+		return
 	if not journey.can_travel(destination):
 		sound.play_door(&"door_locked",1.0)
 		message("%d pieces left for %s" % [ledger.fields[ledger.room].left, journey.title(destination)])
@@ -2161,8 +2173,8 @@ func _open_passage(destination: int) -> void:
 	set_mode("door")
 
 func _travel(destination: int) -> void:
-	if not journey.travel(destination):
-		pages.failure("The door stayed closed. Check your progress and available disk space.")
+	if not journey.travel(destination, {}, Card.comes(get_tree())):
+		pages.failure(DOOR_SHUT)
 		return
 	pages.close()
 	scan.clear()
@@ -2173,7 +2185,17 @@ func _travel(destination: int) -> void:
 		return
 	Card.cover(get_tree(), self, destination, func() -> void:
 		await change_room(destination)
-		set_mode("play"))
+		set_mode("play"), journey.travel_saved, _stay_here)
+
+const DOOR_SHUT := "The door stayed closed. Check your progress and available disk space."
+
+## The save behind the card failed: back at the door, with the reason.
+func _stay_here() -> void:
+	journey.audio.opening = false
+	switching = false
+	get_tree().remove_meta("journey_session")
+	set_mode("door")
+	pages.failure(DOOR_SHUT)
 
 func _journey_action(id: String, value: Variant = null) -> void:
 	if switching:
@@ -2185,7 +2207,7 @@ func _journey_action(id: String, value: Variant = null) -> void:
 		"lobby":
 			_travel(0)
 		"return_away":
-			_travel(int(value) if value != null else journey.last_away)
+			_travel(int(value))
 		"factory":
 			if journey and journey.can_enter_factory():
 				checkpoint()
@@ -2194,17 +2216,19 @@ func _journey_action(id: String, value: Variant = null) -> void:
 					return
 				switching = true
 				sound.stop_all()
+				var fight: bool = value == Journey.FIGHT and journey.can_reach(Journey.FIGHT)
 				get_tree().set_meta("factory_launch", {
-					"mode": "valley",
+					"mode": "boss" if fight else "valley",
 					"low": ledger.settings.low_graphics,
 					"reduced": bool(ledger.settings.get("reduce_motion", false)),
 					"volume": float(ledger.settings.get("volume", 0.75)),
 					"sensitivity": float(ledger.settings.get("sensitivity", 1.0)),
 					"confetti": 0,
 					"save_dir": campaign.root,
+					"journey": journey,
 					"campaign_return": true,
 				})
-				Card.go(get_tree(),Card.FACTORY,Card.WORKS)
+				Card.go(get_tree(),Card.FACTORY,Card.FIGHT if fight else Card.WORKS)
 		"title":
 			if pages.warned_retired():
 				_reload_title()

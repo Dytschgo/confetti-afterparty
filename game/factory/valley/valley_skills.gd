@@ -1,9 +1,9 @@
 extends Node3D
-## Campaign skills over the Valley's compressed paper, in the same local
-## coordinates as its player and banks. Only VFX cross into world space.
+## Campaign skills over the paper of the Works, in the same local
+## coordinates as its player. Only VFX cross into world space.
 signal collected(pieces: int)
 
-const Banks = preload("res://game/factory/valley/banks.gd")
+const Paper = preload("res://game/factory/valley/valley_paper.gd")
 const Kit = preload("res://game/campaign/supplies.gd")
 const Skills = preload("res://game/campaign/skill_registry.gd")
 const Cast = preload("res://game/campaign/skills/skill_cast.gd")
@@ -11,10 +11,10 @@ const Sweep = preload("res://game/campaign/skills/annihilator_behavior.gd")
 const Prism = preload("res://game/campaign/skills/prism_ricochet_behavior.gd")
 const Express = preload("res://game/campaign/skills/phantom_express_behavior.gd")
 
-var _banks: Banks
+var _banks: Paper
 var _eye: Camera3D
 var _kit: Kit
-var _pieces_per_slot: int
+var _room: Callable # Space left in the bag.
 var mounted := false
 var calm := false
 var sound
@@ -23,11 +23,11 @@ var card
 var last := {}
 
 
-func configure(field: Banks, eye: Camera3D, kit: Kit, pieces_per_slot: int) -> void:
+func configure(field: Paper, eye: Camera3D, kit: Kit, room: Callable) -> void:
 	_banks = field
 	_eye = eye
 	_kit = kit
-	_pieces_per_slot = pieces_per_slot
+	_room = room
 
 
 func suspend(value: bool) -> void:
@@ -36,7 +36,7 @@ func suspend(value: bool) -> void:
 
 
 func _budget(id: String) -> int:
-	return _kit.skill_power(id, {"rollers": mounted}) * _pieces_per_slot
+	return mini(_kit.skill_power(id, {"rollers": mounted}), _room.call())
 
 
 func _mouth() -> Vector3:
@@ -54,7 +54,7 @@ func _pulse(world_point: Vector3, id: String, radius: float) -> Dictionary:
 	var amount := _banks.collect_area(_eye.position, to_local(world_point), radius, _budget(id))
 	if amount > 0:
 		collected.emit(amount)
-	return {"taken": amount, "stop": amount == 0 and _targets(1).is_empty()}
+	return {"taken": amount, "stop": _room.call() == 0 or (amount == 0 and _targets(1).is_empty())}
 
 
 func _deploy(id: String, tier: int, radius: float) -> bool:
@@ -69,6 +69,7 @@ func _deploy(id: String, tier: int, radius: float) -> bool:
 func cast(id: String, origin: Vector3) -> bool:
 	if not _kit or not _kit.belt.ready(id) or not can_process():
 		return false
+	var held := _kit.pending()
 	var tier := _kit.level(id)
 	var radius := _kit.skill_radius(id)
 	var mechanic := Skills.mechanic(id)
@@ -115,6 +116,6 @@ func cast(id: String, origin: Vector3) -> bool:
 	elif mechanic == "corridor":
 		last.merge({"start": to_global(origin), "end": to_global(finish), "width": radius * 2.0})
 	if card:
-		card.show_cast(taken, 0, Skills.display_name(id))
+		card.show_cast(taken, _kit.pending() - held, Skills.display_name(id))
 	Cast.present(self, id, tier, last, radius, _mouth(), calm, sound, card, _eye)
 	return true

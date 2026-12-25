@@ -14,20 +14,20 @@ const WHITE := Color("f7f3e8")
 const INK := Color("070c1cf0")
 const BACKDROP := Color("070c1cd8")
 const SLOT_BG := Color("253352")
-const KART_KMH_SCALE := 7.2
-const KART_DIAL_MAX := 180.0
-const NITRO_READY := 0.45
+const KART_KMH_SCALE := 5.0
+const KART_DIAL_MAX := 240.0
 const PLACE_COLORS: Array[Color] = [GOLD, Color("b9f1ff"), AMBER, DECO_CORAL]
+const KART_COLORS: Array[Color] = [WHITE, CYAN, MAGENTA, GOLD, MINT, Color("b98bff")]
 const PLACE_SUFFIXES: Array[String] = ["st", "nd", "rd", "th"]
 
 const OBJECTIVES: Array[String] = [
 	"Repeat 3 drum patterns to ignite the light show",
-	"Race 3 laps through the rooftop circuit",
+	"Race 2 laps over the arena roof",
 	"Light all 5 stars and sink the Golden Star Cup",
 ]
 const CONTROLS: Array[String] = [
 	"A S D F / 1-4  Drums   ·   Space  Re-watch",
-	"W / S  Drive   ·   A / D  Steer   ·   Space  Boost",
+	"W / S  Drive   ·   A / D  Steer   ·   Shift / E  Drift   ·   Space  Boost",
 	"A / Click  Left flipper   ·   D / R-Click  Right flipper   ·   Space / M-Click  Launch   ·   W  Nudge",
 ]
 const WIN_LINES: Array[String] = [
@@ -50,6 +50,8 @@ var _accent := CYAN
 var _result := ""
 var _anim_time := 0.0
 var _streak_phase := 0.0
+var _map := PackedVector2Array()
+var _map_box := Rect2()
 
 
 func setup(model: Trials, again: bool) -> void:
@@ -71,7 +73,8 @@ func _process(delta: float) -> void:
 		return
 	_anim_time += delta
 	# Integrate travel so changes in speed never jump the streaks backwards.
-	var rate := absf(_game.kart_speed) * 0.055 + _game.kart_surge * 1.6
+	var me := _game.race.karts[0]
+	var rate := absf(me.pace()) * 0.045 + me.surge * 1.6
 	_streak_phase = fposmod(_streak_phase + delta * rate, 1.0)
 	queue_redraw()
 
@@ -102,21 +105,13 @@ func refresh() -> void:
 				reading = "Your turn   ·   Play the pads in order"
 				_accent = CYAN
 		Trials.Site.KART:
-			var gates_per_lap := Trials.KART_GATE_SAMPLES.size()
-			var laps := maxi(1, Trials.KART_LAPS)
-			_segments = gates_per_lap
-			_fill = 1.0 if g.won else clampf((float(g.kart_lap - 1) * float(gates_per_lap) + float(g.score)) / float(laps * gates_per_lap), 0.0, 1.0)
-			var boost_txt := "BOOST ACTIVE" if g.kart_boost_left > 0.0 else ("BOOST READY" if g.kart_boost_meter >= NITRO_READY else "BOOST %d%%" % int(g.kart_boost_meter * 100.0))
-			_detail = "LAP %d / %d   ·   TIME %4.1fs   ·   %s" % [g.kart_lap, laps, g.kart_time_left, boost_txt]
-			if not g.started:
-				reading = "Press W to launch onto the rooftop circuit"
-				_accent = GOLD
-			elif g.kart_boost_left > 0.0:
-				reading = g.race_status() if g.has_method("race_status") else "Nitro boost active   ·   Aim for the gold gate"
-				_accent = GOLD
-			else:
-				reading = g.race_status() if g.has_method("race_status") else "Follow the gold arrow to gate %d" % mini(_segments, g.score + 1)
-				_accent = CYAN if g.kart_time_left > 8.0 else AMBER
+			var race := g.race
+			_segments = race.LAPS * race.track.SECTORS
+			_fill = 1.0 if g.won else float(race.sector()) / _segments
+			_detail = "LAP %d / %d   ·   %s   ·   BOOST %d / %d" % [race.lap(), race.LAPS, g.place_name(race.place),
+				int(race.karts[0].cells), race.CELLS]
+			reading = "Get ready" if not g.started else "Lap %d of %d" % [race.lap(), race.LAPS]
+			_accent = GOLD if race.karts[0].boost > 0.0 or not g.started else CYAN
 		Trials.Site.PINBALL:
 			_segments = 6
 			var lit := g.pinball_stars_count()
@@ -138,8 +133,6 @@ func refresh() -> void:
 			_accent = AMBER
 	if g.failed:
 		_accent = AMBER
-		if g.site == Trials.Site.KART:
-			reading = g.feedback
 		_action = "R / Space  Retry   ·   Esc  Leave"
 	elif g.won:
 		_accent = MINT
@@ -171,21 +164,24 @@ func _draw() -> void:
 # -- Rooftop Circuit ------------------------------------------------------------
 
 func _draw_kart() -> void:
+	var race := _game.race
+	var me := race.karts[0]
 	var safe := deco_safe()
-	var kmh := roundi(absf(_game.kart_speed) * KART_KMH_SCALE)
+	var kmh := roundi(absf(me.pace()) * KART_KMH_SCALE)
 	var speed := clampf(kmh / KART_DIAL_MAX, 0.0, 1.0)
-	var charge := clampf(_game.kart_boost_meter, 0.0, 1.0)
-	var active := _game.kart_boost_left > 0.0
-	var ready := charge >= NITRO_READY
+	var charge := clampf(me.cells / race.CELLS, 0.0, 1.0)
+	var active := me.boost > 0.0
+	var ready := me.cells >= 1.0
 	var pulse := 0.0 if _game._slow else 0.5 + 0.5 * sin(_anim_time * (9.0 if active else 3.5))
 	var nitro := MAGENTA
 	if active or ready:
 		nitro = GOLD.lerp(WHITE, pulse * (0.50 if active else 0.22))
-	_draw_corners(safe, speed, active, pulse)
+	_draw_corners(Rect2(Vector2.ZERO, size), speed, active, pulse)
 
-	# Mirror the gauges about the centreline. Keep the tips below the exit row.
+	# Mirror the gauges about the centreline. Captions of a running game stand in
+	# the top left corner, so the tips stay below them and the lap plate.
 	var radius := safe.size.y * 0.85
-	var sweep := asin(maxf(0.0, safe.size.y * 0.5 - 72.0) / radius)
+	var sweep := asin(maxf(0.0, safe.size.y * 0.5 - 214.0) / radius)
 	var inset := 32.0 + radius * (1.0 - cos(sweep))
 	_draw_gauge(Vector2(safe.position.x + 32.0 + radius, size.y * 0.5), radius, sweep, speed, true, CYAN)
 	var right := Vector2(safe.end.x - 32.0 - radius, size.y * 0.5)
@@ -203,11 +199,58 @@ func _draw_kart() -> void:
 	var strip := deco_controls(_action, _accent)
 	draw_set_transform(Vector2.ZERO)
 	_draw_place(Vector2(safe.end.x - inset - 82.0, exits.end.y + 75.0))
+	_draw_map(Rect2(safe.position.x + inset + 34.0, strip.position.y - 178.0, 190.0, 150.0))
+	_draw_call()
 	var above := strip.position.y - 2.0
-	if _game.won or _game.failed:
+	if _game.won:
 		deco_status(_status, _accent, above)
 	else:
 		_draw_dash(above, kmh, charge, nitro)
+
+
+## Three, two, one, go. Over the road, large and gone at once.
+func _draw_call() -> void:
+	var race := _game.race
+	var words := ""
+	var tint := GOLD
+	if race.phase == race.Phase.GRID and race.clock > -3.0:
+		words = str(ceili(-race.clock))
+	elif race.phase == race.Phase.RACE and race.clock < 0.9:
+		words = "GO!"
+		tint = MINT
+	elif race.phase == race.Phase.DONE:
+		words = _game.place_name(race.place).to_upper()
+		tint = PLACE_COLORS[mini(race.place, 4) - 1]
+	elif race.karts[0].lost > 0.5:
+		words = "WRONG WAY"
+		tint = AMBER
+	if words:
+		deco_text(size.x * 0.5, size.y * 0.36, words, _readout_font, 110 if words.length() < 5 else 58, tint, 600.0, 40, 16)
+
+
+## The whole lap from above, with every kart on it.
+func _draw_map(frame: Rect2) -> void:
+	var track := _game.race.track
+	if _map.is_empty():
+		var box := Rect2(track.points[0], Vector2.ZERO)
+		for p in track.points:
+			box = box.expand(p)
+		_map_box = box
+		for i in range(0, track.count, 6):
+			_map.append(track.points[i])
+		_map.append(_map[0])
+	var zoom := minf(frame.size.x / _map_box.size.x, frame.size.y / _map_box.size.y)
+	var home := frame.get_center() - _map_box.get_center() * zoom
+	draw_set_transform(home, 0.0, Vector2(zoom, zoom))
+	draw_polyline(_map, Color(BACKDROP, 0.8), 8.0 / zoom, true)
+	draw_polyline(_map, Color(CYAN, 0.75), 2.5 / zoom, true)
+	draw_set_transform(Vector2.ZERO)
+	var gate := home + track.points[0] * zoom
+	draw_line(gate - Vector2(0, 6), gate + Vector2(0, 6), WHITE, 3.0, true)
+	for i in range(_game.race.karts.size() - 1, -1, -1):
+		var at := home + _game.race.karts[i].pos * zoom
+		draw_circle(at, 7.0 if i == 0 else 5.0, INK)
+		draw_circle(at, 5.0 if i == 0 else 3.5, KART_COLORS[i])
 
 
 func _draw_gauge(origin: Vector2, radius: float, sweep: float, fill: float, left: bool, light: Color) -> void:
@@ -220,11 +263,11 @@ func _draw_gauge(origin: Vector2, radius: float, sweep: float, fill: float, left
 	draw_arc(origin, radius - 6.0, start, finish, 72, Color(tint, 0.52), 1.0, true)
 	draw_arc(origin, radius, start, finish, 72, Color(tint, 0.24), 7.0, true)
 
-	var ticks := 36 if left else 20
+	var ticks := 36 if left else 18
 	for i in ticks + 1:
 		var t := float(i) / ticks
 		var radial := Vector2.from_angle(lerpf(start, finish, t))
-		var major := i % (6 if left else 5) == 0
+		var major := i % 6 == 0
 		var length := 16.0 if major else 7.0
 		var color := light if t <= fill else Color(WHITE, 0.56)
 		var at := origin + radial * (radius - 10.0)
@@ -232,10 +275,11 @@ func _draw_gauge(origin: Vector2, radius: float, sweep: float, fill: float, left
 		if major:
 			draw_line(at + radial * 25.0, at + radial * 35.0, tint, 1.5, true)
 
-	# Keep the charge scale legible even immediately after spending all nitro.
+	# One stud for each full boost.
 	if not left:
-		var threshold := Vector2.from_angle(lerpf(start, finish, NITRO_READY))
-		_deco_diamond(origin + threshold * (radius - 16.0), 4.0, GOLD)
+		for cell in 3:
+			var stud := Vector2.from_angle(lerpf(start, finish, (cell + 1) / 3.0))
+			_deco_diamond(origin + stud * (radius - 16.0), 5.0, GOLD if fill >= (cell + 1) / 3.0 - 0.001 else Color(GOLD, 0.4))
 	if fill <= 0.0:
 		return
 	var stop := lerpf(start, finish, fill)
@@ -263,22 +307,24 @@ func _draw_kart_header(safe: Rect2, inset: float) -> void:
 	draw_polyline(bow, Color(CYAN, 0.09), 9.0, true)
 	draw_polyline(bow, Color(CYAN, 0.58), 1.25, true)
 
-	var lap := Rect2(safe.position + Vector2(inset + 34.0, 64.0), Vector2(220, 50))
+	# Captions of a running game stand in the top left corner, so stay below them.
+	var lap := Rect2(safe.position + Vector2(inset + 34.0, 150.0), Vector2(220, 50))
 	draw_style_box(_deco_box(BACKDROP, Color(CYAN, 0.75), 25), lap)
 	var at := lap.position
 	draw_line(at + Vector2(100, 10), at + Vector2(100, 40), Color(CYAN, 0.36), 1.0, true)
 	deco_text(at.x + 53, at.y + 17, "LAP", _title_font, 12, CYAN)
-	deco_text(at.x + 53, at.y + 41, "%d/%d" % [_game.kart_lap, Trials.KART_LAPS], _readout_font, 24, WHITE)
+	deco_text(at.x + 53, at.y + 41, "%d/%d" % [_game.race.lap(), _game.race.LAPS], _readout_font, 24, WHITE)
 	deco_text(at.x + 156, at.y + 17, "TIME", _title_font, 12, CYAN)
-	var clock_color := AMBER if _game.kart_time_left <= 8.0 else WHITE
-	deco_text(at.x + 156, at.y + 41, "%.1fs" % _game.kart_time_left, _readout_font, 23, clock_color, 96.0)
+	deco_text(at.x + 156, at.y + 41, "%.1fs" % maxf(0.0, _game.race.clock), _readout_font, 23, WHITE, 96.0)
 
-	var gate := mini(_game.score + 1, _segments)
-	var hint := "GATE %d/%d" % [gate, _segments] if _game.started else "W TO LAUNCH"
-	if _game.won:
+	var race := _game.race
+	var per_lap: int = race.track.SECTORS
+	var done := race.sector() - (race.lap() - 1) * per_lap
+	var hint := "LAP %d OF %d" % [race.lap(), race.LAPS] if race.lap() < race.LAPS else "LAST LAP"
+	if not _game.started:
+		hint = "W AT THE GREEN LIGHT"
+	elif _game.won:
 		hint = "FINISH"
-	elif _game.failed:
-		hint = "TIME UP"
 	hint = Controls.say(hint)
 	if _replay:
 		hint = "REPLAY   ·   " + hint
@@ -288,20 +334,17 @@ func _draw_kart_header(safe: Rect2, inset: float) -> void:
 	var panel := Rect2(mid - width * 0.5, top + 3.0, width, 34.0)
 	draw_style_box(_deco_box(BACKDROP, Color(CYAN, 0.60), 17), panel)
 	deco_text(panel.position.x + (width - 112.0) * 0.5, top + 25.0, hint, _title_font, 13, _accent, width - 136.0)
-	for i in _segments:
-		var pip := Vector2(panel.end.x - 116.0 + 14.0 * i, top + 20.0)
-		var next := i == _game.score
+	for i in per_lap:
+		var pip := Vector2(panel.end.x - 92.0 + 14.0 * i, top + 20.0)
+		var next := i == done and not _game.won
 		_deco_diamond(pip, 5.5, GOLD if next else CYAN)
-		if i >= _game.score:
+		if i >= done and not _game.won:
 			_deco_diamond(pip, 2.0 if next else 4.0, INK)
 
 
 func _draw_place(at: Vector2) -> void:
-	var rank := 0
-	for metres in _game.rival_metres:
-		if metres > _game.kart_progress:
-			rank += 1
-	var medal := PLACE_COLORS[rank]
+	var rank := _game.race.place - 1
+	var medal := PLACE_COLORS[mini(rank, 3)]
 	_deco_diamond(at, 57.0, BACKDROP)
 	for side: int in [-1, 1]:
 		var rim := PackedVector2Array([at + Vector2(0, -57), at + Vector2(57 * side, 0), at + Vector2(0, 57)])
@@ -311,8 +354,8 @@ func _draw_place(at: Vector2) -> void:
 		draw_polyline(PackedVector2Array([at + Vector2(46 * side, -20), at + Vector2(66 * side, 0),
 			at + Vector2(46 * side, 20)]), Color(hue, 0.74), 1.0, true)
 	deco_text(at.x - 10, at.y + 10, str(rank + 1), _readout_font, 40, medal)
-	deco_text(at.x + 14, at.y - 6, PLACE_SUFFIXES[rank], _readout_font, 16, medal)
-	deco_text(at.x + 15, at.y + 16, "/ 4", _readout_font, 16, WHITE)
+	deco_text(at.x + 14, at.y - 6, PLACE_SUFFIXES[mini(rank, 3)], _readout_font, 16, medal)
+	deco_text(at.x + 15, at.y + 16, "/ %d" % _game.race.karts.size(), _readout_font, 16, WHITE)
 
 
 func _draw_dash(above: float, kmh: int, charge: float, nitro: Color) -> void:
@@ -326,14 +369,15 @@ func _draw_dash(above: float, kmh: int, charge: float, nitro: Color) -> void:
 	draw_polyline(cap, CYAN, 1.5, true)
 	deco_text(mid, base - 19.0, str(kmh), _readout_font, 39, CYAN, 90.0)
 	deco_text(mid, base - 3.0, "KM/H", _title_font, 12, WHITE)
-	if _game.kart_speed < -0.5:
+	var me := _game.race.karts[0]
+	if me.pace() < -0.5:
 		deco_text(mid - 93, base - 33, "REV", _title_font, 12, AMBER)
 
 	# Two halves of the same meter, filling from the speed readout outward.
-	var label := "READY" if charge >= NITRO_READY else "%d%%" % int(charge * 100.0)
-	if _game.kart_boost_left > 0.0:
+	var label := "%d / 3" % int(me.cells)
+	if me.boost > 0.0:
 		label = "ACTIVE"
-	deco_text(mid - 165, base - 32, "NITRO", _title_font, 14, WHITE)
+	deco_text(mid - 165, base - 32, "BOOST", _title_font, 14, WHITE)
 	deco_text(mid + 165, base - 32, label, _title_font, 14, nitro)
 	for side: int in [-1, 1]:
 		var origin := Vector2(mid + side * 72, base + 653)
@@ -348,7 +392,7 @@ func _draw_dash(above: float, kmh: int, charge: float, nitro: Color) -> void:
 			var a := start + sweep * (i + 0.07) * 0.1
 			var b := a + sweep * part * 0.086
 			var hue := CYAN.lerp(MAGENTA, i / 9.0)
-			if _game.kart_boost_left > 0.0:
+			if me.boost > 0.0:
 				hue = hue.lerp(nitro, 0.78)
 			draw_arc(origin, 676.0, a, b, 4, hue, 7.0, true)
 
@@ -356,7 +400,7 @@ func _draw_dash(above: float, kmh: int, charge: float, nitro: Color) -> void:
 func _draw_corners(safe: Rect2, speed: float, active: bool, pulse: float) -> void:
 	var moving := not _game._slow and not _game.won and not _game.failed
 	var boost := moving and active
-	var flash := smoothstep(0.58, 0.85, _game.kart_boost_left) if boost else 0.0
+	var flash := smoothstep(0.9, 1.6, _game.race.karts[0].boost) if boost else 0.0
 	var intensity := 0.12
 	if boost:
 		intensity += 0.18 + 0.12 * pulse + 0.24 * flash

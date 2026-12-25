@@ -119,6 +119,7 @@ var local_ink := ShaderMaterial.new()
 var run := 0
 var best := 0
 var banner := Label3D.new()
+var under := Label3D.new()
 var streak_ring := MeshInstance3D.new()
 var streak_ink := ShaderMaterial.new()
 var _streak_glow := 0.0
@@ -169,6 +170,11 @@ func setup(room: Node3D, restored: bool, low: bool) -> void:
 	banner.outline_size = 10
 	banner.outline_modulate = Color("0b0820")
 	banner.hide()
+	_label(sign,under,-0.42,0.34,Color.WHITE)
+	under.position = Vector3(0,-0.40,0.15)
+	under.outline_size = 10
+	under.outline_modulate = Color("0b0820")
+	under.hide()
 	if not low:
 		for node in room.get_children():
 			if node is OmniLight3D:
@@ -217,12 +223,18 @@ func _refresh() -> void:
 	if not discovered:
 		streak_ink.set_shader_parameter("hits",float(hits))
 
-## A line of words across the whole sign, for the band's encores.
-func announce(words: String, tint: Color) -> void:
+## Words across the whole sign, for the band's encores: one big line, and
+## below it a small one that says what it means.
+func announce(words: String, tint: Color, meaning := "") -> void:
 	banner.text = words
 	banner.modulate = tint
 	var width: float = banner.font.get_string_size(words,HORIZONTAL_ALIGNMENT_LEFT,-1,banner.font_size).x
-	banner.pixel_size = minf((1.02 if words.length() > 1 else 1.5)/96.0,6.6/maxf(1.0,width))
+	banner.pixel_size = minf((0.80 if meaning else 1.02 if words.length() > 1 else 1.5)/96.0,6.6/maxf(1.0,width))
+	banner.position.y = 0.20 if meaning else -0.02
+	under.text = meaning
+	width = under.font.get_string_size(meaning,HORIZONTAL_ALIGNMENT_LEFT,-1,under.font_size).x
+	under.pixel_size = minf(0.40/96.0,5.9/maxf(1.0,width))
+	under.visible = not meaning.is_empty()
 	banner.show()
 	caption.hide()
 	digits.hide()
@@ -230,6 +242,7 @@ func announce(words: String, tint: Color) -> void:
 
 func release() -> void:
 	banner.hide()
+	under.hide()
 	caption.show()
 	digits.show()
 	screen.set_shader_parameter("board",0.0)

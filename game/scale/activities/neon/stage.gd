@@ -95,13 +95,13 @@ func setup(trial: Trials, low: bool, reduced: bool, room: Node3D = null) -> void
 	live_room = room
 	mapped = is_instance_valid(room)
 	if mapped:
-		const ORIGINS := [Vector3(-4.55,1.052,-9.39), Vector3(-15.82,0,-0.5), Vector3(19.94,1.62,-0.5)]
+		const ORIGINS := [Vector3(-4.55,1.052,-9.39), Vector3.ZERO, Vector3(19.94,1.62,-0.5)]
 		const ANGLES := [0, 0, -PI / 2]
-		const SCALES := [0.49, 0.25 / Trials.ROOFTOP_SCALE, 0.72]
+		const SCALES := [0.49, Trials.Race.Track.SCALE, 0.72]
 		transform = Transform3D(Basis(Vector3.UP,ANGLES[trial.site]).scaled(Vector3.ONE*SCALES[trial.site]),ORIGINS[trial.site])
 	camera.fov = 48.0
 	camera.near = 0.035 if mapped and trial.site == Trials.Site.KART else 0.12
-	camera.far = 175.0
+	camera.far = 175.0 if trial.site != Trials.Site.KART or mapped else 900.0
 	add_child(camera)
 	camera.make_current()
 	_setup_environment()
@@ -140,7 +140,7 @@ func _setup_environment() -> void:
 	if _trial.site == Trials.Site.KART:
 		env.fog_enabled = true
 		env.fog_light_color = Color("614ba1")
-		env.fog_density = 0.012 if mapped else 0.0055
+		env.fog_density = 0.0045 if mapped else 0.0009
 		env.fog_sky_affect = 0.0
 	camera.environment = env
 
@@ -164,7 +164,7 @@ func _stage_spots() -> void:
 
 func _build_sky_and_light() -> void:
 	var dome := SphereMesh.new()
-	dome.radius = 108.0 / scale.x if mapped else 152.0
+	dome.radius = 108.0 / scale.x if mapped else (800.0 if _trial.site == Trials.Site.KART else 152.0)
 	dome.height = dome.radius * 2.0
 	dome.radial_segments = 16 if _low else 28
 	dome.rings = 10 if _low else 16
@@ -190,6 +190,21 @@ func _build_sky_and_light() -> void:
 		rim.shadow_enabled = false
 		rim.rotation = Vector3(-0.35, -2.25, 0.0)
 		add_child(rim)
+
+
+## A camera pose straight from a game, never rolled and never smoothed again.
+func place_camera(pose: Transform3D) -> void:
+	camera.transform = pose
+	if _sky_dome:
+		_sky_dome.position = pose.origin
+
+
+## The kart race between two ticks. The other games are drawn by present().
+func draw(between: float, delta: float) -> void:
+	if not _quiet:
+		_clock += delta
+	if _kart:
+		_kart.draw(between, _clock, delta)
 
 
 func aim_camera(pos: Vector3, target: Vector3) -> void:

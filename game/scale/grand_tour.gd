@@ -2638,6 +2638,12 @@ func _drive_step(delta: float, throttle: float, steer: float, brake: bool) -> vo
 	_follow_surface(ride.pos,delta)
 	eye.rotation = Vector3(-0.32,ride.yaw,0)
 
+## A load that is on its way always ends. Its last paper can be swept up before
+## the wave or the train is through, and then nothing may stand still in the hall.
+func _advance_deliveries(delta: float) -> void:
+	if deliveries and (field.live_count or deliveries.active()):
+		deliveries.tick(delta)
+
 func _physics_process(delta: float) -> void:
 	if arcade and arcade.active():
 		if not automated:
@@ -2761,8 +2767,7 @@ func _physics_process(delta: float) -> void:
 	if not journey:
 		sweeping_last_tick = held
 	_gather_scraps(delta,held)
-	if deliveries and field.live_count:
-		deliveries.tick(delta)
+	_advance_deliveries(delta)
 	if ride.mounted:
 		collector_audio.tick(delta,ride.speed,-signf(wish.y),ride.brake_light,held,dialogue,pulse_time>0.0)
 		cab.tick(delta,ride.speed,ride.steering/0.6,ride.brake_light,held and tool.sweep_time>0)

@@ -407,9 +407,12 @@ func _deliveries(where: String) -> bool:
 			return false
 		if not await _sweep_to(int(g.field.total*g.field.recipe.trigger(wave)),where):
 			return false
+		# The arena's second encore waits for the first light and its pot.
+		if not g.deliveries.show_node.ready_for(wave) and not await _sweep_to(0,where):
+			return false
 		await _look(Vector2(0,7.5),Vector3(0,1.5,0))
 		var live: int = g.field.live_count
-		if not t.check(await _until(func() -> bool: return g.deliveries.active(),5),"%s: delivery %d starts by itself" % [where,wave+1]):
+		if not t.check(await _until(func() -> bool: return g.deliveries.active(),12),"%s: delivery %d starts by itself" % [where,wave+1]):
 			return false
 		# Nobody here looks at the trains or opens their doors by hand.
 		if "attended" in g.deliveries.show_node:

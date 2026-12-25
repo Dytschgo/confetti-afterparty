@@ -19,8 +19,18 @@ func setup(room: int, low: bool, furniture: Array[Rect2]) -> void:
 		else:
 			forward = door
 
-func refresh(cleaned: int, total: int) -> bool:
-	return forward.refresh(cleaned, total)
+## With more than one place to go, the Lobby's door leads to any of them.
+func refresh(cleaned: int, total: int, choose := false) -> bool:
+	var unlocked := forward.refresh(cleaned, total)
+	if not choose:
+		return unlocked
+	var status := forward.get_node("SlidingLeaf/Indicator") as Label3D
+	forward.unlocked = true
+	status.text = "ALL ROOMS"
+	status.modulate = Door.OPEN
+	forward._finish.set_shader_parameter("progress", 1.0)
+	forward._finish.set_shader_parameter("signal_color", Door.OPEN)
+	return true
 
 func set_low(low: bool) -> void:
 	for door: Door in [forward, back]:

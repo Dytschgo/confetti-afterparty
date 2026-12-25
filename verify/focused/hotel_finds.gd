@@ -143,7 +143,8 @@ func _lobby() -> void:
 		last = show.step
 	await _open("fresh")
 	show = game.lobby
-	t.check(show.step == 5 and show.level == [1.0, 1.0, 1.0, 1.0, 1.0] and not show._torn.visible, "a finished Lobby opens in full light")
+	t.check(show.step == 5 and show.level == [1.0, 1.0, 1.0, 1.0, 1.0] and show._torn.visible and show._torn.position.y > 4.0,
+			"a finished Lobby opens in full light and the loose letters still hang")
 	t.check(game.ledger.cash == 2 * Show.TIP + 150, "with its clear bonus once and nothing more")
 	# A save from before the finds, with the cart's corner already swept.
 	await _open("older", func(journey) -> void:

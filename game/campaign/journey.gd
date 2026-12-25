@@ -44,6 +44,8 @@ var clocks: Array[Pace] = []
 var current := 0
 var previous := -1
 var last_away := 0
+## WORKS or FIGHT while that is where the player last was, otherwise 0.
+var last_finale := 0
 var rooms := {}
 var visited := 1
 var completed := false
@@ -53,6 +55,8 @@ var factory_unlocked: bool:
 var valley_cleared := false
 ## The paper taken along from the Works. 0 in saves from before it counted.
 var fight_paper := 0
+## Hall pieces already swept in the Works. A second visit finds them gone.
+var valley_swept := 0
 var boss_defeated := false
 ## The Proprietor's book: "losses" so far, and "win", the best one: time_seconds,
 ## tries, half (begun at the second half) and second_try (bought help used).
@@ -380,6 +384,45 @@ func next_room() -> int:
 func lobby_targets() -> Array:
 	return Identity.lobby_targets(visited,_legacy_access,last_away) if collection else [last_away]
 
+## Confetti Works and the Proprietor are places too, with the numbers of ui/room_card.gd.
+const WORKS := Identity.END
+const FIGHT := Identity.END+1
+
+## Every place that can be chosen in the Lobby, in the order of the tour.
+func places() -> Array[int]:
+	var known: Array[int] = []
+	if not collection:
+		return known
+	var reached := lobby_targets()
+	for room: int in Identity.ORDER:
+		if room > 0 and (room in reached or (room == 1 and hotel.fields[0].left == 0)):
+			known.append(room)
+	for finale: int in [WORKS,FIGHT]:
+		if can_reach(finale):
+			known.append(finale)
+	return known
+
+## More than the next room is open: the Lobby's door asks where to go.
+func can_choose() -> bool:
+	return current == 0 and not blocked and places().size() > 1
+
+func can_reach(place: int) -> bool:
+	match place:
+		WORKS: return can_enter_factory()
+		FIGHT: return can_enter_factory() and (valley_cleared or boss_defeated)
+	return can_travel(place)
+
+func place_title(place: int) -> String:
+	return "Confetti Works" if place == WORKS else ("The Proprietor" if place == FIGHT else title(place))
+
+func last_place() -> int:
+	return last_finale if last_finale and can_reach(last_finale) else last_away
+
+## The hall to go back to from the Works and the fight. 0 without one.
+func last_hall() -> int:
+	var room := current if current >= 2 else last_away
+	return room if collection and room >= 2 else 0
+
 func finished_here() -> bool:
 	if not completed:
 		return false
@@ -646,7 +689,11 @@ func _snapshot(include_identity := true) -> Dictionary:
 		stats.valley_cleared = valley_cleared
 		if fight_paper > 0:
 			stats.fight_paper = fight_paper
+		if valley_swept > 0:
+			stats.valley_swept = valley_swept
 		stats.boss_defeated = boss_defeated
+		if last_finale:
+			stats.last_finale = last_finale
 		if not proprietor.is_empty():
 			stats.proprietor = proprietor
 		state.venues = Identity.manifest(state,_legacy_access)
@@ -665,8 +712,10 @@ func save_message(fallback: String) -> String:
 func autosaving() -> bool:
 	return _save_thread != null
 
+## Not for the save of a journey: only travel_saved() may take that one, or a
+## refused save would be lost and the door would open all the same.
 func autosave_ready() -> bool:
-	return _save_thread != null and not _save_thread.is_alive()
+	return _save_thread != null and not _undo_travel.is_valid() and not _save_thread.is_alive()
 
 func finish_autosave() -> bool:
 	if not _save_thread:
@@ -681,7 +730,7 @@ func finish_autosave() -> bool:
 
 # Only routine pickups may continue while the checkpoint is written.
 # Purchases, travel, restart and exit wait for the prior generation.
-func checkpoint(snap: Dictionary = {}, background := false) -> bool:
+func checkpoint(snap: Dictionary = {}, background := false, urgent := false) -> bool:
 	if not finish_autosave() or not sync(snap):
 		return false
 	var state := _snapshot()
@@ -693,7 +742,7 @@ func checkpoint(snap: Dictionary = {}, background := false) -> bool:
 			# Rooms, the wall and upgrades in _snapshot() can still be
 			# changed by the next input. Never share them with the writer.
 			_save_thread = Thread.new()
-			if _save_thread.start(_writer.save.bind(state.duplicate(true)), Thread.PRIORITY_LOW) == OK:
+			if _save_thread.start(_writer.save.bind(state.duplicate(true)), Thread.PRIORITY_HIGH if urgent else Thread.PRIORITY_LOW) == OK:
 				return true
 			_save_thread = null
 			_writer = null
@@ -729,7 +778,22 @@ func begin() -> bool:
 		return false
 	return true
 
-func travel(target: int, snap: Dictionary = {}) -> bool:
+## Behind the moving card the save of a journey is written on the side: `aside`
+## returns at once, and travel_saved() waits for the disk, a picture at a time.
+## If it fails there, the journey is back in the old room.
+var _undo_travel := Callable()
+
+func travel_saved() -> bool:
+	while _save_thread and _save_thread.is_alive():
+		await Engine.get_main_loop().process_frame
+	var ok := finish_autosave()
+	if not ok and _undo_travel.is_valid():
+		_undo_travel.call()
+	_undo_travel = Callable()
+	return ok
+
+## finale: where the player really comes from when that is the Works or the fight.
+func travel(target: int, snap: Dictionary = {}, aside := false, finale := 0) -> bool:
 	if not started or not sync(snap) or not can_travel(target):
 		return false
 	if target == Identity.END:
@@ -743,6 +807,7 @@ func travel(target: int, snap: Dictionary = {}) -> bool:
 	var before := previous
 	var old_visit := visited
 	var away := last_away
+	var old_finale := last_finale
 	var pose := hotel.position
 	var angles := Vector2(hotel.yaw,hotel.pitch)
 	var old_room := hotel.room
@@ -752,21 +817,28 @@ func travel(target: int, snap: Dictionary = {}) -> bool:
 	# player's return to the most recently left destination.
 	if current >= 2 or (current == 1 and last_away < 2):
 		last_away = current if collection else maxi(legacy_return,current)
+	# A look into After Hours does not change it, as with last_away above.
+	if current >= 2 or target >= 2:
+		last_finale = finale
 	_select(target)
 	if target < 2:
 		hotel.position = Vector3(0,0,-7.12) if target == 0 else Vector3(2.15 if prior==0 else -2.15,0,7.7)
 		hotel.yaw = PI if target == 0 else 0.0
 		hotel.pitch = -0.16
-	if not checkpoint():
+	var undo := func() -> void:
 		_select(prior)
 		previous = before
 		visited = old_visit
 		last_away = away
+		last_finale = old_finale
 		hotel.room = old_room
 		hotel.position = pose
 		hotel.yaw = angles.x
 		hotel.pitch = angles.y
+	if not checkpoint({},aside,true):
+		undo.call()
 		return false
+	_undo_travel = undo if autosaving() else Callable()
 	hotel.unload_elapsed = -1.0
 	return true
 
@@ -928,7 +1000,7 @@ func _restore(d: Dictionary, validate_only := false) -> bool:
 	var cleared: Variant = stats.get("valley_cleared", false)
 	if not won is bool or not cleared is bool or not stats.get("factory_unlocked",false) is bool:
 		return false
-	if not Kit.integer(stats.get("fight_paper", 0), 1_000_000_000):
+	if not Kit.integer(stats.get("fight_paper", 0), 1_000_000_000) or not Kit.integer(stats.get("valley_swept", 0), 100_000_000):
 		return false
 	if cleared and (format_id != Records.AURORA or not d.started):
 		return false
@@ -1058,7 +1130,10 @@ func _restore(d: Dictionary, validate_only := false) -> bool:
 	completed = d.completed
 	valley_cleared = cleared
 	fight_paper = int(stats.get("fight_paper", 0))
+	valley_swept = int(stats.get("valley_swept", 0))
 	boss_defeated = won
+	var finale: Variant = stats.get("last_finale", 0)
+	last_finale = int(finale) if Kit.integer(finale, FIGHT) and int(finale) >= WORKS else 0
 	proprietor = Proprietor.read(stats.get("proprietor"))
 	donated = int(d.ship)
 	ship_award = d.award

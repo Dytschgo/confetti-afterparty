@@ -4,6 +4,7 @@ extends "res://game/scale/maps/neon/fabrication.gd"
 const GANTRY = preload("res://assets/props/rebuild/neon_track_gantry.glb")
 const KART = preload("res://assets/props/rebuild/neon_kart.glb")
 const CHARGER = preload("res://assets/props/rebuild/neon_charger.glb")
+const View = preload("res://game/scale/activities/neon/circuit_view.gd")
 const GARAGE := Vector3(-15.55,0.64,-7.40)
 const CENTRE := Vector3(-15.82,0,-0.5)
 const TOWER := Vector3(-19.22,0.16,-0.5)
@@ -29,6 +30,7 @@ func assemble(parent: Node3D,simple: bool,pit: PackedVector2Array,still: bool) -
 	var upper_gate := _line[0]*Transform3D(Basis.from_scale(Vector3(0.35,0.40,0.42)),Vector3.ZERO)
 	mount(exhibit,GANTRY,upper_gate,"StartingGate")
 	_parapet_stanchions(exhibit)
+	_grand_circuit(exhibit)
 	mount(exhibit,KART,garage_pose*Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*1.45),Z*0.25))
 	mount(exhibit,CHARGER,garage_pose*Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*1.36),Vector3(0.23,0,-0.78)))
 	if not still:
@@ -38,6 +40,14 @@ func assemble(parent: Node3D,simple: bool,pit: PackedVector2Array,still: bool) -
 	glow(parent,GARAGE+Vector3(0,2.86,0.64),Color("64e2ff"),5.1,2.35)
 	if not low:
 		glow(parent,Vector3(-20.9,4.27,0.52),Color("68dcff"),6.7,1.94)
+
+## The road of the kart race, round and over the arena where the race runs.
+## It belongs to the exhibit, which the race hides behind its own copy.
+func _grand_circuit(exhibit: MeshInstance3D) -> void:
+	var mesh := exhibit.mesh as ArrayMesh
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,
+			View.rails(View.Track.shared(),View.Track.SCALE,6 if low else 3,true))
+	mesh.surface_set_material(mesh.get_surface_count()-1,View.shader(View.RAILS))
 
 func _course(a: float) -> Vector3:
 	# Even the inside of the bank clears a 3.10 m crest plus the eye

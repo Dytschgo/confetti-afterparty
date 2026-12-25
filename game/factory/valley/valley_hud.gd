@@ -14,7 +14,6 @@ const GOLD := Color("ffbc3b")
 const Lock = preload("res://game/factory/valley/lock.gd")
 const Options = preload("res://game/options.gd")
 const CloseButton = preload("res://ui/close_button.gd")
-const NAVY := Color("111d2d")
 const MainHud = preload("res://ui/hud.gd")
 const ThemeKit = preload("res://ui/ui_theme.gd")
 const Strip = preload("res://ui/ability_strip.gd")
@@ -146,9 +145,11 @@ var _campaign_shop: CampaignShop
 var _strip := Strip.new()
 var prompt := ""
 var destination := ""
-var hinting := ""
-var bearing := 0.0
-var distance := 0
+## The crosshair, the count under it, the arrow and the stamina bar of the halls.
+var arrow := preload("res://ui/route_arrow.gd").new()
+var _socket := ColorRect.new()
+var _reticle := Label.new()
+var _fatigue := ProgressBar.new()
 var blackout := -1.0:
 	set(value):
 		blackout = value
@@ -163,6 +164,8 @@ var cinematic := false
 ## The same pause and settings cards as the rest of the hotel.
 var menus := Menus.new()
 var settings: Dictionary = {}
+## The hall the pause menu offers to go back to.
+var hall := ""
 
 
 func _ready() -> void:
@@ -172,16 +175,7 @@ func _ready() -> void:
 	add_child(panel)
 	_shop_layer.layer = 13
 	add_child(_shop_layer)
-	panel.progress_panel.custom_minimum_size.x = 446
-	panel.progress_caption.hide()
-	panel.progress_pct.anchor_left = 0.11
-	panel.progress_pct.anchor_right = 0.37
-	panel.bag_value.add_theme_font_size_override("font_size",14)
-	panel.pending_panel.hide()
-	# The plate under the bag names what the paper is for.
-	panel.tool_label.name = "ShotsLabel"
-	panel.tool_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-	panel.cash_label.add_theme_font_size_override("font_size",21)
+	_build_sight()
 	var shader := Shader.new()
 	shader.code = PORTRAIT
 	_metal.shader = shader
@@ -198,6 +192,61 @@ func _ready() -> void:
 	over.add_child(menus)
 
 
+## GrandTour's own measures: a 6 px pip on a 10 px socket.
+func _build_sight() -> void:
+	panel.bag_value.add_theme_font_size_override("font_size", 14)
+	panel.cleaned_value.add_theme_font_size_override("font_size", 14)
+	panel.tool_label.get_parent().hide()
+	panel.add_child(arrow)
+	arrow.plates = [panel.notice_panel, panel.gate_panel]
+	for part: Array in [[_socket, panel, 5, Color("081821"), "AimSocket"], [ColorRect.new(), _socket, 3, Color.WHITE, "AimPip"]]:
+		var dot: ColorRect = part[0]
+		dot.name = part[4]
+		dot.color = part[3]
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		part[1].add_child(dot)
+		dot.set_anchors_preset(Control.PRESET_CENTER)
+		dot.offset_left = -part[2]
+		dot.offset_top = -part[2]
+		dot.offset_right = part[2]
+		dot.offset_bottom = part[2]
+	panel.add_child(_reticle)
+	_reticle.name = "PickupCount"
+	_reticle.set_anchors_preset(Control.PRESET_CENTER)
+	_reticle.offset_left = -140
+	_reticle.offset_right = 140
+	_reticle.offset_top = 18
+	_reticle.offset_bottom = 52
+	_reticle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_reticle.theme_type_variation = "CardTitle"
+	_reticle.add_theme_constant_override("outline_size", 6)
+	_reticle.add_theme_color_override("font_outline_color", ThemeKit.GRAPHITE_DEEP)
+	_reticle.modulate.a = 0.0
+	_fatigue.name = "Stamina"
+	_fatigue.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fatigue.show_percentage = false
+	_fatigue.max_value = 1.0
+	_fatigue.step = 0.001
+	panel.add_child(_fatigue)
+	_fatigue.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_fatigue.offset_left = 44
+	_fatigue.offset_right = 214
+	_fatigue.offset_top = -103
+	_fatigue.offset_bottom = -97
+	_fatigue.hide()
+
+
+func picked(count: int) -> void:
+	_reticle.text = "+" + ThemeKit.count(count)
+
+
+func aim(sweep_time: float, stride) -> void:
+	_reticle.modulate.a = clampf(sweep_time * 40.0, 0.0, 1.0)
+	_fatigue.visible = stride != null and stride.visible
+	if _fatigue.visible:
+		_fatigue.value = stride.stamina
+
+
 func _place_face() -> void:
 	var s := minf(size.x / 1280, size.y / 720)
 	_face.size = Vector2.ONE * 298 * s
@@ -208,7 +257,7 @@ func menu(value: bool) -> void:
 	paused = value
 	panel.visible = not value and not cinematic
 	if value:
-		menus.open_works_pause("CONFETTI WORKS   ·   PAUSED", "Confetti Works")
+		menus.open_works_pause("CONFETTI WORKS   ·   PAUSED", "Confetti Works", hall)
 	else:
 		menus.close_menu()
 	queue_redraw()
@@ -220,12 +269,12 @@ func _menu_action(id: String, value: Variant) -> void:
 			resume_requested.emit()
 		"lobby":
 			lobby_requested.emit()
-		"title", "quit":
+		"title", "quit", "hall":
 			leave_requested.emit(id)
 		"settings":
 			menus.open_works_settings(settings)
 		"back":
-			menus.open_works_pause("CONFETTI WORKS   ·   PAUSED", "Confetti Works")
+			menus.open_works_pause("CONFETTI WORKS   ·   PAUSED", "Confetti Works", hall)
 		_:
 			settings[id] = value
 			setting_changed.emit(id, value)
@@ -423,11 +472,13 @@ func close_shop() -> void:
 		_campaign_shop = null
 
 
-func refresh(count: int, armed: int, cash: int, bag: int, capacity: int, tool_name: String,
-		held: bool, notice: String) -> void:
+func refresh(state: Dictionary, held: bool) -> void:
 	# The goal and the arrow always name the same place.
-	var objective := "Arm the " + destination
-	if destination == "Exit workshop":
+	var armed: int = state.armed
+	var objective := "Arm the %s   %d/4" % [destination, armed]
+	if destination == "station":
+		objective = "Unload at the station"
+	elif destination == "Exit workshop":
 		objective = "Go on to the next workshop"
 	elif destination == "Smiling Sun Trunk":
 		objective = "Take the dynamite from the trunk"
@@ -435,26 +486,16 @@ func refresh(count: int, armed: int, cash: int, bag: int, capacity: int, tool_na
 		objective = "Open the lock on the core"
 	elif held:
 		objective = "Carry the dynamite to the core"
-	elif armed == 4:
+	elif armed == 4 and destination != "station":
 		objective = "Blow up the Works" if at_plunger else "Go to the detonator on the square"
-	panel.update({"room":"Confetti Works", "room_index":11, "cleaned":armed, "total":4,
-			"objective":objective, "cash":cash, "bag":bag, "capacity":capacity, "notice":notice,
-			"prompt":prompt, "tool":tool_name})
-	panel.progress_pct.text = "ARMED"
-	panel.cleaned_value.text = "%d / 4 workshops" % armed
-	panel.progress_panel.accessibility_name = "Armed %d of 4 workshops" % armed
-	# Optional, so it stands by the bag: the paper is what the player shoots with.
-	panel.tool_label.text = "%d / %d shots for the fight" % [mini(shots, full_shots), full_shots]
-	panel.tool_label.accessibility_name = "%s, %s pieces of paper" % [panel.tool_label.text, ThemeKit.count(count)]
-	panel.tool_label.add_theme_color_override("font_color", ThemeKit.TEAL_LIGHT if shots >= full_shots else IVORY)
-	panel.bag_value.accessibility_name = "%s / %s" % [ThemeKit.count(bag), ThemeKit.count(capacity)]
-	panel.bag_value.text = "%s / %s" % [ThemeKit.short_count(bag), ThemeKit.short_count(capacity)]
-	var direction := "↑" if absf(bearing) < 0.18 else ("←" if bearing < 0 else "→")
-	if absf(bearing) > 2.8:
-		direction = "↓"
-	panel.gate_label.text = "%s   %s    ·    %d m" % [direction,destination,distance]
-	panel.gate_label.add_theme_color_override("font_color",ThemeKit.TEAL_LIGHT)
-	panel.gate_panel.visible = not arming or lock == null # At the lock there is nowhere to go.
+	if state.timed_unload:
+		objective = ""
+	state.merge({"room": "Confetti Works", "room_index": 11, "objective": objective, "prompt": prompt})
+	panel.update(state)
+	panel.gate_panel.hide()
+	panel.pending_panel.visible = int(state.pending) > 0
+	panel.bag_value.accessibility_name = "%s / %s" % [ThemeKit.count(state.bag), ThemeKit.count(state.capacity)]
+	_socket.visible = lock == null
 
 
 func _text(s: String, p: Vector2, px: int, color := IVORY) -> void:
@@ -537,8 +578,6 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO,0,Vector2.ONE*s)
 	# The pause menu brings its own shade.
 	if not paused and not cinematic and not _shop_panel:
-		draw_circle(mid,3.5,NAVY)
-		draw_circle(mid,2,IVORY)
 		if lock:
 			_timing(mid, s)
 

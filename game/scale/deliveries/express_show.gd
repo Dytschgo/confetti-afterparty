@@ -27,6 +27,8 @@ const WEST_SPOT := Vector2(-9.0,-0.5)
 ## A mail wagon opens after this much vacuuming at its door.
 const PULL := 0.45
 const PULL_REACH := 7.0
+## The last scrap of a wagon has landed this long after its doors shut.
+const TAIL := 3.2
 const DOOR_WAIT := 20.0
 ## Share of the hall on the floor right after each load has landed.
 const LOADS := [0.288,0.331,0.243,0.279]
@@ -57,6 +59,12 @@ var _waited := 0.0              # in the tunnel, or at the shut wagon
 var _seen := false
 var _opened := 0
 var _pull := 0.0
+## Seconds since the doors of each wagon opened, below 0 while they are shut.
+## The clock of the delivery can wait for the player. Paper in the air cannot,
+## so every open wagon runs on its own time until its last scrap is down.
+var _open := PackedFloat32Array()
+var _pouring: Train
+var _pour := 0.0
 ## Off for the bots of the checks: nobody is there to look or to pull.
 var attended := true
 
@@ -126,7 +134,13 @@ func begin(wave: int) -> void:
 	# A very quick cleaner can catch the train before it still in the station.
 	trains.hide_train(trains.stock[0] if wave == 1 else trains.north)
 	trains.hide_train(_coming(wave))
-	trains.full(_coming(wave))
+	if _pouring:
+		trains.empty(_pouring)
+	_pouring = _coming(wave)
+	_pour = POUR[wave]
+	_open.resize(_pouring.wagons.size())
+	_open.fill(-1.0)
+	trains.full(_pouring)
 
 func advance(wave: int, t: float, _delta: float) -> void:
 	if not trains:
@@ -151,10 +165,23 @@ func advance(wave: int, t: float, _delta: float) -> void:
 			# From the far end towards the exit, each one by hand.
 			var turn: int = train.wagons.size()-1-i
 			open = now-turn*BEAT[MAIL] if turn < _opened else -1.0
-		if open > 0.0:
-			if open-_delta <= 0.0:
-				_door_sound(train,i)
-			trains.unload(train,i,open,POUR[wave])
+		if open > 0.0 and _open[i] < 0.0:
+			_open[i] = 0.0
+			_door_sound(train,i)
+
+# The open wagons, whatever the delivery waits for and also after its end.
+func _spill(delta: float) -> void:
+	if not _pouring:
+		return
+	var busy := _wave >= 0
+	for i in _open.size():
+		if _open[i] >= 0.0 and _open[i] < _pour+TAIL:
+			_open[i] += delta
+			trains.unload(_pouring,i,_open[i],_pour)
+			busy = true
+	if not busy:
+		trains.empty(_pouring)
+		_pouring = null
 
 # Stops the clock of the delivery while it waits for the player. Returns the
 # time to show: below 0 during the warning, then the seconds of unloading.
@@ -172,7 +199,8 @@ func _held(wave: int, now: float, delta: float) -> float:
 		_waited += delta
 		_pull = minf(PULL,_pull+delta) if _pulling() else maxf(0.0,_pull-delta*2.0)
 		# The first wagon stands behind the kiosk and shows how it works.
-		if not attended or _opened == 0 or _pull >= PULL or _waited > DOOR_WAIT:
+		# Nobody is asked for the next one while the goal line leads elsewhere.
+		if not attended or _opened == 0 or _pull >= PULL or _waited > DOOR_WAIT or _led_away():
 			_opened += 1
 			_pull = 0.0
 			_waited = 0.0
@@ -183,6 +211,9 @@ func _held(wave: int, now: float, delta: float) -> float:
 	if not _seen and fmod(_waited,3.6) < delta and _rung >= 3:
 		foley.cue("bell",Vector3(CLOCK_X,7.9,-10.4),0.7,0.31)
 	return gate
+
+func _led_away() -> bool:
+	return host.arcade != null and host.arcade.guiding()
 
 ## The player faces this platform and nothing solid is in between.
 func looks_at(wave: int) -> bool:
@@ -230,7 +261,6 @@ func finish(wave: int) -> void:
 	_wave = -1
 	_signal(false)
 	trains.lure(-1,0.0)
-	trains.empty(_coming(wave))
 	if wave == 0:
 		_plan(2.6,_leave.bind(trains.freight,28.0,7.5))
 		_plan(3.4,_call_velvet)
@@ -239,7 +269,7 @@ func finish(wave: int) -> void:
 		_plan(3.0,_leave.bind(_coming(wave),-15.0 if wave == 1 else 28.0,7.0))
 		if wave == 1:
 			_collector_call = CALL_SECONDS
-		else:
+		elif host.field.live_count:
 			_plan(11.0,_last_train)
 
 func _leave(train: Train, distance: float, time: float) -> void:
@@ -285,6 +315,9 @@ func _process(delta: float) -> void:
 		return
 	foley.tick(delta)
 	if not host.playing:
+		# A game of the hall pauses the floor in plain sight. What is in the air lands.
+		if host.arcade and host.arcade.active():
+			_spill(delta)
 		return
 	if _first:
 		_passing += delta
@@ -317,6 +350,7 @@ func _process(delta: float) -> void:
 	if host.service and host.service.claimed:
 		_velvet_call = 0.0
 	_run(delta)
+	_spill(delta)
 	if _wave == MAIL:
 		var next := waiting_wagon()
 		trains.lure(3-next if next >= 0 else -1,_waited,_pull/PULL)

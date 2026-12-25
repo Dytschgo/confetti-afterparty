@@ -4,11 +4,10 @@ extends "res://verify/focused/room_gallery.gd"
 ##   python scripts/gpu_run.py -- --script res://verify/focused/hotel_looks.gd -- \
 ##     --save-dir=<empty dir> --out=<dir> --room=0 --steps=0,0.4,1 "--views=start:0,6.7,0,-8;desk:-4,-3,20,0"
 ## A view is name:x,z,yaw,pitch[,eye height], angles in degrees. --hud keeps the
-## interface. --bake writes six faces for scripts/lobby_mirror.py instead.
+## interface.
 var steps := PackedStringArray(["0"])
 var views := PackedStringArray(["start:0,6.7,0,-8"])
 var hud := false
-var bake := false
 
 
 func _initialize() -> void:
@@ -16,7 +15,6 @@ func _initialize() -> void:
 		if a.begins_with("--steps="): steps = a.trim_prefix("--steps=").split(",")
 		elif a.begins_with("--views="): views = a.trim_prefix("--views=").split(";")
 		elif a == "--hud": hud = true
-		elif a == "--bake": bake = true
 	super()
 
 
@@ -83,10 +81,6 @@ func _run() -> void:
 		return
 	if "--demo" in OS.get_cmdline_user_args():
 		await _demo()
-		quit()
-		return
-	if bake:
-		await _bake()
 		quit()
 		return
 	game.ui.visible = hud
@@ -214,29 +208,3 @@ func _demo() -> void:
 	game._pay_finds()
 	await _wait(0.9)
 	await _shot("demo_lent")
-
-
-func _bake() -> void:
-	_clean(1.0)
-	await _wait(5.0)
-	for mirror in game.lobby.find_children("MirrorGlass*", "MeshInstance3D", true, false):
-		mirror.hide()
-	game.tool_mount.hide()
-	var port := SubViewport.new()
-	port.size = Vector2i(1024, 1024)
-	port.msaa_3d = Viewport.MSAA_4X
-	port.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	root.add_child(port)
-	var eye := Camera3D.new()
-	eye.fov = 90.0
-	eye.environment = game._hotel_env
-	port.add_child(eye)
-	var turns := {"front": Vector3.ZERO, "left": Vector3(0, 90, 0), "back": Vector3(0, 180, 0), "right": Vector3(0, -90, 0),
-		"up": Vector3(90, 0, 0), "down": Vector3(-90, 0, 0)}
-	for face: String in turns:
-		eye.rotation_degrees = turns[face]
-		eye.position = Vector3(0, 1.7, 0.6)
-		for i in 3:
-			await process_frame
-		await RenderingServer.frame_post_draw
-		port.get_texture().get_image().save_png(out.path_join(face + ".png"))

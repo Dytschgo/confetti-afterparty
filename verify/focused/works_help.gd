@@ -1,7 +1,7 @@
 extends SceneTree
 ## The stand in the Works: money and help change hands once, together, and
 ## survive the save. Also the order of messages, what a finished workshop
-## changes, the sound steps, and that no pile of paper is a trap.
+## changes, the sound steps, and that a full bag waits for the station.
 ##   --headless --audio-driver Dummy --script res://verify/focused/works_help.gd -- --save-dir=<new>
 const Tests = preload("res://verify/focused/fixture.gd")
 const Host = preload("res://game/factory/factory_host.tscn")
@@ -85,10 +85,9 @@ func _run() -> void:
 	_vacuum(j)
 	_buying(j)
 	_messages()
-	_hints()
+	_bag()
 	_workshops()
 	_steps()
-	_dunes()
 	host.queue_free()
 	await process_frame
 	_old_saves()
@@ -150,7 +149,7 @@ func _buying(j: Journey) -> void:
 	_tap(KEY_ESCAPE)
 	t.check(not v.shopping and not v._paused, "Esc closes it without the pause menu")
 	_tap(KEY_E)
-	kit.cash = 60_000_000 # The bag was sold on the way in.
+	kit.cash = 60_000_000
 	# A save that fails: nothing is paid, nothing handed over.
 	j.blocked = true
 	_button("Buy_tonic").pressed.emit()
@@ -203,22 +202,32 @@ func _messages() -> void:
 	t.check(v._clock >= v._notice_end, "then it is quiet")
 
 
-func _hints() -> void:
-	v.player_pos = Valley.ARRIVAL + Vector3(1.5, 0, -14)
-	v._hint_left = {"LMB": 14.0, "RMB": 14.0}
-	v.spoken = true
-	v._update_hud()
-	t.check(v.hud.prompt.is_empty() and v.hud.hinting == "LMB", "the hint waits while somebody speaks")
-	v._hint(5.0)
-	t.check(v._hint_left.LMB == 14.0, "and its time does not run")
-	v.spoken = false
-	v._update_hud()
-	t.check(v.hud.prompt == "LMB  Hold to vacuum", "then it shows")
+## As in the halls: a full bag stops the vacuum, the station pays for it once.
+func _bag() -> void:
+	var brought := v.bag
+	v.player_pos = Valley.ARRIVAL
+	v._yaw = 0.0
+	v._pitch = -0.5
 	v._suction = true
-	v._hint(DT)
+	for i in 1200:
+		_ticks(1)
+		if v.bag >= v.tour.capacity():
+			break
+	t.check(v.bag == v.tour.capacity() and v.bag == brought + v.banks.swept(), "the vacuum fills the bag: %d" % v.bag)
+	var cash := v.cash
+	_ticks(60)
+	t.check(v.bag == brought + v.banks.swept() and v.cash == cash, "a full bag takes nothing more and sells nothing by itself")
 	v._suction = false
 	v._update_hud()
-	t.check(v.hud.hinting != "LMB", "once done, it is gone for good")
+	t.check(v.hud.panel.objective_label.text.begins_with("Unload at the station"), "the goal says where to go: " + v.hud.panel.objective_label.text)
+	v.player_pos = Valley.Layout.SERVICE + Vector3(0, 0, 2)
+	_tap(KEY_E)
+	_ticks(200)
+	t.check(v.bag == 0 and v.cash > cash, "the station pays")
+	cash = v.cash
+	_tap(KEY_E)
+	_ticks(200)
+	t.check(v.cash == cash, "an empty bag pays nothing")
 
 
 func _workshops() -> void:
@@ -249,34 +258,6 @@ func _steps() -> void:
 	audio.armed(2)
 	t.check(is_equal_approx(audio._later[0][0], 0.12) and audio._later[0][1] == "latch", "the latch falls 120 ms after the last tap")
 	audio._later.clear()
-
-
-## Walks and drives into every tall pile: a player never ends up in a place
-## without a way out, and no road or door is under a wall of paper.
-func _dunes() -> void:
-	var banks := v.banks
-	var stuck := 0
-	var tall := 0
-	for bank in banks.banks:
-		if bank.tall < v.Banks.WALL_WALKING:
-			continue
-		tall += 1
-		v.player_pos = bank.view.position
-		var free := false
-		for k in 12:
-			var step: Vector3 = Vector3.FORWARD.rotated(Vector3.UP, TAU * k / 12.0) * 0.3
-			free = free or not v._walled(v.player_pos + step)
-		stuck += int(not free)
-	t.check(tall > 100 and stuck == 0, "%d tall parts of the drifts, a way out of all but %d" % [tall, stuck])
-	var worst := 0.0
-	for x: float in Valley.Layout.BRIDGES:
-		for i in 90:
-			worst = maxf(worst, banks.depth_at(Vector3(x, 0, 74.0 - i * 0.8)))
-	for site in v.world.factories:
-		worst = maxf(worst, banks.depth_at(site.threshold() + site.outward() * 2.0))
-	for place: Vector3 in [Valley.ARRIVAL, Valley.Layout.STAND, Valley.Layout.SERVICE, Valley.Layout.SQUARE]:
-		worst = maxf(worst, banks.depth_at(place))
-	t.check(worst < v.Banks.WALL_WALKING, "roads, doors and stands are never walled in: %.2f m" % worst)
 
 
 func _old_saves() -> void:

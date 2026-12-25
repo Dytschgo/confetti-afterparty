@@ -123,7 +123,7 @@ func _goal(at: Vector3, wanted: String) -> void:
 
 func _arm(site: Mill, way: String, count: int) -> void:
 	if count == 1:
-		_goal(Valley.ARRIVAL, "Arm the Ribbon Roller Press")
+		_goal(Valley.ARRIVAL, "Arm the Ribbon Roller Press   0/4")
 		_goal(v.world.factories[2].position + Mill.TRUNK, "Take the dynamite from the trunk")
 	v.player_pos = site.position + Mill.TRUNK
 	v._interact()
@@ -146,13 +146,15 @@ func _arm(site: Mill, way: String, count: int) -> void:
 	t.check(site.armed and v.armed == count, "%s opened by %s in %.1f s" % [site.name, way, clock])
 	t.check(not v._suction, "the vacuum is off when the lock is done")
 	v._update_hud()
-	t.check(v.hud.panel.cleaned_value.text == "%d / 4 workshops" % count, "the big bar: " + v.hud.panel.cleaned_value.text)
+	v.player_pos = Valley.ARRIVAL
+	v._update_hud()
+	t.check(count == 4 or v.hud.panel.objective_label.text.ends_with("   %d/4" % count), "the goal counts them: " + v.hud.panel.objective_label.text)
 
 
 func _leaving() -> void:
 	v.player_pos = Valley.Layout.SQUARE + Vector3(0, 0, 2.2)
 	v._update_hud()
-	t.check(v.shots() == 20 and v.hud.panel.tool_label.text == "20 / 200 shots for the fight", "the blasts alone give 20 shots: " + v.hud.panel.tool_label.text)
+	t.check(v.shots() == 20 and v.hud.prompt.ends_with("20 / 200 shots"), "the blasts alone give 20 shots: " + v.hud.prompt)
 	v._interact()
 	t.check(v.phase == "explore" and v._notice.begins_with("Only 20 of 200 shots"), "leaving empty is said first: " + v._notice)
 	v.player_pos = Valley.Layout.STAND

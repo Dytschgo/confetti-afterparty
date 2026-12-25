@@ -13,7 +13,17 @@ const HAND = preload("res://assets/props/crew-pickup.glb")
 const LOBBY_VAC = preload("res://assets/props/lobby-vac-equipped.glb")
 const VACUUM_GRIP = preload("res://assets/props/vacuum-grip.glb")
 const PLUNGER = preload("res://game/factory/valley/assets/valley_detonator.glb")
-const SERVICE = preload("res://game/factory/valley/assets/valley_service.glb")
+## The cleanup station, its sign and its sack are the ones of every hall.
+const Station = preload("res://game/scale/service_station.gd")
+const Marquee = preload("res://game/station_marquee.gd")
+const Plan = preload("res://game/campaign/hall_plan.gd")
+const DECK = preload("res://game/scale/deck.gdshader")
+## The halls' polished stone, in the plum and brass of the last ones.
+const FLOOR := Color("4c3d5c")
+const RIM := Color("ffd080")
+const TOP := 0.06
+## The visit begins with the sun already going down, as late as in the halls.
+const DUSK := 0.55
 const COLLECTOR = preload("res://game/factory/valley/assets/rail_collector.glb")
 const BASIN = preload("res://game/factory/valley/assets/valley_basin.glb")
 const RIDGE = preload("res://game/factory/valley/assets/valley_mountains.glb")
@@ -58,10 +68,13 @@ var _env := Environment.new()
 var _sky := ShaderMaterial.new()
 var _light := DirectionalLight3D.new()
 var _rim := DirectionalLight3D.new()
-var _rng := RandomNumberGenerator.new()
 var _train: Array[Shop] = []
 var _steam: Stream
 var _buckets: Array[Shop] = []
+## Floor materials of the yard and of the terrace, for the paper to shade.
+var decks: Array = [[], []]
+var station := Node3D.new()
+var sack := Station.Sack.new()
 var _water := ShaderMaterial.new()
 var _river := ShaderMaterial.new()
 var _meadow := ShaderMaterial.new()
@@ -78,7 +91,6 @@ func group(label: String, p := Vector3.ZERO) -> Shop:
 func build(low: bool, reduced: bool) -> void:
 	_low = low
 	_calm = reduced
-	_rng.seed = 6026
 	for kind in Shop.GILT + 1:
 		library.append(Shop.make_mesh(kind, low))
 	_daylight()
@@ -139,21 +151,15 @@ func _square() -> void:
 		mat.emission_energy_multiplier = 0.12
 		lens.material_override = mat
 		circuits.append(mat)
-	_place(square, SERVICE, Layout.SERVICE + Vector3.UP * 0.05)
+	_station()
 	_tonic_stand(square)
-	for booth in [true, false]:
-		var signboard := Label3D.new()
-		signboard.position = Layout.SERVICE + Vector3(0, 3.62, 0.32) if booth else Layout.SQUARE + Vector3.UP * 2.56
-		signboard.text = "CLEANUP SERVICE" if booth else "MASTER DETONATOR"
-		signboard.font_size = 64
-		signboard.pixel_size = 0.0043 if booth else 0.0051
-		signboard.modulate = Shop.CREAM
-		signboard.outline_size = 12
-		signboard.outline_modulate = Shop.INK
-		signboard.double_sided = true
-		square.add_child(signboard)
-		if not booth:
-			signboard.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	# A painted board on two posts names the detonator, to both sides.
+	var board := Layout.SQUARE + Vector3(0, 3.2, -2.5)
+	for side: int in [-1, 1]:
+		square.block(board + Vector3(side * 1.86, -1.35, 0), Vector3(0.13, 3.6, 0.13), Shop.TEAL)
+		square.drum(board + Vector3(side * 1.86, -3.05, 0), 0.17, 0.2, GOLD)
+		square.lamp(board + Vector3(side * 1.86, 0.62, 0), Vector3.ONE * 0.3, Shop.CREAM)
+	_board(square, "MASTER DETONATOR", board, 3.5, 0.0049, true)
 	for i in 48:
 		var angle := TAU*i/48
 		var v := Vector3(sin(angle),0,cos(angle))
@@ -168,15 +174,59 @@ func _tonic_stand(square: Shop) -> void:
 		var offer := stand.find_child(item[0], true, false) as Node3D
 		offer.position = Vector3(item[1], 1.32, 0.22)
 		offers[item[0]] = offer
-	var words := Label3D.new()
-	words.text = "BEFORE THE FIGHT"
-	words.position = Layout.STAND + Vector3(0, 3.17, 1.272)
-	words.font_size = 64
-	words.pixel_size = 0.0044
-	words.modulate = Shop.CREAM
-	words.outline_size = 10
-	words.outline_modulate = Shop.INK
-	square.add_child(words)
+	_board(square, "BEFORE THE FIGHT", Layout.STAND + Vector3(0, 3.17, 1.22), 2.6, 0.0037, false)
+
+
+## Gold letters on ink in a brass frame, like the signs of the halls.
+func _board(parent: Shop, words: String, at: Vector3, width: float, size: float, both: bool) -> void:
+	var face := Vector2(width, size * 150.0)
+	for side: float in [-1.0, 1.0]:
+		parent.block(at + Vector3(0, side * face.y * 0.5, 0), Vector3(face.x + 0.1, 0.07, 0.13), GOLD)
+		parent.block(at + Vector3(side * face.x * 0.5, 0, 0), Vector3(0.07, face.y, 0.13), GOLD)
+	var ink := StandardMaterial3D.new()
+	# Painted dark: the low sun would wash a lit panel out to grey.
+	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ink.albedo_color = Color("152b38")
+	var panel := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(face.x, face.y, 0.06)
+	panel.mesh = box
+	panel.material_override = ink
+	panel.position = at
+	parent.add_child(panel)
+	for back: bool in ([false, true] if both else [false]):
+		var front := -1.0 if back else 1.0
+		for side: float in [-1.0, 1.0]:
+			parent.block(at + Vector3(0, side * face.y * 0.36, front * 0.035), Vector3(face.x * 0.86, 0.018, 0.012), GOLD)
+		var words_on := Label3D.new()
+		words_on.text = words
+		words_on.font_size = 64
+		words_on.pixel_size = size
+		words_on.outline_size = 0
+		words_on.double_sided = false
+		words_on.modulate = Color("f2d595")
+		words_on.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		words_on.position = at + Vector3(0, 0, front * 0.05)
+		words_on.rotation.y = PI if back else 0.0
+		parent.add_child(words_on)
+
+
+func _station() -> void:
+	station.name = "CleanupStation"
+	add_child(station)
+	station.position = Layout.SERVICE + Vector3.UP * TOP
+	station.rotation.y = PI # Its counter faces the avenue.
+	var cabinet := Station.CABINET.instantiate() as Node3D
+	station.add_child(cabinet)
+	cabinet.scale = Vector3.ONE * Plan.DESK_SCALE
+	var shown := Station.VAC.instantiate() as Node3D
+	cabinet.add_child(shown)
+	shown.position = Vector3(-0.59, 1.467, 0.28)
+	shown.rotation.y = 0.34
+	shown.scale = Vector3.ONE * 0.82
+	station.add_child(sack)
+	sack.setup(cabinet)
+	Marquee.mount(station, Vector3.ZERO, false)
 
 
 func _daylight() -> void:
@@ -189,9 +239,7 @@ func _daylight() -> void:
 	_env.background_energy_multiplier = 1.1
 	_sky.set_shader_parameter("sun", SUN)
 	Vfx.configure_venue(_env, _low)
-	# Nothing here is a mirror. The frame time goes to the paper and the shadows.
-	_env.adjustment_saturation = 1.24
-	_env.adjustment_contrast = 1.12
+	# Grading comes from the halls. The frame time goes to the paper and the shadows.
 	_env.ssr_enabled = false
 	_env.ssil_enabled = false
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -214,9 +262,9 @@ func _daylight() -> void:
 	sunset(0)
 
 
-func sunset(t: float) -> void:
+func sunset(way: float) -> void:
+	var t := lerpf(DUSK, 1.0, way)
 	_sky.set_shader_parameter("dusk", t)
-	_rim.visible = t > 0
 	_rim.light_energy = t * 2.1
 	_rim.light_color = Color("ffb652").lerp(Color("ff823e"), t)
 	_env.fog_light_color = Color("e8c4a0").lerp(Color("c275a0"), t)
@@ -229,20 +277,16 @@ static func elevation(z: float) -> float:
 	return Layout.elevation(z)
 
 
-static func bridge_x(x: float) -> float:
-	return clampf(roundf(x / 44.0), -1, 1) * 44.0
-
-
 func passable(p: Vector3, radius: float) -> bool:
-	if absf(p.x) > 79 or absf(p.z) > 79:
-		return false
-	if p.z > 22 - radius and p.z < 32 + radius and absf(p.x - bridge_x(p.x)) > 5.6 - radius:
+	if not Layout.walkable(p, radius):
 		return false
 	if canals.blocked(p, radius):
 		return false
 	if Vector2(p.x-Layout.SQUARE.x,p.z-Layout.SQUARE.z).length() < 1.12+radius:
 		return false
-	if absf(p.x-Layout.SERVICE.x) < 2.25+radius and absf(p.z-Layout.SERVICE.z) < 1.12+radius:
+	if absf(absf(p.x-Layout.SQUARE.x)-1.86) < 0.18+radius and absf(p.z-Layout.SQUARE.z+2.5) < 0.18+radius:
+		return false
+	if absf(p.x-Layout.SERVICE.x) < 1.0+radius and absf(p.z-Layout.SERVICE.z) < 0.62+radius:
 		return false
 	if absf(p.x-Layout.STAND.x) < 1.74+radius and absf(p.z-Layout.STAND.z) < 0.88+radius:
 		return false
@@ -388,87 +432,166 @@ func _terraces(g: Shop) -> void:
 		vent.scale = Vector3(1.23, 1.52 if i == 0 else 1.04, 1.23)
 
 
-func _pave(road: Shop, start: Vector3, normal: Vector3, length_m: int, width: float) -> void:
-	# Each row ends at the surveyed grade break. Offset the bed along its normal
-	# so the top faces meet exactly, including the ramp's two landings.
-	var across := Vector3.UP.cross(normal)
-	var columns := ceili(width / (1.3 if _low else 0.78))
-	var stride := width / columns
-	for j in length_m:
-		var a := start + normal * j
-		var b := a + normal
-		a.y = elevation(a.z)
-		b.y = elevation(b.z)
-		var center := (a + b) * 0.5
-		var slope := atan(a.y - b.y)
-		var rotation3 := Vector3(slope, atan2(normal.x,normal.z), 0)
-		var up := Basis.from_euler(rotation3).y
-		var run := a.distance_to(b)
-		# Lap the mortar at the two slope changes. The normal offset shifts
-		# the upper lip by 9 mm horizontally at the 1:2 grade.
-		var bed_run := run+0.04 if slope > 0.0 else run
-		road.block(center - up*0.127, Vector3(width,0.294,bed_run), Color("383449"), rotation3)
-		var stagger := 0.5 if j%2 else 0.0
-		for k in range(-1 if stagger > 0 else 0,columns):
-			var lo := maxf(0, k+stagger)*stride
-			var hi := minf(columns,k+1+stagger)*stride
-			var p := center + across*((lo+hi-width)*0.5)
-			var tone := Color("474354").lightened(_rng.randf_range(0.025,0.216))
-			road.block(p + up*0.015, Vector3(hi-lo-0.019,0.06,run-0.017),tone,rotation3)
+## One slab of the halls' polished floor. `tilt` lifts its north end.
+func _deck(parent: Node3D, middle: Vector3, size: Vector2, terrace: bool, tilt := 0.0) -> void:
+	var slab := BoxMesh.new()
+	slab.size = Vector3(size.x, 0.3, size.y)
+	var stone := _stone(terrace)
+	slab.material = stone
+	var view := MeshInstance3D.new()
+	view.mesh = slab
+	view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(view)
+	view.basis = Basis(Vector3.RIGHT, tilt)
+	view.position = middle + view.basis.y * (TOP - 0.15)
+
+
+func _stone(terrace: bool) -> ShaderMaterial:
+	var kind: Array = decks[int(terrace)]
+	if kind.is_empty():
+		var stone := ShaderMaterial.new()
+		stone.shader = DECK
+		stone.set_shader_parameter("venue", 8)
+		stone.set_shader_parameter("quiet_light", _low)
+		stone.set_shader_parameter("stone", FLOOR)
+		stone.set_shader_parameter("rim", RIM)
+		stone.set_shader_parameter("polished", true)
+		stone.set_shader_parameter("base_roughness", 0.29)
+		stone.set_shader_parameter("base_metallic", 0.31)
+		# No carriage passes on this floor.
+		stone.set_shader_parameter("carriage_span", Vector2(2000, 2001))
+		kind.append(stone)
+	return kind[0]
+
+
+## A brass line let into the floor.
+func _inlay(parent: Shop, a: Vector2, b: Vector2, width := 0.055, y := 0.0) -> void:
+	var middle := (a + b) * 0.5
+	var size := (b - a).abs()
+	parent.part(Shop.GILT, Vector3(middle.x, y + TOP + 0.002, middle.y), Vector3(maxf(size.x, width), 0.006, maxf(size.y, width)), GOLD)
+
+
+## Teal posts, a brass handrail and a kick rail: the balustrade of the quays.
+func _rail(parent: Shop, a: Vector2, b: Vector2, y := 0.0) -> void:
+	var run := a.distance_to(b)
+	if run < 0.4:
+		return
+	var bays := maxi(1, roundi(run / 2.2))
+	var along := Vector3((b - a).x, 0, (b - a).y)
+	var middle := Vector3((a.x + b.x) * 0.5, y, (a.y + b.y) * 0.5)
+	var size := along.abs()
+	parent.block(middle + Vector3.UP * 0.12, size + Vector3(0.22, 0.24, 0.22), Color("2b2438"))
+	parent.part(Shop.GILT, middle + Vector3.UP * 1.0, size + Vector3(0.09, 0.075, 0.09), GOLD)
+	parent.block(middle + Vector3.UP * 0.62, size + Vector3(0.035, 0.035, 0.035), Shop.TEAL)
+	parent.block(middle + Vector3.UP * 0.38, size + Vector3(0.035, 0.035, 0.035), Shop.TEAL)
+	for i in bays + 1:
+		var foot := Vector3(a.x, y, a.y) + along * (float(i) / bays)
+		parent.drum(foot + Vector3.UP * 0.53, 0.055, 1.06, Shop.TEAL)
+		parent.ball(foot + Vector3.UP * 1.1, Vector3.ONE * 0.16, GOLD)
 
 
 func _roads() -> void:
-	var road := group("Cobblestones")
+	var road := group("Paving")
 	var lamps: Array[Transform3D] = []
 	var curbs: Array[Transform3D] = []
 	var posts: Array[Transform3D] = []
 	var spans: Array[Transform3D] = []
+	var half := Layout.ROAD_HALF
+	_deck(road, Vector3(0,0,13), Vector2(109,11), false)
+	_deck(road, Vector3(0,0,44.2), Vector2(29.6,12.4), false)
+	for x: float in BRIDGES:
+		_deck(road, Vector3(x,0,28.25), Vector2(12,19.5), false)
 	for site in factories:
 		var door := site.threshold()
-		var normal := site.outward()
-		var length_m := roundi((8.0 - door.z) / normal.z)
+		var up := door.y > 0.0
+		# The workshop has the same floor. It goes when the workshop goes.
+		_deck(site.shell, Vector3.ZERO, Vector2(23.4,17.4), up)
 		assert(is_equal_approx(elevation(door.z),door.y))
-		var crossing := door + normal*((Layout.ARCADE_Z-door.z)/normal.z)
-		assert(is_zero_approx(crossing.x - snappedf(crossing.x,Layout.BAY)))
-		_pave(road,door,normal,length_m,2*Layout.ROAD_HALF)
-		if door.y > 0:
+		assert(is_zero_approx(door.x - snappedf(door.x,Layout.BAY)))
+		var north := Layout.RAMP_FOOT if up else door.z - 0.3
+		_deck(road, Vector3(door.x,0,(7.5+north)*0.5), Vector2(2*half,7.5-north), false)
+		for side: int in [-1,1]:
+			var x := door.x+side*(half+0.12)
+			_inlay(road, Vector2(door.x+side*(half-0.32),7.4), Vector2(door.x+side*(half-0.32),north+0.4))
+			# The rail stops where the first canal runs beside the road.
+			_rail(road, Vector2(x,7.6), Vector2(x,north+(0.2 if up else 0.9)))
+			lamps.append(Transform3D(Basis(Vector3.UP,PI if side>0 else 0.0),Vector3(door.x+side*(half+0.45),0,6.6)))
+		if up:
+			var rise := (Layout.RAMP_FOOT-Layout.RAMP_HEAD)
+			_deck(road, Vector3(door.x,4.5,(Layout.RAMP_FOOT+Layout.RAMP_HEAD)*0.5), Vector2(2*half,sqrt(rise*rise+81.0)), true, atan(9.0/rise))
+			_deck(road, Vector3(door.x,9,(Layout.RAMP_HEAD+door.z)*0.5), Vector2(2*half,Layout.RAMP_HEAD-door.z+0.3), true)
 			for side: int in [-1,1]:
+				_rail(road, Vector2(door.x+side*(half+0.12),Layout.RAMP_HEAD), Vector2(door.x+side*(half+0.12),door.z+0.9), 9.0)
 				for j in 18:
 					var z := -36.5-j
-					var edge := Vector3(door.x+side*(Layout.ROAD_HALF+0.29),elevation(z),z)
+					var edge := Vector3(door.x+side*(half+0.29),elevation(z),z)
 					var angle := Vector3(atan(0.5),0,0)
 					road.block(edge,Vector3(0.56,0.46,1.115),STONE,angle)
 					road.block(edge+Vector3.UP*0.27,Vector3(0.57,0.09,1.115),GOLD,angle)
 					if j%5 == 1:
 						lamps.append(Transform3D(Basis(Vector3.UP,PI if side>0 else 0.0),edge))
-	_pave(road,Vector3(0,0,8),Vector3.BACK,10,108)
+	# Balustrades close the square and the forecourt. Nobody meets an unseen wall.
+	var west := -54.4
+	var gaps := [-48.0,-16.0,16.0,48.0]
+	for x: float in gaps:
+		_rail(road, Vector2(west,7.6), Vector2(x-half-0.12,7.6))
+		west = x+half+0.12
+	_rail(road, Vector2(west,7.6), Vector2(54.4,7.6))
+	for side: int in [-1,1]:
+		_rail(road, Vector2(side*54.4,7.6), Vector2(side*54.4,18.4))
+		_rail(road, Vector2(side*5.95,18.4), Vector2(side*54.4,18.4))
+		_rail(road, Vector2(side*5.95,18.4), Vector2(side*5.95,21.4))
+		_rail(road, Vector2(side*5.95,33.0), Vector2(side*5.95,37.8))
+		_rail(road, Vector2(side*5.95,37.8), Vector2(side*14.8,37.8))
+		_rail(road, Vector2(side*14.8,37.8), Vector2(side*14.8,50.4))
+		_rail(road, Vector2(0,50.4), Vector2(side*14.8,50.4))
+		_inlay(road, Vector2(side*1.15,49.8), Vector2(side*1.15,17.2))
+		_inlay(road, Vector2(side*5.1,37.6), Vector2(side*5.1,18.6))
+		_inlay(road, Vector2(side*3.4,17.6), Vector2(side*53.8,17.6))
+		_inlay(road, Vector2(side*3.4,8.4), Vector2(side*53.8,8.4))
+		_inlay(road, Vector2(side*14.0,49.6), Vector2(side*14.0,38.6))
+		for z in [20.0,36.0]:
+			lamps.append(Transform3D(Basis(Vector3.UP,PI if side>0 else 0.0),Vector3(side*5.8,0,z)))
+		for x: float in [12.0,32.0]:
+			lamps.append(Transform3D(Basis(Vector3.UP,-PI*0.5),Vector3(side*x,0,18.1)))
+		lamps.append(Transform3D(Basis(Vector3.UP,-PI*0.5),Vector3(side*11,0,50.0)))
+		for spot: Vector3 in [Vector3(5,3.6,20),Vector3(12,3.6,17.2),Vector3(32,3.6,17.2),Vector3(11,3.6,48.8)]:
+			_glow(Vector3(side*spot.x,spot.y,spot.z))
 	for x: float in BRIDGES:
-		_pave(road, Vector3(x,0,18),Vector3.BACK,20,12)
-		_pave(road, Vector3(x,0,48),Vector3.BACK,27,12)
 		for side: int in [-1,1]:
 			var sx := x+side*5.8
-			for z: int in [21,27,33,51,57,63,69]:
+			for z: int in [21,27,33]:
 				curbs.append(Transform3D(Basis.IDENTITY,Vector3(x+side*6.24,0,z)))
 			for z in range(22,33,2):
 				posts.append(Transform3D(Basis.IDENTITY,Vector3(sx,0.02,z)))
 				if z < 32:
 					spans.append(Transform3D(Basis.IDENTITY,Vector3(sx,0.02,z+1)))
-			for z: int in [20,35,55,66]:
-				lamps.append(Transform3D(Basis(Vector3.UP, PI if side>0 else 0.0),Vector3(sx,0,z)))
-	_pave(road,Vector3(0,0,38),Vector3.BACK,10,100)
 	_repeat_mesh(road,CURB,"Coping",curbs)
 	_repeat_mesh(road,LAMP,"Gaslight",lamps,true)
 	_repeat_mesh(road,PARAPET,"Post",posts)
 	_repeat_mesh(road,PARAPET,"Span",spans,true)
 	for kind in 3:
 		var hedges: Array[Transform3D] = []
-		for i in 20:
-			if i % 10 % 3 == kind:
-				var side := -1 if i < 10 else 1
+		for i in 14:
+			if i % 3 == kind:
 				# Turning every other section doubles the variety of the three models.
-				hedges.append(Transform3D(Basis(Vector3.UP,PI*(i%2)),Vector3(side*9.24,0,51.8+2.2*(i%10))))
+				hedges.append(Transform3D(Basis(Vector3.UP,PI*0.5+PI*(i%2)),Vector3(-14.3+2.2*i,0,51.8)))
 		_repeat_mesh(road,HEDGE,"Hedge"+"ABC"[kind],hedges)
 	road.bake(library)
+
+
+## Warm light under the lamps, as along the quays. Low graphics keep the lamps only.
+func _glow(at: Vector3) -> void:
+	if _low:
+		return
+	var glow := OmniLight3D.new()
+	glow.position = at
+	glow.light_color = Color("ffc36e")
+	glow.light_energy = 2.1
+	glow.omni_range = 9.0
+	glow.distance_fade_enabled = true
+	glow.distance_fade_begin = 55.0
+	add_child(glow)
 
 
 func _viaduct() -> void:
@@ -537,7 +660,7 @@ static func _cable_height(x: float) -> float:
 
 
 func _vehicle() -> void:
-	collector = group("RailCollector", Vector3(-2.75, 0, 65.65))
+	collector = group("RailCollector", Layout.PARKING)
 	var body := COLLECTOR.instantiate() as Node3D
 	collector.add_child(body)
 	body.scale = Vector3.ONE * 0.84

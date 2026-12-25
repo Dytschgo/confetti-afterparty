@@ -51,28 +51,41 @@ var _progress := 0.0
 var _shown := 0.0
 var _still := false
 var _close_asked := false
+var _saved := Callable()
+var _failed := Callable()
 
 
 # --- For the rooms ------------------------------------------------------------
 
-## Goes to another scene behind the card of `room`.
-static func go(tree: SceneTree, path: String, room: int) -> void:
-	if live or (DisplayServer.get_name() == "headless" and not tree.has_meta("room_card")):
+## True when a change of room now would get a card.
+static func comes(tree: SceneTree) -> bool:
+	return live == null and (DisplayServer.get_name() != "headless" or tree.has_meta("room_card"))
+
+
+## Goes to another scene behind the card of `room`. `saved` waits for the save
+## of the journey, one picture at a time, and says whether it worked. If not,
+## the old room comes back and `failed` tells the player.
+static func go(tree: SceneTree, path: String, room: int, saved := Callable(), failed := Callable()) -> void:
+	if not comes(tree):
 		tree.change_scene_to_file.call_deferred(path)
 		return
 	live = new()
 	live._still = Options.reduced
+	live._saved = saved
+	live._failed = failed
 	tree.root.add_child(live)
 	live._change.call_deferred(path, room)
 
 
 ## Rebuilds the scene that is open, behind the card of `room`.
-static func cover(tree: SceneTree, scene: Node, room: int, work: Callable) -> void:
-	if live or (DisplayServer.get_name() == "headless" and not tree.has_meta("room_card")):
+static func cover(tree: SceneTree, scene: Node, room: int, work: Callable, saved := Callable(), failed := Callable()) -> void:
+	if not comes(tree):
 		work.call()
 		return
 	live = new()
 	live._still = Options.reduced
+	live._saved = saved
+	live._failed = failed
 	tree.root.add_child(live)
 	live._rebuild.call_deferred(scene, room, work)
 
@@ -81,6 +94,9 @@ static func cover(tree: SceneTree, scene: Node, room: int, work: Callable) -> vo
 ## `now` draws in any case, for when a long step follows.
 static func beat(label: String, now := false) -> void:
 	marks.append([label, Time.get_ticks_usec()])
+	if live and live._held == null:
+		# The hotel builds its next room in place. Its rail fills step by step.
+		live._progress = minf(0.9, live._progress + 0.06)
 	if live and (now or Time.get_ticks_usec() - live._since > SLICE_USEC):
 		await live._draw_once()
 
@@ -110,6 +126,9 @@ static func aside(work: Callable) -> void:
 		work.call()
 		return
 	Mould.serving = true
+	# What the main thread fetches stays until the building thread is done with it.
+	var own := not Mould.holding()
+	Mould.hold()
 	var task := WorkerThreadPool.add_task(work, true, "Room")
 	while not WorkerThreadPool.is_task_completed(task):
 		# The renderer answers a building thread only between frames. Give it
@@ -122,6 +141,8 @@ static func aside(work: Callable) -> void:
 			await live._draw_once()
 	WorkerThreadPool.wait_for_task_completion(task)
 	Mould.serving = false
+	if own:
+		Mould.let_go()
 
 
 ## Lists the models `room` is poured from. The main thread fetches them while
@@ -237,9 +258,33 @@ func _rebuild(scene: Node, room: int, work: Callable) -> void:
 	_show(room)
 	scene.process_mode = Node.PROCESS_MODE_DISABLED
 	await _fade(1.0, 0.16)
-	_progress = 0.6
+	marks.append(["card", Time.get_ticks_usec()])
+	_progress = 0.3
+	if not await _is_saved():
+		await _give_up(scene)
+		return
+	marks.append(["saved", Time.get_ticks_usec()])
+	# Nobody sees the old room behind the card, so nobody waits for its pictures.
+	scene.hide()
 	await work.call()
+	scene.show()
 	await _open(scene)
+
+
+func _is_saved() -> bool:
+	return not _saved.is_valid() or await _saved.call()
+
+
+## The save did not work: the old room is still there and goes on.
+func _give_up(old: Node) -> void:
+	old.process_mode = Node.PROCESS_MODE_INHERIT
+	live = null
+	if _failed.is_valid():
+		_failed.call()
+	if _close_asked:
+		get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)
+	await _fade(0.0, 0.2)
+	queue_free()
 
 
 func _change(path: String, room: int) -> void:
@@ -256,6 +301,10 @@ func _change(path: String, room: int) -> void:
 		_progress = 0.5 * (1.0 - _ahead.size() / all)
 		await _draw_once()
 	marks.append(["files", Time.get_ticks_usec()])
+	if not await _is_saved():
+		await _give_up(old)
+		return
+	marks.append(["saved", Time.get_ticks_usec()])
 	if is_instance_valid(old):
 		await _let_go(old)
 	marks.append(["old gone", Time.get_ticks_usec()])

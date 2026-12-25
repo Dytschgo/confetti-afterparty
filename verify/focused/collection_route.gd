@@ -112,12 +112,12 @@ func _opening(path: String, service: bool) -> void:
 	if not t.check(j.travel(1) and j.kit.cash==217 and j.kit.capacity()==500 and not j.kit.serviced,"travel gives no free storage"):
 		return
 	t.check(_gather(j,500) and _sell(j),"club earns $500 on first 500")
-	_buy(j,"bag",350,2500)
-	t.check(j.earn("skate") and not j.earn("skate") and j.kit.capacity()==2515,"Skate adds 15 exactly once")
+	_buy(j,"bag",350,50000)
+	t.check(j.earn("skate") and not j.earn("skate") and j.kit.capacity()==50015,"Skate adds 15 exactly once")
 	t.check(_gather(j,880) and j.hotel.reward_clear()==350 and _sell(j),"club sale and clear pay once")
-	_buy(j,"bag",400,10015)
-	_buy(j,"bag",600,50015)
-	if not t.check(j.travel(2) and j.kit.cash==597 and j.kit.capacity()==50015 and j.kit.level("motor")==0,
+	_buy(j,"bag",400,150015)
+	_buy(j,"bag",600,250015)
+	if not t.check(j.travel(2) and j.kit.cash==597 and j.kit.capacity()==250015 and j.kit.level("motor")==0,
 			"enter Ballroom with five purchased ranks before free service"):
 		return
 	var f := Hall.new()
@@ -126,7 +126,7 @@ func _opening(path: String, service: bool) -> void:
 	if service:
 		t.check(j.kit.claim_service(j.hotel_clean()) and j.kit.cash==705 and not j.kit.claim_service(true),
 			"the sole refund is the $108 actually paid")
-	t.check(_take(j,f,1800) and j.kit.capacity()==50015 and j.kit.pending()==1800 and j.tour.pending_cash()==1800,
+	t.check(_take(j,f,1800) and j.kit.capacity()==250015 and j.kit.pending()==1800 and j.tour.pending_cash()==1800,
 		"$1,800 for 1,800 through both preview paths, service=%s"%service)
 	if not t.check(j.checkpoint(f.snapshot()),"write held 1,800 to slot"):
 		return
@@ -149,13 +149,13 @@ func _opening(path: String, service: bool) -> void:
 			"restart the timer for exactly one sale")
 	if not service:
 		for cost in [160,340,620]:
-			_buy(j,"motor",cost,50015)
-	t.check(_take(j,f,48215) and _sell(j),"first full load less the early partial")
-	_buy(j,"bag",40000,100015)
-	_buy(j,"motor",1750,100015)
-	_buy(j,"shock",150,100015)
-	for pair in [[100015,90000,250015],[250015,200000,500015],[500015,400000,1000015]]:
-		t.check(_take(j,f,pair[0]) and j.kit.pending()==pair[0] and _sell(j),"sale matches purchased capacity")
+			_buy(j,"motor",cost,250015)
+	t.check(_take(j,f,48215) and _sell(j),"the first big load of the Ballroom")
+	_buy(j,"bag",40000,350015)
+	_buy(j,"motor",1750,350015)
+	_buy(j,"shock",150,350015)
+	for pair in [[100015,90000,800015],[250015,200000,1000015],[500015,400000,2500015]]:
+		t.check(_take(j,f,pair[0]) and j.kit.pending()==pair[0] and _sell(j),"a load that pays for the next bag")
 		_buy(j,"bag",pair[1],pair[2])
 	var last := f.live_count
 	t.check(last==99940 and _take(j,f,last) and j.kit.pending()==last and _sell(j),"sell only the actual remainder")
@@ -176,7 +176,7 @@ func _opening(path: String, service: bool) -> void:
 	if not t.check(j.travel(0,paper_only) and not paper_only.has("gallery_found"),"Lobby return with only the physical floor captured"):
 		return
 	j = _open(path)
-	if not t.check(j!=null and j.current==0 and j.last_away==2 and j.kit.cash==end_cash and j.kit.capacity()==1000015,
+	if not t.check(j!=null and j.current==0 and j.last_away==2 and j.kit.cash==end_cash and j.kit.capacity()==2500015,
 			"cold Lobby resume preserves the last venue and bought storage"):
 		return
 	t.check(j.travel(2) and j.tour.removed==1000000 and j.can_travel(3) and not j.tour.unload() and j.kit.cash==end_cash,

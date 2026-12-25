@@ -4,7 +4,7 @@ The party's over. Pick up the confetti, cash in the bag, and turn the tools from
 
 ## Play the Collection 06/07 rebuild
 
-The game is not in this repository as a download. Open the project once in Godot 4.6.3 so it imports, then export the **Windows Desktop** preset to `dist/ConfettiAfterparty/ConfettiAfterparty.exe` (create the folder first). Open that file and choose **New Game** to begin by hand in the Hotel Lobby or **Resume Game** to continue. The numbered campaign and sandbox launchers use separate saves. Reopen the same launcher to continue that playthrough.
+Download the newest zip from the [releases page](https://github.com/Dytschgo/confetti-afterparty/releases), unpack it and open `ConfettiAfterparty.exe`. To build it yourself or publish a version, see [Versions and releases](docs/releases.md). Choose **New Game** to begin by hand in the Hotel Lobby or **Resume Game** to continue. The numbered campaign and sandbox launchers use separate saves. Reopen the same launcher to continue that playthrough.
 
 For a tour of all 11 rooms, run [Play All Rooms](scripts/Play-All-Rooms-Tour.cmd) with the packaged sandbox installed. Choose **Resume Game** to start in Aurora, then use **Esc → Go to Lobby → Esc → Other rooms**. The launcher copies the unlocked checkpoint into a separate slot. If you start a new campaign there, the next tour opens another unlocked copy and leaves the restart in its own folder.
 

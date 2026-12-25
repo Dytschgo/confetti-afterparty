@@ -2,11 +2,18 @@ extends "res://game/scale/deliveries/show.gd"
 ## The band plays an encore. The scoreboard calls it and counts down, the two
 ## cannons on the curtain arches fire on the beat of the room music, and each
 ## shot draws one part of a figure of light in which its paper comes down.
-## Every part stays lit until it is swept clean, and then pays a tip.
+## Every part stays lit until it is swept clean, and then pays a tip into the
+## pot that hangs beside the sign. The last one pays out the whole pot.
+##
+## The first encore explains itself in this order: the crowd calls and wants to
+## see the player clean again (begin), the pot comes down and the sign promises
+## new confetti (_call_beat), the first cannon shot (_fire, where the voices of
+## the first encore start), the lit floor with the pot as its price (goal).
 const Recipe = preload("res://game/scale/deliveries/neon_recipe.gd")
 const Cannon = preload("res://game/scale/deliveries/neon_cannon.gd")
 const PAPER := preload("res://game/scale/deliveries/neon_paper.gdshader")
 const LIGHT := preload("res://game/scale/deliveries/neon_light.gdshader")
+const Pot = preload("res://game/scale/deliveries/neon_pot.gd")
 const Paper = preload("res://game/buried/packed_pile_view.gd")
 const ThemeKit = preload("res://ui/ui_theme.gd")
 const RoomMusic = preload("res://game/room_music.gd")
@@ -20,7 +27,9 @@ const RAIN := preload("res://assets/audio/boss/paper_cascade.wav")
 const UPBEAT := 0.4168
 const BEAT := Recipe.BEAT
 const FLIGHT := 1.1
-const CALL := BEAT*8.0
+## Beats of the call. The first one takes its time to say what an encore is.
+const CALL := [16,8]
+const PROMISE := 11 # The beat before the first shot on which the pot comes down.
 const ARCHES := [Vector3(-9.48,4.99,-10.74),Vector3(9.48,4.99,-10.74)]
 const HUES := [Color("4ceaff"),Color("ff438b"),Color("ffc85a"),Color("53ffd0"),Color("b976ff")]
 ## What a clean section adds to the pot, in the price of this many scraps.
@@ -34,6 +43,7 @@ const LEFT := 0.04
 const PREVIEW := 5.0
 const SCRAPS := 2400
 const CURTAIN := 2.1
+const STAGE := Vector2(0,-9.4)
 ## How bright the tube of a section waits to be swept.
 const REST := 0.8
 
@@ -54,7 +64,8 @@ var parts: Array[Part] = []
 var figure := -1
 var _clock := 0.0
 var _beat_offset := 0.0
-var _counted := 4
+var _counted := 99
+var tip_pot: Pot
 var _sorted := 0
 var _loaded := 0
 var _opening := 0
@@ -77,6 +88,9 @@ var _fall := AudioStreamPlayer.new()
 func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, started: int) -> void:
 	super(tour_host,low_graphics,reduced_motion,started)
 	name = "Encore"
+	tip_pot = Pot.new()
+	add_child(tip_pot)
+	tip_pot.setup(host,low,calm)
 	for i in 2:
 		var cannon := Cannon.new()
 		add_child(cannon)
@@ -101,13 +115,18 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, started:
 func seconds(wave: int) -> float:
 	return Recipe.length(wave)
 
-func warning(_wave: int) -> float:
+## The second encore waits until the first one is clean and its pot is paid.
+func ready_for(_wave: int) -> bool:
+	return _done() == parts.size() and not tip_pot.paying() and _board_left <= 0.0
+
+func warning(wave: int) -> float:
 	# The first shot leaves the barrel on a beat of the music.
-	var ahead := CALL-FLIGHT
-	return CALL+_until_beat(ahead)
+	var call: float = CALL[wave]*BEAT
+	var ahead := call-FLIGHT
+	return call+_until_beat(ahead)
 
 func line(wave: int) -> String:
-	return "The crowd wants more!" if wave == 0 else "One last time, and bigger!"
+	return "The crowd wants to see you clean again!" if wave == 0 else "One last time, and bigger!"
 
 func _until_beat(ahead: float) -> float:
 	var music = host.get("music") if host else null
@@ -124,12 +143,14 @@ func begin(wave: int) -> void:
 	figure = wave
 	_clock = -INF
 	_beat_offset = 0.0
-	_counted = 4
+	_counted = 99
 	_sorted = 0
 	for i in Recipe.FIGURES[wave].size():
 		parts.append(_part(wave,i))
 	_opening = 0
-	_board("ENCORE!" if wave == 0 else "BIG ENCORE!",Color("ffdf85"))
+	_board("ENCORE!" if wave == 0 else "BIG ENCORE!",Color("ffdf85"),"THE CROWD WANTS MORE")
+	if wave:
+		tip_pot.lower()
 	_board_left = INF
 	_play(_crowd,CROWD,0.62)
 	_aim_ahead(0)
@@ -156,12 +177,10 @@ func advance(wave: int, t: float, delta: float) -> void:
 	_fill_paper(400)
 	if _rain_mat:
 		_rain_mat.set_shader_parameter(&"clock",cue_time)
-	# Three, two, one on the last beats before the first shot.
 	var beats := ceili((-FLIGHT-cue_time)/BEAT)
 	if beats < _counted and beats >= 1:
 		_counted = beats
-		_board(str(beats),Color("70faff"))
-		_play(_drum,TOM,0.60)
+		_call_beat(wave,beats)
 	var coming := 0.0
 	for i in parts.size():
 		var part := parts[i]
@@ -188,6 +207,20 @@ func advance(wave: int, t: float, delta: float) -> void:
 			part.landed = true
 	for cannon in cannons:
 		cannon.charge = clampf(coming,0.0,1.0)
+
+## One beat of the call, counted down to the first shot.
+func _call_beat(wave: int, beats: int) -> void:
+	if beats <= 3:
+		_board(str(beats),Color("70faff"),"NEW CONFETTI")
+		_play(_drum,TOM,0.60)
+	elif wave == 0 and beats > PROMISE:
+		# The crowd stamps for more, two and a rest.
+		if beats%4 != 0:
+			_play(_drum,KICK,0.45)
+	elif wave == 0 and beats == PROMISE:
+		tip_pot.lower()
+		_board("CLEAN IT UP",Color("70faff"),"AND THE TIP POT IS YOURS")
+		_play(_drum,CYMBAL,0.35)
 
 ## Nothing left to sweep: bring the next section forward by whole beats.
 func _skip_ahead() -> void:
@@ -221,10 +254,10 @@ func goal() -> String:
 	var field = host.field
 	var playing: bool = host.deliveries and host.deliveries.active()
 	if playing and _clock < 0.0:
-		return "Watch the stage cannons: an encore"
+		return "Watch the stage: new confetti is coming"
 	var done := _done()
 	if done < parts.size():
-		var prize := "$%s tip pot" % _money(pot) if pot else "double tips" if playing else "the crowd tips"
+		var prize := "$%s tip pot" % _money(pot) if pot else "fill the tip pot"
 		return "Clear the lit floor: %s   ·   %d/%d" % [prize,done,parts.size()]
 	# The hall's own lines come first: the light show, then the games.
 	# The encore takes over when the floor is nearly clean enough for it.
@@ -235,8 +268,10 @@ func goal() -> String:
 
 ## The lit section to sweep now, when the player is not already there.
 func waypoint() -> Vector2:
-	if parts.is_empty() or (_clock < 0.0 and host.deliveries and host.deliveries.active()):
+	if parts.is_empty():
 		return Vector2.INF
+	if _clock < 0.0 and host.deliveries and host.deliveries.active():
+		return STAGE # The goal says to watch it.
 	var here := Vector2(host.eye.global_position.x,host.eye.global_position.z)
 	var best := Vector2.INF
 	var newest: bool = host.deliveries and host.deliveries.active()
@@ -268,15 +303,24 @@ func _process(delta: float) -> void:
 		return
 	for cannon in cannons:
 		cannon.tick(delta)
+	tip_pot.tick(delta)
 	if host.deliveries and not host.deliveries.active():
 		host.field.recipe.prepare(host.field,80)
 	if _board_left > 0.0 and is_finite(_board_left):
 		_board_left -= delta
-		if _board_left <= 0.0 and host.arena_show:
-			host.arena_show.release()
+		if _board_left <= 0.0:
+			_what_is_left()
 	_watch(delta)
 	if _swept and not _bow and host.field.live_count == 0:
 		_take_a_bow()
+
+## Until the figure is clean the sign keeps saying what to do.
+func _what_is_left() -> void:
+	if _done() < parts.size():
+		_board("CLEAN THE LIGHT",Color("70faff"),"%d OF %d CLEAN" % [_done(),parts.size()])
+		_board_left = INF
+	elif host.arena_show:
+		host.arena_show.release()
 
 # ---- the parts of the figure ----
 
@@ -364,7 +408,9 @@ func _restore(wave: int) -> void:
 	# The save does not hold the pot. Count every clean section as in time, so
 	# that nobody loses by a pause. A figure that is all clean has been paid.
 	if _done() < parts.size():
+		_board_left = 0.1
 		pot = _done()*_tip()*2
+		tip_pot.restore(_done()/float(parts.size()),"$"+_money(pot))
 
 func _left(part: Part) -> int:
 	var field = host.field
@@ -401,7 +447,8 @@ func _tip() -> int:
 	return TIP[figure]*host.journey.kit.cents_per_piece()/100 if host.journey else TIP[figure]/1000
 
 static func _money(amount: int) -> String:
-	return ThemeKit.short_count(amount).replace(".0","")
+	var words := ThemeKit.short_count(amount)
+	return words.replace(".00M","M").replace(".0k","k")
 
 func _pay(part: Part) -> void:
 	part.done = true
@@ -411,17 +458,18 @@ func _pay(part: Part) -> void:
 	var tip := _tip()*(2 if quick else 1)
 	pot += tip
 	var done := _done()
+	tip_pot.add(Recipe.outline(figure,_turn),done/float(parts.size()),"$"+_money(pot))
 	host.sound.play_upgrade(1+3*done/parts.size())
 	if done == parts.size():
-		_board("$%s TIP!" % _money(pot),Color("88ffcf"))
-		_board_left = 4.0
+		_board("$%s TIP!" % _money(pot),Color("88ffcf"),"THE POT IS YOURS")
+		_board_left = 5.0
 		_house_lights()
 		_play(_crowd,CROWD,0.62)
 		_play(_drum,CYMBAL,0.50)
 		host._message("All clear!   ·   The crowd pays $"+_money(pot))
 		_pay_out()
 	else:
-		_board("POT $"+_money(pot),Color("ffdf85"))
+		_board("POT $"+_money(pot),Color("ffdf85"),"%d OF %d CLEAN" % [done,parts.size()])
 		if not (host.deliveries and host.deliveries.active()):
 			_board_left = 2.0
 		host._message(("In time!   ·   Double: $%s for the pot" if quick else "Clear   ·   $%s for the pot") % _money(tip))
@@ -432,6 +480,7 @@ func _pay_out() -> void:
 	host.tour.cash += pot
 	tips += pot
 	pot = 0
+	tip_pot.pay()
 	host.dirty = true
 
 # ---- cannons, paper and sound ----
@@ -536,14 +585,14 @@ func _fire(index: int, guns: Array[Vector2i], first: bool, last: bool) -> void:
 		_say(_shot[gun.x],BLAST,0.80 if opening or closing else 0.52,0.92 if closing else 1.0+0.03*(index%3))
 	_play(_drum,CYMBAL if opening or closing else KICK,0.50)
 	if opening and figure == 0 and host._audio:
-		host._audio.on_hall_event(&"arena_encore")
+		host._audio.on_first_encore(host.tour)
 	if first:
 		_fall.pitch_scale = 0.9+0.07*(index%4)
 		_play(_fall,RAIN,0.70)
 		if index == parts.size()-1:
-			_board("LAST SHOT!",Color("ff9ac2"))
+			_board("LAST SHOT!",Color("ff9ac2"),"CLEAN THE LIGHT")
 		else:
-			_board("%s %d OF %d" % ["RING" if figure == 0 else "LIGHT",index+1,parts.size()],HUES[index%HUES.size()])
+			_board("CLEAN THE LIGHT",HUES[index%HUES.size()],"%d OF %d" % [index+1,parts.size()])
 		if not low and not calm and host.view:
 			var at := Recipe.middle_of(figure,index)
 			var ring: bool = Recipe.FIGURES[figure][index][0] == Recipe.Kind.RING
@@ -552,9 +601,9 @@ func _fire(index: int, guns: Array[Vector2i], first: bool, last: bool) -> void:
 	if last:
 		_aim_ahead(index+1)
 
-func _board(words: String, tint: Color) -> void:
+func _board(words: String, tint: Color, meaning := "") -> void:
 	if host.arena_show:
-		host.arena_show.announce(words,tint)
+		host.arena_show.announce(words,tint,meaning)
 
 func _house_lights() -> void:
 	if host.arena_show:

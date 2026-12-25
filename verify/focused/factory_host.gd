@@ -74,21 +74,20 @@ func _valley_equipment(host: Node3D) -> void:
 	t.check(kit.belt.slot("magnet").active and not valley._shock, "Q follows Magnet after a campaign swap")
 	key.physical_keycode = KEY_C
 	valley.player_pos = valley.ARRIVAL
+	kit.count = 0
 	valley._pitch = 0.8
 	valley._look()
 	valley._input(key)
 	t.check(kit.belt.ready("annihilator") and valley.collected_confetti == 0, "a missed cast preserves the cooldown")
 	var target: Vector3 = valley.banks.crests(valley.player_pos, valley.player_pos, 12.0, 1).front()
 	valley.camera.look_at(valley.to_global(target))
-	var previous := kit.count
 	var balance := kit.cash
 	valley._input(key)
 	var pieces: int = valley.collected_confetti
 	t.check(pieces > 0 and not kit.belt.ready("annihilator"), "the equipped C skill spends cooldown on a live hit")
-	var credited: int = previous + pieces / valley.CAMPAIGN_PAPER_PER_SLOT
-	t.check(kit.count == credited % kit.capacity() and valley._paper_credit == pieces % valley.CAMPAIGN_PAPER_PER_SLOT,
-		"the remainder after automatic sales and the partial credit match the actual pieces swept")
-	t.check(credited >= kit.capacity() and kit.cash > balance, "a skill that fills the small bag pays out before the next deposit")
+	t.check(valley.bag > 0 and valley.bag <= valley.tour.capacity() and pieces == valley.bag * valley.AMMO_PER_PIECE
+		and valley.banks.swept() == valley.bag, "a skill takes no more than the bag holds, and all of it is ammo: %d" % valley.bag)
+	t.check(kit.cash == balance, "nothing is paid before the station, as in the halls")
 	valley._input(key)
 	t.check(valley.collected_confetti == pieces, "a cooling skill cannot double collect")
 	valley._pause(true)

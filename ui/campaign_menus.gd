@@ -12,9 +12,13 @@ const Journey = preload("res://game/campaign/journey.gd")
 const Pace = preload("res://game/campaign/room_pace.gd")
 const Reveal = preload("res://ui/report_reveal.gd")
 # These stand on the left edge; every other page is a card in the middle.
-const DOCKED := {"pause":420, "rooms":560, "settings":560}
+const DOCKED := {"pause":420, "settings":560}
+# More places than this stand in two columns.
+const PLACE_ROWS := 6
 
 var page := ""
+## The page the choice of places was opened from: the pause menu, or none at the door.
+var _places_from := ""
 var _journey: Journey
 var _body: VBoxContainer
 var _controls: Array[Control] = []
@@ -149,7 +153,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		back()
 
 func back() -> void:
-	if page == "rooms":
+	if page == "rooms" and _places_from == "pause":
 		menu_cue.emit(&"ui_back")
 		open_pause(_journey)
 		_focus("OtherRoomsButton")
@@ -182,11 +186,14 @@ func open_pause(j: Journey) -> void:
 	if j.current != 0:
 		var lobby := _choice(list, "LobbyButton", "Go to Lobby", _send.bind("lobby"))
 		lobby.accessibility_description = "Return to the hotel lobby. Room progress is saved."
-	elif j.last_away > 1 and j.can_travel(j.last_away):
-		_choice(list, "ReturnAwayButton", "Return to " + j.title(j.last_away), _send.bind("return_away"))
-	if j.collection and j.current == 0:
-		_return_menu(list, j)
-	if j.can_enter_factory():
+	elif j.last_place() > 1 and j.can_reach(j.last_place()):
+		_choice(list, "ReturnAwayButton", "Return to " + j.place_title(j.last_place()), _go.bind(j.last_place()))
+	if j.can_choose():
+		var rooms := _choice(list, "OtherRoomsButton", "All rooms", func():
+			menu_cue.emit(&"ui_click")
+			open_places(j))
+		rooms.accessibility_description = "Choose any place reached so far and see its progress."
+	elif j.can_enter_factory():
 		_choice(list, "FactoryButton", "Replay Confetti Works" if j.boss_defeated else "Confetti Works", _send.bind("factory"))
 	_choice(list, "SettingsButton", "Settings", _send.bind("settings"))
 	_choice(list, "TitleButton", "Main menu", _send.bind("title"))
@@ -211,62 +218,98 @@ func _note(text: String, id: String) -> void:
 	note.name = id
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
-func _return_menu(list: Control, j: Journey) -> void:
-	var targets := j.lobby_targets()
-	targets.erase(j.last_away)
-	targets.erase(1) # After Hours has a dedicated door in the Lobby.
-	if targets.is_empty():
-		return
-	var rooms := _choice(list, "OtherRoomsButton", "Other rooms", _open_rooms.bind(j, targets))
-	rooms.accessibility_description = "Choose a visited room and review its progress."
-
-func _open_rooms(j: Journey, targets: Array) -> void:
-	menu_cue.emit(&"ui_click")
-	_card(j, "rooms", 0, "HOTEL LOBBY   ·   TRAVEL", "Other rooms")
-	var list := _list()
-	for room: int in targets:
-		var state: Dictionary = j.rooms.get(str(room), {})
-		var left := int(state.get("live", j.TOTALS[room] - j.clocks[room].removed))
-		var progress := "%d%% clean" % floori(100.0 * (j.TOTALS[room] - left) / j.TOTALS[room])
-		var games := ""
-		if _has_games(j, room):
-			var bits := Journey.Activities.bits(room, state)
-			games = "%d/3 games" % Journey.Activities.count_done(bits)
-			if room == Journey.Activities.EXPRESS and bits == Journey.Activities.ALL:
-				games = "Prize ready"
-		var number := "%02d" % (Journey.Identity.position(room) + 1)
-		var choice := _choice(list, "Visit%d" % room, "", _visit.bind(room), j.can_travel(room))
-		choice.custom_minimum_size.y = 46
-		choice.accessibility_name = "Room %s, %s, %s" % [number, j.title(room), progress]
-		if games:
-			choice.accessibility_name += ", " + (games if games == "Prize ready" else games + " won")
-		var info := HBoxContainer.new()
-		info.mouse_filter = MOUSE_FILTER_IGNORE
-		choice.add_child(info)
-		info.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 0)
-		info.offset_left = 24
-		info.offset_right = -24
-		var plate := _label(info, number, "CardCost")
-		plate.custom_minimum_size.x = 38
-		plate.add_theme_color_override("font_color", Kit.TEAL_LIGHT)
-		var title := _label(info, j.title(room), "CardTitle")
-		title.size_flags_horizontal = SIZE_EXPAND_FILL
-		var wins := _label(info, games, "Body")
-		wins.add_theme_color_override("font_color", Kit.AMBER if games == "Prize ready" else Kit.STEEL_LIGHT)
-		var clean := _label(info, progress, "Setting")
-		clean.custom_minimum_size.x = 104
-		clean.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		var words: Array[Label] = [plate, title, wins, clean]
-		Quiet.ink_with_focus(choice, words)
-	_choice(list, "BackButton", "Back", back).custom_minimum_size.y = 46
-	_focus()
+## Where to go from the Lobby: every place reached so far, in the order of the
+## tour. The Lobby's door opens it, and so does the pause menu. The last place
+## the player was in is marked and has the focus.
+func open_places(j: Journey) -> void:
+	_places_from = page
+	var known := j.places()
+	var last := j.last_place()
+	var pair := known.size() > PLACE_ROWS
+	_card(j, "rooms", 960 if pair else 560, "HOTEL LOBBY   ·   ALL ROOMS", "Where to?")
+	var shelf := _row()
+	var columns: Array[VBoxContainer] = []
+	for i in 2 if pair else 1:
+		var column := _column(shelf)
+		column.add_theme_constant_override("separation", 5)
+		column.size_flags_stretch_ratio = 1.0
+		columns.append(column)
+	var per := ceili(known.size() / float(columns.size()))
+	for i in known.size():
+		_place(columns[i / per], j, known[i], known[i] == last)
+	_choice(_list(), "BackButton", "Back" if _places_from == "pause" else "Stay in the Lobby", back).custom_minimum_size.y = 42
+	_focus("Visit%d" % last)
+	if pair:
+		# Left and right go across, up and down follow the tour.
+		for i in known.size():
+			var over := i + per if i < per else i - per
+			var side := _controls[mini(over, known.size() - 1)]
+			_controls[i].focus_neighbor_left = _controls[i].get_path_to(side)
+			_controls[i].focus_neighbor_right = _controls[i].focus_neighbor_left
 	for control in _controls:
 		control.focus_entered.connect(func(): menu_cue.emit(&"ui_focus"))
 
-func _visit(room: int) -> void:
-	if page == "rooms" and _journey.can_travel(room):
+func _place(list: Control, j: Journey, place: int, last: bool) -> void:
+	var number := "%02d" % ((Journey.Identity.position(place) if place < Journey.WORKS else place) + 1)
+	var title := j.place_title(place)
+	var state := _place_state(j, place)
+	var choice := _choice(list, "Visit%d" % place, "", _visit.bind(place), j.can_reach(place))
+	choice.custom_minimum_size.y = 62
+	choice.accessibility_name = "Room %s, %s, %s" % [number, title, ", ".join(state)]
+	var info := HBoxContainer.new()
+	info.mouse_filter = MOUSE_FILTER_IGNORE
+	info.add_theme_constant_override("separation", 10)
+	choice.add_child(info)
+	info.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 0)
+	info.offset_left = 22
+	info.offset_right = -18
+	var plate := _label(info, number, "CardCost")
+	plate.custom_minimum_size.x = 34
+	plate.add_theme_color_override("font_color", Kit.TEAL_LIGHT)
+	var words := _column(info)
+	words.mouse_filter = MOUSE_FILTER_IGNORE
+	words.alignment = BoxContainer.ALIGNMENT_CENTER
+	words.add_theme_constant_override("separation", 0)
+	var name_label := _label(words, title, "CardTitle")
+	var detail := _label(words, "   ·   ".join(state), "MutedDark")
+	var inks: Array[Label] = [plate, name_label, detail]
+	if "Prize ready" in state:
+		detail.add_theme_color_override("font_color", Kit.AMBER)
+	if last:
+		var mark := _label(info, "Last visit", "MutedDark")
+		mark.name = "LastVisit"
+		mark.add_theme_color_override("font_color", Kit.AMBER)
+		choice.accessibility_name += ", last visit"
+		inks.append(mark)
+	Quiet.ink_with_focus(choice, inks)
+
+func _place_state(j: Journey, place: int) -> PackedStringArray:
+	if place == Journey.WORKS:
+		return ["Mills blown up" if j.valley_cleared or j.boss_defeated else "The mills still run"]
+	if place == Journey.FIGHT:
+		if j.boss_defeated:
+			return ["Beaten"]
+		var losses := int(j.proprietor.get("losses", 0))
+		return ["Not beaten yet"] if losses == 0 else ["Not beaten yet", "%d %s so far" % [losses, "try" if losses == 1 else "tries"]]
+	var state: Dictionary = j.rooms.get(str(place), {})
+	var left := int(state.get("live", j.TOTALS[place] - j.clocks[place].removed))
+	var words := PackedStringArray(["%d%% clean" % floori(100.0 * (j.TOTALS[place] - left) / j.TOTALS[place])])
+	if _has_games(j, place):
+		var bits := Journey.Activities.bits(place, state)
+		words.append("Prize ready" if place == Journey.Activities.EXPRESS and bits == Journey.Activities.ALL
+			else "%d/3 games won" % Journey.Activities.count_done(bits))
+	return words
+
+func _visit(place: int) -> void:
+	if page == "rooms" and _journey.can_reach(place):
 		menu_cue.emit(&"ui_click")
-		_send("return_away", room)
+		_go(place)
+
+func _go(place: int) -> void:
+	if place >= Journey.WORKS:
+		_send("factory", place)
+	else:
+		_send("return_away", place)
 
 func open_settings(j: Journey) -> void:
 	# Only pre-Collection profiles can lack the motion preference.
@@ -274,11 +317,13 @@ func open_settings(j: Journey) -> void:
 
 ## Confetti Works and the boss sit outside the room journey. They show the same
 ## cards, driven by the settings the host carries between the areas.
-func open_works_pause(caption: String, title: String) -> void:
+func open_works_pause(caption: String, title: String, hall := "") -> void:
 	_card(null, "pause", 0, caption, title)
 	var list := _list()
 	_choice(list, "ResumeButton", "Resume", _send.bind("resume"))
 	_choice(list, "LobbyButton", "Go to Lobby", _send.bind("lobby"))
+	if hall:
+		_choice(list, "HallButton", "Go to " + hall, _send.bind("hall"))
 	_choice(list, "SettingsButton", "Settings", _send.bind("settings"))
 	_choice(list, "TitleButton", "Main menu", _send.bind("title"))
 	_choice(list, "QuitButton", "Quit game", _send.bind("quit"))

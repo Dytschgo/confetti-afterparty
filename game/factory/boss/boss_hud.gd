@@ -288,10 +288,19 @@ func show_phase_two(refilled := false) -> void:
 
 ## Kept for the way back from the settings.
 var _half_offered := false
+## The hall the player came from. Empty outside a campaign.
+var last_hall := ""
+
+## The ways out of the fight, the same two in the pause menu and after a loss.
+func _ways_out() -> Array:
+	var ways := [["Go to Lobby", &"lobby"]]
+	if last_hall:
+		ways.append(["Go to " + last_hall, &"hall"])
+	return ways
 
 func show_pause(half := _half_offered) -> void:
 	_half_offered = half
-	var rows := [["Resume", &"resume"], ["Restart fight", &"restart"], ["Go to Lobby", &"lobby"], ["Settings", &"settings"], ["Controls", &"controls"],
+	var rows := [["Resume", &"resume"], ["Restart fight", &"restart"]] + _ways_out() + [["Settings", &"settings"], ["Controls", &"controls"],
 			["Main menu", &"title"], ["Quit game", &"quit"]]
 	if half:
 		rows.insert(2, ["Start at the second half", &"half"])
@@ -315,14 +324,14 @@ func show_defeat(summary: Dictionary, half := false) -> void:
 	_menu_advice.text = Advice.words(blow, summary.get("hits", {}))
 	if int(summary.get("shots_won", 0)) > 0:
 		body += "\nThe next try has %d more shots: %d." % [summary.shots_won, summary.shots_next]
-	var rows := [["Try again", &"retry"], ["Go to Lobby", &"lobby"]]
+	var rows := [["Try again", &"retry"]]
 	if half:
-		body += "\n\nYou may start where his wings open. A win from there counts, and is marked as one."
-		rows = [["Try again", &"retry"], ["Start at the second half", &"half"], ["Go to Lobby", &"lobby"]]
+		body += "\nYou may start where his wings open. A win from there counts, and is marked as one."
+		rows = [["Try again", &"retry"], ["Start at the second half", &"half"]]
 		if summary.get("half", false):
 			# Whatever he just did comes first.
-			rows = [["Second half again", &"half"], ["Whole fight", &"retry"], ["Go to Lobby", &"lobby"]]
-	_open_menu(&"defeat", "Swept away", body, ThemeKit.IVORY, rows)
+			rows = [["Second half again", &"half"], ["Whole fight", &"retry"]]
+	_open_menu(&"defeat", "Swept away", body, ThemeKit.IVORY, rows + _ways_out())
 
 ## The hotel's own settings card, over the fight's pause menu.
 func open_settings(settings: Dictionary, page := "") -> void:
@@ -477,7 +486,7 @@ func _open_menu(kind: StringName, title: String, body: String, color: Color, but
 	for entry: Array in buttons:
 		var b := Quiet.row(String(entry[1]).to_pascal_case() + "Button", String(entry[0]))
 		var action: StringName = entry[1]
-		b.custom_minimum_size.y = 44
+		b.custom_minimum_size.y = 40 if kind == &"defeat" else 44
 		b.pressed.connect(press.bind(action))
 		_menu_buttons.add_child(b)
 		if first == null:

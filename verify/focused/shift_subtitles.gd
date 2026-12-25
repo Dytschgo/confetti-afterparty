@@ -178,6 +178,8 @@ func _rapid(view, cleaner, intro, screen) -> void:
 
 func _bounds(view, hud, screen, controls) -> void:
 	var sentences := {}
+	sentences[Captions.Cleaner.STORY[&"encore_protest"]] = "Cleaner"
+	sentences[Captions.Narration.STORY[&"encore_bonus"]] = "Narrator"
 	for words in Captions.CLEANER.values():
 		sentences[words] = "Cleaner"
 	for words in Captions.INTROS:

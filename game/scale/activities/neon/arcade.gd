@@ -24,6 +24,7 @@ var _drums: Array[AudioStreamPlayer] = []
 var _groove: AudioStreamPlayer
 var _house_music: Node
 var _volume := 0.75
+var _hall_ticks := 0
 
 
 func setup(site: int, replay: bool, low: bool, reduced: bool, room: Node3D = null) -> void:
@@ -32,8 +33,6 @@ func setup(site: int, replay: bool, low: bool, reduced: bool, room: Node3D = nul
 	_last_score = 0
 	_last_pulse = 0
 	game = Trials.new(site, reduced)
-	if room and site == Trials.Site.KART:
-		game.use_rooftop()
 	if site == Trials.Site.DRUMS:
 		_setup_drums()
 	add_child(_view)
@@ -42,6 +41,28 @@ func setup(site: int, replay: bool, low: bool, reduced: bool, room: Node3D = nul
 	add_child(_layer)
 	_layer.add_child(screen)
 	screen.setup(game, replay)
+	set_process(site == Trials.Site.KART)
+	if site == Trials.Site.KART and DisplayServer.get_name() != "headless":
+		# Half the wait between a key and the picture. The hall is paused meanwhile.
+		_hall_ticks = Engine.physics_ticks_per_second
+		Engine.physics_ticks_per_second = 120
+
+
+func _exit_tree() -> void:
+	if _hall_ticks:
+		Engine.physics_ticks_per_second = _hall_ticks
+		_hall_ticks = 0
+
+
+## The race moves in the host's physics ticks. Every drawn frame shows the karts
+## and the camera between two of them, so a fast screen gets an even picture.
+func _process(delta: float) -> void:
+	draw(Engine.get_physics_interpolation_fraction(), delta)
+
+
+func draw(between: float, delta: float) -> void:
+	if game and game.site == Trials.Site.KART:
+		_view.draw(between, delta)
 
 
 func _setup_drums() -> void:
@@ -97,6 +118,13 @@ func _retry() -> void:
 
 
 func handle(event: InputEvent) -> bool:
+	if game and game.site == Trials.Site.KART and event is InputEventMouseButton:
+		# The triggers of a controller arrive as the two mouse buttons.
+		if event.pressed:
+			_down[-event.button_index] = true
+		else:
+			_down.erase(-event.button_index)
+		return false
 	if not game or not event is InputEventKey:
 		return false
 	var key_event := event as InputEventKey
@@ -152,7 +180,7 @@ func _pressed(primary: Key, alternate: Key) -> float:
 	return 1.0 if (_down.has(primary) or _down.has(alternate)) else 0.0
 
 
-func _pressed_any(keys: Array[Key]) -> float:
+func _pressed_any(keys: Array) -> float:
 	for k in keys:
 		if _down.has(k):
 			return 1.0
@@ -169,8 +197,9 @@ func advance(delta: float) -> bool:
 		Trials.Site.KART:
 			input = Vector2(
 				_pressed(KEY_D, KEY_RIGHT) - _pressed(KEY_A, KEY_LEFT),
-				_pressed(KEY_W, KEY_UP) - _pressed(KEY_S, KEY_DOWN)
+				_pressed_any([KEY_W, KEY_UP, -MOUSE_BUTTON_LEFT]) - _pressed_any([KEY_S, KEY_DOWN, -MOUSE_BUTTON_RIGHT])
 			)
+			game.slide_held = _pressed_any([KEY_SHIFT, KEY_E, KEY_Q]) > 0.0
 		Trials.Site.PINBALL:
 			input = Vector2(
 				_pressed_any([KEY_A, KEY_LEFT, KEY_Z]),
@@ -182,7 +211,8 @@ func advance(delta: float) -> bool:
 		_drum_hit(game.demo_active_pad,true)
 	if game.site == Trials.Site.DRUMS and game.score != _last_score:
 		_change_phrase(game.score)
-	_view.present(delta)
+	if game.site != Trials.Site.KART or not is_inside_tree() or DisplayServer.get_name() == "headless":
+		_view.present(delta)
 	var newly_won := game.won and not _reported_win
 	if newly_won:
 		_reported_win = true

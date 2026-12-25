@@ -42,6 +42,9 @@ const RIM := [
 	Vector2(-13.5,-2.7), Vector2(-12.4,-3.56), Vector2(-12.4,-8.18),
 	Vector2(-8.5,-8.67), Vector2(-5.8,-9.55)]
 
+## Height, width, thickness and colour of each bar of the quay rail.
+const RAIL_BARS := [[0.07,0.173,0.14,Metal.BLUE],[0.144,0.184,0.031,Metal.BRASS],[0.84,0.10,0.081,Metal.BRASS],
+	[0.783,0.057,0.045,Metal.COPPER],[0.39,0.034,0.034,Metal.BRASS]]
 var _dome: MeshInstance3D
 var _low: bool
 var _quiet: bool
@@ -240,9 +243,8 @@ func _balustrade(loop: PackedVector2Array) -> void:
 		var to := _mitre(normals[i],normals[next]) if railed[next] else normals[i]
 		a += from*0.058
 		b += to*0.058
-		for bar: Array in [[0.07,0.173,0.14,Metal.BLUE],[0.144,0.184,0.031,trim],[0.84,0.10,0.081,trim],
-				[0.783,0.057,0.045,Metal.COPPER],[0.39,0.034,0.034,Metal.BRASS]]:
-			_parts.rail(a+Vector3.UP*bar[0],b+Vector3.UP*bar[0],from,to,bar[1],bar[2],bar[3],
+		for bar: Array in RAIL_BARS:
+			_parts.rail(a+Vector3.UP*bar[0],b+Vector3.UP*bar[0],from,to,bar[1],bar[2],trim if bar[3] == Metal.BRASS and bar[0] != 0.39 else bar[3],
 				not railed[i-1],not railed[next])
 		var steps := ceili(a.distance_to(b)/1.77)
 		var axes := Basis(Vector3.UP,atan2(a.z-b.z,b.x-a.x))
@@ -337,7 +339,12 @@ func _reception() -> void:
 			_blueprint(front+Vector3.DOWN*1.05)
 		for x: float in [1.86,5.57,9.29]:
 			_parts.post(Vector3(x*side,0,10.91),4.61,0.204,Metal.ENAMEL)
-		_parts.beam(Vector3(side*9.65,0.96,10),Vector3(side*9.65,0.96,11.24),0.16,Metal.BRASS)
+		# The rail turns at its last post and runs home to the reception wall.
+		var turn := Vector3(side*9.69,0,10.043)
+		var home := Vector3(turn.x,0,11.12)
+		var out := Vector3.RIGHT*side
+		for bar: Array in RAIL_BARS:
+			_parts.rail(turn+Vector3.UP*bar[0],home+Vector3.UP*bar[0],out,out,bar[1],bar[2],bar[3],true,true)
 	for y: float in [3.96,4.17,4.52]:
 		_parts.box(Vector3(0,y,10.94),Vector3(19.6,0.1,0.57),Metal.BRASS)
 	_parts.box(Vector3(0,4.28,11.02),Vector3(19.46,0.57,0.42),Metal.BLUE)

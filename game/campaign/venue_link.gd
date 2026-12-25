@@ -218,11 +218,23 @@ func _load_hotel(room := 0) -> void:
 	changing = true
 	g.ready_to_save = false
 	g.sound.stop_all()
-	Card.go(get_tree(),Scene,room)
+	Card.go(get_tree(),Scene,room,j.travel_saved,_stay_here)
+
+const NOT_SAVED := "Travel could not be saved. The room is still open."
+
+## The save behind the card failed: the hall goes on, with the reason on screen.
+func _stay_here() -> void:
+	changing = false
+	g.ready_to_save = true
+	g.dirty = true
+	j.audio.opening = false
+	get_tree().remove_meta("journey_session")
+	page("door")
+	g.pages.failure(NOT_SAVED)
 
 func travel(target: int) -> void:
-	if not j.travel(target,g._room_snapshot()):
-		g.pages.failure("Travel could not be saved. The room is still open.")
+	if not j.travel(target,g._room_snapshot(),target != Journey.LAST+1 and Card.comes(get_tree())):
+		g.pages.failure(NOT_SAVED)
 		return
 	g.dirty = false
 	if target==Journey.LAST+1:
@@ -241,7 +253,7 @@ func travel(target: int) -> void:
 	g.ready_to_save = false
 	g.sound.stop_all()
 	get_tree().set_meta("journey_session",j)
-	Card.go(get_tree(),Card.HALL,target)
+	Card.go(get_tree(),Card.HALL,target,j.travel_saved,_stay_here)
 
 func _buy(id: String) -> void:
 	var equipped := j.kit.level("vacuum") > 0
@@ -740,10 +752,10 @@ func _ask(rank: int) -> Array:
 				return entry
 	return []
 
-## A load asks for sweeping, and a full bag takes no more paper.
+## A load asks for sweeping: not on a bare floor, and a full bag takes no more.
 func _open(show, rank: int) -> bool:
-	return rank != OneTask.Rank.EVENT or not g.field.live_count or j.kit.count < j.kit.capacity() \
-			or not g.deliveries or show != g.deliveries.show_node
+	return rank != OneTask.Rank.EVENT or not g.deliveries or show != g.deliveries.show_node \
+			or (g.field.live_count and j.kit.count < j.kit.capacity())
 
 func _rank(show) -> int:
 	if show.has_method("rank"):

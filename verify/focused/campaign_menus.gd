@@ -118,7 +118,7 @@ func run() -> void:
 	menu.open_pause(j)
 	await fit("lobby return", "ResumeButton")
 	click("ReturnAwayButton")
-	t.check(events.back() == ["return_away",null], "return to visited room")
+	t.check(events.back() == ["return_away",3], "return to visited room")
 	j.current = 2
 	j.tour.removed = 999999
 	var clock := j.pace()
@@ -213,12 +213,12 @@ func _room_picker() -> void:
 	var cues: Array[StringName] = []
 	var listen := func(id): cues.append(id)
 	menu.menu_cue.connect(listen)
+	sample.started = true
 	menu.open_pause(sample)
-	await fit("nine other destinations", "ResumeButton")
+	await fit("ten other destinations", "ResumeButton")
 	click("OtherRoomsButton")
-	await fit("full list of visited rooms", "Visit2")
-	t.check(menu.page == "rooms" and menu._controls.size() == 10 and menu.get_button("Visit1") == null,
-			"nine destinations plus back, no duplicate dedicated Hotel door")
+	await fit("full list of visited rooms", "Visit1")
+	t.check(menu.page == "rooms" and menu._controls.size() == 11, "ten destinations plus back")
 	t.check("99% clean, 2/3 games won" in menu.get_button("Visit4").accessibility_name
 			and "100% clean, 3/3 games won" in menu.get_button("Visit6").accessibility_name
 			and "Prize ready" in menu.get_button("Visit10").accessibility_name
@@ -234,26 +234,62 @@ func _room_picker() -> void:
 		for child: Label in control.find_children("*", "Label", true, false):
 			fits = fits and inside.encloses(child.get_global_rect()) and child.mouse_filter == Control.MOUSE_FILTER_IGNORE
 		t.check(fits, "readable labels with a single click target on "+str(control.name))
-	t.check(order == ["Visit2","Visit3","Visit4","Visit5","Visit8","Visit6","Visit9","Visit10","Visit7","BackButton"],
+	t.check(order == ["Visit1","Visit2","Visit3","Visit4","Visit5","Visit8","Visit6","Visit9","Visit10","Visit7","BackButton"],
 			"campaign display order survives the Foundry and Aurora reorder")
 	await press(KEY_DOWN)
-	t.check(root.gui_get_focus_owner() == menu.get_button("Visit3"), "one down arrow selects the garden")
+	t.check(root.gui_get_focus_owner() == menu.get_button("Visit2"), "one down arrow selects the ballroom")
+	await press(KEY_RIGHT)
+	t.check(root.gui_get_focus_owner() == menu.get_button("Visit6"), "right crosses to the same row of the second column")
+	await press(KEY_LEFT)
+	t.check(root.gui_get_focus_owner() == menu.get_button("Visit2"), "and left comes back")
 	await press(KEY_ESCAPE)
 	await fit("picker cancel returns to pause", "OtherRoomsButton")
-	t.check(events.is_empty() and cues == [&"ui_click", &"ui_focus", &"ui_back"],
+	t.check(events.is_empty() and cues == [&"ui_click", &"ui_focus", &"ui_focus", &"ui_focus", &"ui_back"],
 			"opening, focusing and backing out give one cue each without travelling")
 	sample.last_away = 7
 	menu.open_pause(sample)
-	click("OtherRoomsButton")
-	await fit("dedicated Aurora return omitted", "Visit2")
-	t.check(menu.get_button("Visit7") == null, "the quick return is not repeated")
-	await press(KEY_DOWN)
+	t.check(menu.get_button("ReturnAwayButton").text == "Return to Aurora Grand Finale", "the quick return names the last hall")
+	menu.close_menu()
+	# From the door: the last place has the focus, and Esc goes back to the room.
+	menu.open_places(sample)
+	await fit("the door's choice", "Visit7")
+	t.check(menu.get_button("Visit7").find_child("LastVisit", true, false) != null
+			and menu.find_children("LastVisit", "Label", true, false).size() == 1, "only the last place is marked")
+	await press(KEY_ESCAPE)
+	t.check(events == [["back",null]], "Esc at the door stays in the Lobby")
+	events.clear()
+	menu.open_places(sample)
+	await process_frame
+	await press(KEY_UP)
 	await press(KEY_ENTER)
-	t.check(events == [["return_away",3]] and sample.current == 0, "one keyboard travel request to the chosen room")
+	t.check(events == [["return_away",10]] and sample.current == 0, "one keyboard travel request to the chosen room")
+	events.clear()
+	# The Works and the fight stand in the same list once they are reached.
+	sample.completed = true
+	t.check(sample.can_reach(Journey.WORKS) and not sample.can_reach(Journey.FIGHT), "the Works open first")
+	sample.valley_cleared = true
+	sample.proprietor = {"losses":4}
+	sample.last_finale = Journey.FIGHT
+	menu.open_places(sample)
+	await fit("everything reached", "Visit12")
+	t.check("4 tries so far, last visit" in menu.get_button("Visit12").accessibility_name, "the fight tells its tries")
+	await press(KEY_ENTER)
+	t.check(events == [["factory",Journey.FIGHT]], "and is chosen like a room")
 	events.clear()
 	sample.blocked = true
 	click("Visit10")
 	t.check(events.is_empty(), "recheck travel permission when selecting a room")
+	sample.blocked = false
+	sample.last_finale = 0
+	sample.completed = false
+	sample.visited = 7
+	sample.last_away = 2
+	menu.open_places(sample)
+	await fit("two places", "Visit2")
+	t.check(menu._controls.size() == 3, "a short list stands in one column")
+	sample.visited = 3
+	sample.last_away = 1
+	t.check(not sample.can_choose() and sample.places() == [1], "with only After Hours open the door works as before")
 	menu.menu_cue.disconnect(listen)
 	menu.close_menu()
 

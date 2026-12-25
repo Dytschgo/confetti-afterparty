@@ -31,3 +31,13 @@ Same David voice, English Eleven v4, one take per venue. Mono loudness normalize
 ## Ocean welcome pickup · 25 December 2026
 
 David (`jvcMcno3QtjOzGtfpjoI`), English Eleven v4, Creative Studio flow `0529kyuJFHVNgBLwUr9B`. The line above replaces the earlier welcome because the liner is waiting at the quay. Two takes, one kept. The other generation was `N6inHjlfHMKt022fMNWx`. The two-pass FFmpeg settings from the current voice-bank script target −20 LUFS and −2.5 dBTP, matching the previous shipped Ocean clip at −20 LUFS. The original introduction notes describe an earlier, quieter master. Final mono 44.1 kHz 128 kbps MP3 measured −20.5 LUFS and −3.7 dBTP.
+
+## Neon Arena first encore · 25 December 2026
+
+David (`jvcMcno3QtjOzGtfpjoI`), English Eleven v4, Creative Studio flow `S2iTTGyKaZLVCFmQMkWX`. The reply follows [Nick’s protest](../night_shift/PROVENANCE.md#neon-arena-first-encore--25-december-2026) after the usual two-second answer gap. Of two takes, the second gave “bonus” the more amused delivery.
+
+| File | Prompt | Selected generation | Other take | Final LUFS / dBTP |
+|---|---|---|---|---|
+| `encore_bonus.mp3` · 5.12 s | [quiet delight, dry humour] The crowd wants an encore. Sweep up their confetti and you get a bonus. | 4RghW0EsV3nKizZrC4Fz | MaUi9cexCnKLEg0nCrlZ | −20.38 / −2.93 |
+
+The voice-bank script applied two-pass FFmpeg normalization targeting −20 LUFS and −2.5 dBTP. Mono 44.1 kHz MP3, 128 kbps, looping disabled.

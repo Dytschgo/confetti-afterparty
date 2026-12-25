@@ -2,8 +2,8 @@ extends SceneTree
 ## Standalone in-memory contract. No saves, renderer, scene or player state.
 const Fixture = preload("res://verify/focused/fixture.gd")
 const Ladder = preload("res://game/campaign/bag_ladder.gd")
-const SLOTS := [18, 100, 500, 2500, 10000, 50000, 100000, 250000, 500000,
-	1000000, 2000000, 5000000, 10000000, 50000000, 100000000]
+const SLOTS := [18, 100, 500, 50000, 150000, 250000, 350000, 800000, 1000000,
+	2500000, 5000000, 10000000, 20000000, 50000000, 100000000]
 const SPEND := [0, 30, 150, 500, 900, 1500, 41500, 131500, 331500,
 	731500, 2231500, 7231500, 22231500, 82231500, 202231500]
 
@@ -45,10 +45,10 @@ func _initialize() -> void:
 	t.check(Ladder.price(-1) == -1 and Ladder.price(15) == -1 and Ladder.base_slots(-1) == 0
 			and Ladder.capacity(15, 100, wall) == 0 and Ladder.next_level(2, -1) == -1,
 			"invalid ranks and floors do not index the ladder")
-	for retained: int in [3200000, 3500000, 3999999, 4000000]:
+	for retained: int in [5200000, 6500000, 9999999, 9000000]:
 		t.check(Ladder.credited_level(retained) == 10 and Ladder.capacity(10, 150, wall, retained)
 				== retained * 150 / 100 + 24 and Ladder.price(10, retained) == 5000000
-				and Ladder.capacity(11, 150, wall, retained) == 7500024,
+				and Ladder.capacity(11, 150, wall, retained) == 15000024,
 				"retained %d is never rounded down or multiplied twice" % retained)
 	t.check(Ladder.price(0, 120000000) == -1 and Ladder.capacity(14, 200, wall, 120000000) == 240000024,
 			"larger old storage remains usable, with no dead purchase")

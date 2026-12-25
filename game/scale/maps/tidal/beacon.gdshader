@@ -7,5 +7,7 @@ uniform float gain = 1.0;
 void fragment() {
 	float rim = abs(dot(NORMAL,VIEW));
 	ALBEDO = tint;
-	ALPHA = gain*0.55*UV.y*UV.y*rim*rim;
+	// The side of a cylinder only uses the upper half of the picture.
+	float up = clamp(UV.y*2.0,0.0,1.0);
+	ALPHA = gain*0.62*up*up*rim*rim;
 }

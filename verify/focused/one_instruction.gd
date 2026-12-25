@@ -190,6 +190,11 @@ func _middle() -> void:
 		await _read("before load %d" % (wave + 1), "3_middle" if wave == 0 else "")
 		_clean_to(int(trigger * 0.99))
 		await _play(0.4)
+		if not game.deliveries.active() and not game.deliveries.show_node.ready_for(wave):
+			# The arena's second encore waits for the first light and its pot.
+			await _read("the last of load %d" % wave)
+			_clean_to(1) # Nothing left would land the next load at once.
+			await _play(7.0)
 		if not t.check(game.deliveries.active(), "load %d starts" % (wave + 1)):
 			return
 		var show = game.deliveries.show_node

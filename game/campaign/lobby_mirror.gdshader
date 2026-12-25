@@ -1,32 +1,34 @@
 shader_type spatial;
 render_mode specular_disabled;
-// Old silver. Looks a mirror ray up in one picture of this room, taken from
-// its middle, on the walls of the room itself. Nothing is drawn twice.
-uniform sampler2D room_view : source_color, filter_linear_mipmap, repeat_enable;
-uniform vec3 half_room = vec3(8.84, 2.64, 9.84);
-uniform vec3 centre = vec3(0.0, 2.64, 0.0);
-uniform vec3 taken_from = vec3(0.0, 1.7, 0.6);
+// Old silver. The picture comes from lobby_mirrors.gd: the room as the mirrored
+// eye sees it through exactly this glass. Without a picture (Low graphics) the
+// glass is clouded and only takes the light of the room.
+uniform sampler2D seen : filter_linear, repeat_disable, hint_default_black;
+uniform vec2 glass = vec2(1.412, 2.512);
+uniform float live = 0.0;
 uniform float light = 1.0;
-varying vec3 world;
-varying vec3 facing;
+varying vec2 at;
 
 void vertex() {
-	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	facing = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	at = VERTEX.xy / glass;
 }
 
 void fragment() {
-	vec3 eye = INV_VIEW_MATRIX[3].xyz;
-	vec3 ray = reflect(normalize(world - eye), normalize(facing));
-	vec3 from = world - centre;
-	vec3 far = max((half_room - from) / ray, (-half_room - from) / ray);
-	vec3 hit = world + ray * min(far.x, min(far.y, far.z)) - taken_from;
-	vec3 d = normalize(hit);
-	vec2 at = vec2(atan(d.x, -d.z) / TAU + 0.5, acos(clamp(d.y, -1.0, 1.0)) / PI);
-	// The seam of the panorama has no useful derivatives of its own.
-	vec3 seen = textureLod(room_view, at, 0.6).rgb;
-	float rim = pow(1.0 - clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0), 4.0);
+	// The mirrored eye has its right on the left of the glass.
+	vec2 where = vec2(0.5 - at.x, 0.5 - at.y);
+	vec2 soft = 0.45 / vec2(textureSize(seen, 0));
+	vec3 room = 0.25 * (textureLod(seen, where + soft, 0.0).rgb + textureLod(seen, where - soft, 0.0).rgb
+			+ textureLod(seen, where + vec2(soft.x, -soft.y), 0.0).rgb + textureLod(seen, where + vec2(-soft.x, soft.y), 0.0).rgb);
+	// Clouded silver: warm above, where the lamps are, and dim below.
+	float height = at.y + 0.5;
+	float cloud = 0.5 + 0.5 * sin(at.x * 5.0 + 2.2 * sin(at.y * 3.1)) * sin(at.y * 4.3 + 1.7);
+	vec3 clouded = mix(vec3(0.20, 0.17, 0.13), vec3(0.50, 0.42, 0.31), smoothstep(0.0, 1.0, height + 0.12 * cloud)) * light;
+	// The silver has gone at the very edge.
+	vec2 rim = 0.5 - abs(at);
+	float worn = 1.0 - smoothstep(0.0, 0.055, min(rim.x * glass.x, rim.y * glass.y));
+	float graze = pow(1.0 - clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0), 4.0);
 	ALBEDO = vec3(0.0);
 	ROUGHNESS = 1.0;
-	EMISSION = seen * vec3(0.86, 0.88, 0.84) * light + vec3(0.02, 0.024, 0.022) + rim * 0.05;
+	EMISSION = mix(clouded, room * vec3(0.88, 0.90, 0.86) + vec3(0.012, 0.014, 0.012), live)
+			* (1.0 - 0.45 * worn) + graze * 0.03;
 }

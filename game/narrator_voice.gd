@@ -56,6 +56,7 @@ const LINES := {
 ## Campaign story beats. Separate from the five tutorial LINES: they are
 ## optional recordings, captioned on a timer until their MP3 is added.
 const STORY := {
+	&"encore_bonus": "The crowd wants an encore. Sweep up their confetti and you get a bonus.",
 	&"story_minigame_win": "Observe. The cleaner has won a game. He celebrates by returning, at once, to work.",
 	&"story_aurora_door": "The last ballroom is spotless. And there, a door marked Confetti Works. He looks thrilled.",
 	&"story_valley_arrive": "Confetti Works. The breeding ground. Every piece he ever swept was born here.",

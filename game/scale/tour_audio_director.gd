@@ -33,6 +33,8 @@ const ARRIVAL_LINES := {1:&"story_winter", 2:&"story_ocean", 3:&"story_neon", 4:
 	5:&"story_aurora", 6:&"story_foundry", 7:&"story_tidal", 8:&"story_express"}
 var story := Narration.new()
 var _arrival_line: StringName = &""
+var _encore_lap := -1
+var _encore_reply := false
 var pace := VoiceLines.new()
 var _games_seen := 0
 var _clear_line_played := false
@@ -86,6 +88,7 @@ func enter_room(tour: Tour, games: int, express_playtest: bool) -> void:
 			voices.pace = pace
 	cleaner.pace = pace
 	_games_seen = games
+	_encore_reply = false
 	_reaction = ""
 	var already_clean := tour.removed == tour.total()
 	_clear_line_played = already_clean
@@ -114,10 +117,12 @@ func _story_on() -> bool:
 	return journey != null and journey.collection
 
 func on_story_line(id: StringName) -> void:
-	if not str(id).begins_with("story_") or not _story_on():
+	if id == &"encore_protest":
+		_encore_reply = true
+	elif not str(id).begins_with("story_"):
 		return
-		# Each beat plays once per campaign and is saved with the next checkpoint.
-	if journey.hotel.mark_narrator_seen(id):
+	# Each beat plays once per campaign and is saved with the next checkpoint.
+	if _story_on() and journey.hotel.mark_narrator_seen(id):
 		intro_dirty = true
 
 # Consume each change once, even when it falls inside a quiet interval.
@@ -139,11 +144,15 @@ func _advance_story(delta: float, tour: Tour, games: int, cleared: bool, volume:
 			cleaner.queue_line(_arrival_line,0.0)
 			_arrival_line = &""
 		return
-	if not pace.optional():
+	if not (pace.guidance() if _encore_reply else pace.optional()):
 		return
 	if journey and journey.hotel:
 		story.set_level(volume * float(journey.hotel.settings.get("narrator_gain", 1.5)))
-	if clear:
+	if _encore_reply:
+		_encore_reply = false
+		story.play_story(&"encore_bonus")
+		pace.hold_guidance = true
+	elif clear:
 		if _story_on() and tour.stage == 5 and journey.can_enter_factory() and not journey.hotel.narrator_seen.has("story_aurora_door"):
 			story.play_story(&"story_aurora_door")
 		else:
@@ -175,6 +184,15 @@ func _minigame_for(stage: int, index: int) -> String:
 	}
 	var pool: Array = activities.get(stage, [])
 	return str(pool[index]) if index >= 0 and index < pool.size() else ""
+
+func on_first_encore(tour: Tour) -> void:
+	if tour.stage != 3 or _encore_lap == tour.laps:
+		return
+	if _story_on() and journey.hotel.narrator_seen.has("encore_protest"):
+		return
+	_encore_lap = tour.laps
+	_arrival_line = &""
+	cleaner.queue_line(&"encore_protest",0.6)
 
 func on_hall_event(id: StringName) -> void:
 	if pace.optional() and cleaner.active and not _busy() and cleaner.pending_id == &"" and not (voices and voices.has_work()):
@@ -211,6 +229,9 @@ func _advance_voices(delta: float) -> void:
 	# Key, boost and story lines have a separate player from the introduction.
 	# Wait for both the clip and its caption before starting a portrait line.
 	var occupied := commentator.playing or story.speaker.playing or story.story_busy()
+	# Start a fresh pair even if a stray remark was already playing at the shot.
+	if cleaner.pending_id == &"encore_protest" and pace.silent < VoiceLines.PAIR_BREAK:
+		occupied = true
 	if voices:
 		voices.update(delta, occupied or cleaner.speaker.playing or cleaner.story_left > 0.0 or cleaner.pending_id != &"")
 	cleaner.update(delta, occupied or (voices != null and voices.blocks_voice()))

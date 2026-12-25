@@ -241,7 +241,19 @@ func _menus() -> void:
 	menus.open_pause(j)
 	await _clean("pause, everything open", menus)
 	menus.get_button("OtherRoomsButton").pressed.emit()
-	await _clean("other rooms", menus)
+	await _clean("all rooms", menus)
+	j.completed = true
+	j.last_finale = j.FIGHT
+	for room in range(2, 11):
+		j.rooms[str(room)] = {"map":{}, "live":0}
+	j.boss_defeated = false
+	j.valley_cleared = true
+	j.proprietor = {"losses":128}
+	menus.open_places(j)
+	await _clean("all rooms from the door, with the fight", menus)
+	j.rooms.clear()
+	j.completed = false
+	j.last_finale = 0
 	for works in [false, true]:
 		menus.open_works_settings(j.hotel.settings) if works else menus.open_settings(j)
 		var panel = menus.find_child("SettingsPanel", true, false)
@@ -249,7 +261,7 @@ func _menus() -> void:
 			panel.open(page)
 			await _clean("%s settings, %s" % ["Works" if works else "hotel", page], menus)
 		panel.open("Sound")
-	menus.open_works_pause("CONFETTI WORKS   ·   PAUSED", "Confetti Works")
+	menus.open_works_pause("CONFETTI WORKS   ·   PAUSED", "Confetti Works", "Aurora Grand Finale")
 	await _clean("Works pause", menus)
 	for room in [0, 2, 4]:
 		j.current = room
@@ -279,6 +291,7 @@ func _others() -> void:
 	var boss := BossHud.new()
 	root.add_child(boss)
 	await _settle()
+	boss.last_hall = "Aurora Grand Finale"
 	boss.show_pause()
 	await _clean("boss pause", boss._menu_root)
 	boss.show_defeat({"boss_hp_ratio":0.4})

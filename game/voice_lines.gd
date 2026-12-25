@@ -44,6 +44,7 @@ const PAIR_BREAK := 8.0
 var rng := RandomNumberGenerator.new()
 var silent := INF
 var rest := 0.0
+var hold_guidance := false
 var _talking := false
 var _run := 0
 
@@ -55,6 +56,8 @@ func observe(delta: float, talking: bool) -> void:
 		silent = 0.0
 	else:
 		silent += delta
+		if silent >= rest:
+			hold_guidance = false
 	_talking = talking
 
 func optional() -> bool:
@@ -65,4 +68,4 @@ func ambient() -> bool:
 	return optional() and silent >= rest + 9.0
 
 func guidance() -> bool:
-	return not _talking and silent >= (PAIR_BREAK if _run >= 2 else ANSWER_GAP)
+	return not hold_guidance and not _talking and silent >= (PAIR_BREAK if _run >= 2 else ANSWER_GAP)

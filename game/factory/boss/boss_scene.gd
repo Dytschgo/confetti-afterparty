@@ -26,7 +26,7 @@ signal fight_lost()
 signal boss_defeated(summary: Dictionary)
 ## The player quit from pause or defeat without ever winning.
 signal exit_to_lobby()
-## Main menu or Quit game, from the pause menu.
+## Main menu or Quit game, from the pause menu. "hall" is the last hall.
 signal leave_requested(id: String)
 ## One shared Settings control changed. The host stores and applies it.
 signal setting_changed(id: String, value: Variant)
@@ -305,6 +305,8 @@ var help := {}
 var crown_waits := false
 ## The player's stored settings, shown by the shared card.
 var settings: Dictionary = {}
+## The hall the menus offer to go back to. Empty without one.
+var last_hall := ""
 var _effects_volume := 1.0
 var _music_volume := 1.0
 var _voice_volume := 1.0
@@ -935,6 +937,7 @@ func _build_hud() -> void:
 	_hud.hide()
 	add_child(_hud)
 	_hud.menu_action.connect(_on_menu_action)
+	_hud.last_hall = last_hall
 	_hud.setting_changed.connect(func(id: String, value: Variant) -> void:
 		settings[id] = value
 		setting_changed.emit(id, value))
@@ -2392,7 +2395,7 @@ func _on_menu_action(action: StringName) -> void:
 			_start_attempt(false, true)
 		&"lobby":
 			_leave(false)
-		&"title", &"quit":
+		&"title", &"quit", &"hall":
 			_close_encounter()
 			leave_requested.emit(String(action))
 		&"continue":

@@ -237,6 +237,7 @@ func _saved(path: String) -> void:
 	host._persist_victory({"victory": true, "time_seconds": 1.0, "tries": 1, "half": true})
 	t.check(_open(path).proprietor.win == kept, "a later half win does not")
 	await _close(host)
+	j = _open(path) # Closing saves the place visited last.
 
 	var wall := Wall.new()
 	root.add_child(wall)

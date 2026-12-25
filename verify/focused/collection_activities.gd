@@ -181,12 +181,12 @@ func _check_audio(attempt: Node,room: int,site: int) -> void:
 			t.check(audio._cues.has(Sound.COMET), "only a launched comet makes the flyby sound")
 		Sound.Mode.KART:
 			var idle := audio._beds[0].pitch_scale
-			sim.kart_speed = 22.0
-			sim.kart_boost_left = 1.0
+			sim.race.karts[0].velocity = sim.race.karts[0].forward()*22.0
+			sim.race.boosts += 1
 			audio.advance(sim,0.2,0.75)
 			t.check(audio._beds[0].pitch_scale > idle and audio._beds[1].volume_linear > 0.0
 					and audio._cues.has(Sound.SURGE), "acceleration changes pitch, raises wind and fires a boost")
-			sim.kart_wall_hit = 1.0
+			sim.race.bumps += 1
 			audio.advance(sim,0.1,0.75)
 			t.check(audio._cues.has(Sound.IMPACT), "kart collision has a distinct impact")
 			sim.won = true

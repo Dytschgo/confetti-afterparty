@@ -171,13 +171,6 @@ func _buildings() -> void:
 
 func _hall() -> void:
 	shell.block(Vector3(0, -0.04, 0), Vector3(24, 0.12, 18), Color("352522"))
-	for i in 24:
-		for j in 4:
-			var z := -6.75 + 4.5 * j
-			shell.block(Vector3(i - 11.5, 0.01, z), Vector3(0.976, 0.08, 4.48),
-					Color("86452d").lightened(0.034 * ((i + j) % 4)))
-			for end: int in [-1, 1]:
-				shell.drum(Vector3(i - 11.5, 0.053, z + end * 2.08), 0.041, 0.012, Shop.BRASS)
 	for z: int in [-8, -3, 2, 7]:
 		for side: int in [-1, 1]:
 			var p := Vector3(side * 4.8, 6.85 + 0.22 * cos(z), z)

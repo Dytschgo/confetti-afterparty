@@ -4,6 +4,7 @@ extends "res://game/scale/maps/neon/fabrication.gd"
 const GLASS = preload("res://game/scale/maps/neon/rail_glass.gdshader")
 const TOWERS := preload("res://assets/props/rebuild/neon_skyline_kit.glb")
 const SEATS := preload("res://assets/props/rebuild/neon_seats.glb")
+const Track = preload("res://game/scale/activities/neon/circuit_track.gd")
 const CROWN := Vector3(1.0,0,-2.5)
 
 var _glass := SurfaceTool.new()
@@ -32,11 +33,15 @@ func assemble(parent: Node3D,simple: bool,rim: PackedVector2Array,box_seats: Pac
 
 func _city(skyline: MeshInstance3D) -> void:
 	var count := 24 if low else 36
+	var track := Track.shared()
 	for tower in 7:
 		var poses: Array[Transform3D] = []
 		for i in range(tower,count,7):
 			var a := TAU*i/count
 			var distance := 41.0+5.6*sin(3.15+i*5.42)
+			# The kart circuit runs between the towers: step back from its road.
+			while not track.clear_of(Vector2(sin(a),cos(a))*distance,4.6):
+				distance += 1.5
 			var at := Vector3(sin(a)*distance,-8.4,cos(a)*distance)
 			var size := 1.04+0.18*sin(i*7.5)+0.12*cos(i*2.44)
 			poses.append(Transform3D(Basis(Y,a+PI).scaled(Vector3.ONE*size),at))

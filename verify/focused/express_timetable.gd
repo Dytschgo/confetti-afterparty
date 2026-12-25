@@ -1,7 +1,7 @@
 extends SceneTree
 ## Films the Midnight Express deliveries from a player's eye, in the real game:
 ##   python scripts/gpu_run.py --seconds 60 -- --script res://verify/focused/express_timetable.gd -- \
-##     --save-dir=<empty dir> --out=<dir> [--part=first|second|last|looks|games|eyes0|eyes1|eyes2] [--low] [--measure]
+##     --save-dir=<empty dir> --out=<dir> [--part=first|second|last|looks|games|eyes0|eyes1|eyes2|waits] [--low] [--measure]
 ## Prints one TIMETABLE line per picture. --measure adds p95 and the longest
 ## frame of the whole arrival (vsync off, use gpu_run.py --exclusive).
 const Journey = preload("res://game/campaign/journey.gd")
@@ -106,6 +106,7 @@ func _run() -> void:
 		"last": await _last()
 		"looks": await _looks()
 		"games": await _games()
+		"waits": await _waits()
 		"eyes0","eyes1","eyes2": await _eyes(int(opts.part.right(1)))
 	quit()
 
@@ -231,6 +232,27 @@ func _stand(at: Vector2, target: Vector3) -> void:
 	game.eye.make_current()
 	game.eye.position = Vector3(at.x,1.64+game.field.footing(at),at.y)
 	game.eye.look_at(target)
+
+## The mail train stands at a shut door and the player does nothing.
+func _waits() -> void:
+	var show = game.deliveries.show_node
+	show.attended = true
+	for earlier in 2:
+		game.field.release_wave()
+		game.field.land(2.0)
+		show.begin(earlier)
+		show.finish(earlier)
+	show._plans.clear()
+	for train in show._all:
+		show.trains.hide_train(train)
+	_clear(0.05)
+	_stand(Vector2(5.0,-1.0),Vector3(show.SIGHTS[2].x+4.0,2.6,show.SIGHTS[2].y))
+	game.deliveries.start()
+	while show.waiting_wagon() != 1:
+		await process_frame
+	for after: float in [0.0,2.0,4.0]:
+		await _shot("%.1f" % after)
+		await _wait(2.0)
 
 ## One arrival as the player meets it: turned away, then towards the platform.
 func _eyes(wave: int) -> void:

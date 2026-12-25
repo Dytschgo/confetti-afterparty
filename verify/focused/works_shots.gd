@@ -27,7 +27,7 @@ func _view(label: String, at: Vector3, look: Vector3, plain := false) -> void:
 	if not only.is_empty() and not label.contains(only):
 		return
 	valley.player_pos = at
-	var v := look - (at + Vector3.UP * 1.73)
+	var v: Vector3 = look - (at + Vector3.UP * (valley.EYE + 0.06 + valley.banks.footing(at)))
 	valley._yaw = atan2(-v.x, -v.z)
 	valley._pitch = atan2(v.y, Vector2(v.x, v.z).length())
 	valley._velocity = Vector3.ZERO
@@ -82,9 +82,7 @@ func _trials() -> void:
 		if light.shadow_enabled:
 			sun = light
 	var lamps: Array = (valley.find_children("*", "SpotLight3D", true, false) + valley.find_children("*", "OmniLight3D", true, false)).filter(func(l): return l.shadow_enabled)
-	var paper: Array = valley.banks.find_children("*", "GeometryInstance3D", true, false)
-	var casting := paper.filter(func(v): return v.cast_shadow != 0)
-	print("TRIAL lamps=%d paper=%d casting=%d range=%.0f" % [lamps.size(), paper.size(), casting.size(), sun.directional_shadow_max_distance])
+	print("TRIAL lamps=%d range=%.0f" % [lamps.size(), sun.directional_shadow_max_distance])
 	var far := sun.directional_shadow_max_distance
 	var spot := Vector3(0, 0, 40) if "--bank" in OS.get_cmdline_user_args() else valley.ARRIVAL as Vector3
 	await _measure("plain", spot, false)
@@ -94,9 +92,6 @@ func _trials() -> void:
 	for l in lamps: l.shadow_enabled = false
 	await _measure("no_lamp_shadow", spot, false)
 	for l in lamps: l.shadow_enabled = true
-	for v in casting: v.cast_shadow = 0
-	await _measure("paper_casts_none", spot, false)
-	for v in casting: v.cast_shadow = 1
 	sun.directional_shadow_max_distance = 70
 	await _measure("shadow_70m", spot, false)
 	sun.directional_shadow_max_distance = far
@@ -108,9 +103,11 @@ func _trials() -> void:
 
 func _enter() -> void:
 	var journey := _finished_aurora()
-	journey.kit.cash = 90000000
-	for id in ["vacuum", "motor", "motor", "motor", "motor", "motor", "motor", "motor", "motor", "motor", "motor", "motor", "speed", "speed", "wide", "wide", "pull", "pull", "pull"]:
-		journey.kit.buy(id)
+	# The machine room_gallery.gd takes along, so the pictures compare.
+	journey.kit.cash = 475000000
+	for item: Array in [["vacuum", 1], ["motor", 11], ["bag", 13], ["pull", 4]]:
+		for i: int in item[1]:
+			journey.kit.buy(item[0])
 	set_meta("factory_launch", {"mode": "valley", "save_dir": save, "confetti": 0, "low": "--low" in OS.get_cmdline_user_args(),
 		"reduced": "--reduced" in OS.get_cmdline_user_args(), "journey": journey, "campaign_return": true})
 	host = load("res://game/factory/factory_host.tscn").instantiate()
@@ -148,16 +145,20 @@ func _run() -> void:
 		await _measure("bank_turn", Vector3(0, 0, 40), false)
 		await _measure("square_turn", Vector3(0, 0, 17), false)
 		await _measure("mill_turn", Vector3(16, 0, -12), false)
+		await _measure("mill_work", Vector3(16, 0, -6), true)
 		quit()
 		return
 	await _shot("a_arrival", 0.2)
 	await _view("b_arrival_plain", valley.ARRIVAL, Vector3(0, 12, -40), true)
-	await _view("c_bank", Vector3(4, 0, 44), Vector3(0, 9, -30))
+	await _view("c_bank", Vector3(4, 0, 46), Vector3(9, 1.4, 38))
 	await _view("d_square", Vector3(0, 0, 18), Vector3(0, 16, -90))
 	await _view("e_mill0", Vector3(-30, 0, 12), Vector3(-48, 9, -16))
 	await _view("f_mill2", Vector3(8, 0, 9), Vector3(18, 9, -16))
 	await _view("g_back", Vector3(0, 0, 14), Vector3(0, 6, 70), true)
-	await _view("h_side", Vector3(-40, 0, 46), Vector3(20, 6, 10), true)
+	await _view("h_side", Vector3(-13, 0, 49), Vector3(20, 2, 20), true)
+	await _view("m_inside", Vector3(16, 0, -9), Vector3(16, 1.2, -20))
+	await _view("n_station", Vector3(-7, 0, 14.2), Vector3(-8, 1.4, 10))
+	await _view("o_down", Vector3(3, 0, 30), Vector3(3, 0, 27))
 	for n in range(1, 5):
 		_finish_workshops(n)
 		await create_timer(0.2).timeout

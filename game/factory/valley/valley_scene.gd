@@ -9,7 +9,7 @@ const Mill = preload("res://game/factory/valley/mill.gd")
 const Lock = preload("res://game/factory/valley/lock.gd")
 const Card = preload("res://ui/room_card.gd")
 const Controls = preload("res://game/controls.gd")
-const Banks = preload("res://game/factory/valley/banks.gd")
+const Paper = preload("res://game/factory/valley/valley_paper.gd")
 const SkillCast = preload("res://game/campaign/skills/skill_cast.gd")
 const ValleySkills = preload("res://game/factory/valley/valley_skills.gd")
 const Skills = preload("res://game/campaign/skill_registry.gd")
@@ -27,11 +27,19 @@ const Tour = preload("res://game/scale/tour.gd")
 const Tool = preload("res://game/tool_animation.gd")
 const PulseIris = preload("res://game/scale/pulse_iris.gd")
 const VoidIntake = preload("res://game/scale/void_intake.gd")
-# Valley banks count compressed paper in the billion-piece score.
-const CAMPAIGN_PAPER_PER_SLOT := 1_000
+const Station = preload("res://game/scale/service_station.gd")
+const Ride = preload("res://game/scale/ride_collector.gd")
+const PassUI = preload("res://ui/journey_overlay.gd")
+const Ledger = preload("res://game/ledger.gd")
+const Door = preload("res://game/campaign/passage_doors.gd")
+## The eye over the floor, as in every hall. Paper underfoot lifts it further.
+const EYE := 1.64
+const EYE_DRIVING := 2.2
+## The last hundredth comes to the player, as in the halls.
+const LAST_SCRAPS := 0.01
+## What one swept piece is worth in the fight, whose counter runs to a billion.
+const AMMO_PER_PIECE := 5
 const CHAIN := [0,1,2,3]
-## Right-click actions of each machine, named as in the halls.
-const ACTIONS := {2:"Wide sweep",3:"Vortex",4:"Harvest",5:"Surge",6:"Bellows",7:"Tide",8:"Piston ×4"}
 ## The paper is the ammunition of the fight: one shot takes half a million pieces.
 const SHOT := 500_000
 ## More than this a fight hardly uses. The blasts alone shake loose the first 20.
@@ -52,11 +60,11 @@ const BLAST_TIME := 1.95
 const BLACKOUT_TIME := 4.0
 ## The Sun looks up: the HUD opens its eyes here.
 const EYES_OPEN := 2.35
-const ARRIVAL := Vector3(0, 0, 72)
-const KEYS := [KEY_W, KEY_A, KEY_S, KEY_D, KEY_SHIFT, KEY_SPACE, KEY_E, KEY_V, KEY_ESCAPE, KEY_Q, KEY_C, KEY_X]
+const ARRIVAL := Layout.ARRIVAL
+const KEYS := [KEY_W, KEY_A, KEY_S, KEY_D, KEY_SHIFT, KEY_SPACE, KEY_E, KEY_B, KEY_V, KEY_ESCAPE, KEY_Q, KEY_C, KEY_X]
 
 var world: Architecture
-var banks: Banks
+var banks: Paper
 var camera := Camera3D.new()
 var hud := Hud.new()
 var audio := Sound.new()
@@ -96,7 +104,6 @@ var _notice_rank := Say.HINT
 var _notice_next: Array = [] # [text, rank]
 ## Set by the host while somebody speaks: a hint waits for the end of the line.
 var spoken := false
-var _hint_left := {"LMB": 14.0, "RMB": 14.0}
 var _shock := false
 var _reveal_time := REVEAL_TIME
 var _clock := 0.0
@@ -117,9 +124,10 @@ var _tide := 0.0
 var _alt := false
 var _void_ring := VoidIntake.new()
 var _aim_ring := MeshInstance3D.new()
-var _paper_credit := 0
-var _receipt_until := 0.0
-var _receipt_paid := 0
+var _paid := false # A sale rings when its sack has landed.
+var _selling := -1.0 # Seconds of an unload without a campaign.
+var _scrap_wait := 0.0
+var _scrap_step := 0
 var _transfer_left := 0.0
 var _transfer_armed := false
 var _save_dirty := false
@@ -127,8 +135,9 @@ var _save_at := INF
 var _yaw := 0.0
 var _pitch := 0.09
 var _velocity := Vector3.ZERO
-var _jump := 0.0
-var _height := 0.0
+## How far the paper underfoot holds the player up.
+var _lift := 0.0
+var _fall := 0.0
 var _drive := 0.0
 var _stride := 0.0
 var _foot := 0
@@ -217,6 +226,7 @@ func get_state() -> Dictionary:
 func _ready() -> void:
 	_previous_mouse = Input.mouse_mode
 	camera.near = 0.018
+	get_viewport().msaa_3d = Viewport.MSAA_2X if _low else Viewport.MSAA_4X
 	camera.far = 320
 	Options.eye(camera)
 	add_child(camera)
@@ -254,19 +264,21 @@ func _ready() -> void:
 func _build() -> void:
 	await Card.beat("host")
 	world = Architecture.new()
-	banks = Banks.new()
+	banks = Paper.new()
 	await Card.aside(world.build.bind(_low, _reduced))
 	await Card.beat("walls")
-	# The banks read where the mills stand. Beside the picture that only works
-	# while the valley is not in the tree yet.
-	await Card.aside(banks.build.bind(world, _low, _reduced, tour.tempered()))
+	var swept := _journey.valley_swept if _journey else 0
+	await Card.aside(banks.build.bind(_low, swept))
+	collected_confetti = mini(LIMIT, maxi(collected_confetti, banks.swept() * AMMO_PER_PIECE))
 	await Card.beat("heaps")
 	add_child(world)
 	world.mount_vacuum(camera)
 	await Card.beat("world")
 	add_child(banks)
+	await Card.aside(banks.unfold.bind(world.decks, banks.get_world_3d().scenario, banks.global_position))
+	banks.follow_visibility()
 	await Card.beat("banks")
-	_skills.configure(banks, camera, tour.kit, CAMPAIGN_PAPER_PER_SLOT)
+	_skills.configure(banks, camera, tour.kit, _room_left)
 	_skills.calm = _low or _reduced
 	_refresh_kit()
 	_show_offers()
@@ -302,7 +314,7 @@ func _refresh_kit() -> void:
 	var motor := tour.kit.level("motor") if tour.kit else tour.motor
 	var reach := tour.kit.level("reach") if tour.kit else wide
 	tiers = [reach, motor, wide, tour.upgrade_level("speed")]
-	banks.set_shock_tier(tour.upgrade_level("shock"))
+	banks.set_shock_tier(tour.upgrade_level("shock"), tour.sweep_interval())
 	_void_ring.configure(_vacuum_owned() and tour.machine() == 8 and tour.motor >= 3)
 	world.vacuum_upgrades.configure(tour.machine(), tour.motor, tour.skills, _jets, _low)
 	world.vacuum_upgrades.star_finish(_journey != null and _journey.has_star_finish())
@@ -310,8 +322,6 @@ func _refresh_kit() -> void:
 	world.tool.hand.visible = not world.tool.vacuum.visible
 	audio.configure_engine(tour.machine(), tour.motor)
 	_iris.mat.set_shader_parameter("tempered", tour.tempered())
-	var wave_material := banks._wave.mesh.surface_get_material(0) as StandardMaterial3D
-	wave_material.albedo_color = Color("ffd175") if tour.tempered() else Color("7cfff2")
 
 
 func _exit_tree() -> void:
@@ -408,9 +418,9 @@ func _input(event: InputEvent) -> void:
 					_vehicle()
 				KEY_E:
 					_interact()
-				KEY_SPACE:
-					if not in_vehicle and _height <= 0.001:
-						_jump = 6.4
+				KEY_B:
+					if phase == "explore" and not in_vehicle and _at_station():
+						_open_shop()
 	elif not shopping and not _paused and phase == "explore":
 		if event is InputEventMouseMotion:
 			var turn := LookMotion.angles(event, _sensitivity)
@@ -445,6 +455,9 @@ func _cast_socket(id: String) -> void:
 	elif Skills.is_plugin(id):
 		var before := collected_confetti
 		_skills.sound = audio.campaign
+		if _room_left() == 0:
+			_message(SkillCast.BAG_FULL)
+			return
 		if not _skills.cast(id, player_pos):
 			_message("No paper nearby" if Skills.mechanic(id) == "swarm" else "Aim at paper")
 			return
@@ -461,6 +474,9 @@ func _cast_socket(id: String) -> void:
 
 func _vehicle() -> void:
 	if in_vehicle:
+		if absf(_drive) > 0.05:
+			_message("Brake to step off")
+			return
 		in_vehicle = false
 		audio.collector_stop()
 		for offset: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]:
@@ -478,8 +494,6 @@ func _vehicle() -> void:
 		return
 	_velocity = Vector3.ZERO
 	_drive = 0
-	_height = 0
-	_jump = 0
 	player_pos.y = Architecture.elevation(player_pos.z)
 	_skills.mounted = in_vehicle
 	hud.refresh_belt(in_vehicle)
@@ -527,22 +541,12 @@ func _next_message() -> void:
 
 
 ## Each hint goes for good once the player has done it, or after its time.
-func _hint(delta: float) -> void:
-	if _suction:
-		_hint_left.LMB = 0.0
-	if _alt:
-		_hint_left.RMB = 0.0
-	if not spoken and hud.hinting in _hint_left:
-		_hint_left[hud.hinting] -= delta
-
-
 func _open_shop() -> void:
 	shopping = true
 	_skills.suspend(true)
 	_clear_input()
 	audio.suspend(true)
 	_mouse(false)
-	_unload_bag()
 	if _journey:
 		var seen := maxi(_journey.seen_drive, _journey.unseen_drive())
 		if seen > _journey.seen_drive:
@@ -562,7 +566,6 @@ func _open_stand() -> void:
 	_clear_input()
 	audio.suspend(true)
 	_mouse(false)
-	_unload_bag()
 	_save_campaign()
 	hud.open_help(cash, HELP, _journey.kit.boss_help)
 	audio.cue("ui_click")
@@ -632,7 +635,7 @@ func _skill_swapped(_socket: int, _id: String) -> void:
 
 
 func _buy_upgrade(id: String) -> void:
-	if not shopping or in_vehicle or player_pos.distance_to(Layout.SERVICE) > 3.9:
+	if not shopping or in_vehicle or not _at_station():
 		return
 	var equipped := _vacuum_owned()
 	var accepted := false
@@ -677,6 +680,7 @@ func _fit_temper() -> void:
 func _save_campaign() -> bool:
 	if not _journey or not _save_dirty:
 		return true
+	_journey.valley_swept = maxi(_journey.valley_swept, banks.swept())
 	if _journey.checkpoint():
 		_save_dirty = false
 		_save_at = INF
@@ -686,6 +690,10 @@ func _save_campaign() -> bool:
 	return false
 
 
+func _at_station() -> bool:
+	return player_pos.distance_to(Layout.SERVICE) <= Station.RANGE
+
+
 func _at_stand() -> bool:
 	return _journey != null and player_pos.distance_to(Layout.STAND) <= STAND_RANGE
 
@@ -693,8 +701,8 @@ func _at_stand() -> bool:
 func _interact() -> void:
 	if phase != "explore" or in_vehicle:
 		return
-	if player_pos.distance_to(Layout.SERVICE) <= 3.9:
-		_open_shop()
+	if _at_station():
+		_begin_unload()
 		return
 	if _at_stand():
 		_open_stand()
@@ -826,60 +834,72 @@ func _held(key: Key) -> float:
 	return 1.0 if _keys.get(key, false) else 0.0
 
 
+## The step, the speed and the footing of a hall. Nothing eases in or out.
 func _move(dt: float) -> void:
 	var lean := Controls.stick()
 	var steer := clampf(_held(KEY_D) - _held(KEY_A) + lean.x, -1.0, 1.0)
 	var throttle := clampf(_held(KEY_W) - _held(KEY_S) - lean.y, -1.0, 1.0)
 	var radius := 1.96 if in_vehicle else 0.38
 	if in_vehicle:
-		_yaw -= steer * dt * 1.85 * (-1 if _drive < -0.2 else 1)
-		_drive = move_toward(_drive, throttle * 18.0, dt * (28 if throttle == 0 else 13))
+		var braking := _held(KEY_SPACE) > 0.0 or throttle * _drive < 0.0
+		var target := throttle * (Ride.TOP_SPEED if throttle >= 0.0 else Ride.REVERSE)
+		_drive = move_toward(_drive, 0.0 if braking else target, dt * (Ride.BRAKING if braking else Ride.ACCEL if target else 4.25))
+		_yaw -= steer * dt * 1.6 * clampf(_drive / 3.0, -1.0, 1.0)
 		_velocity = Vector3.FORWARD.rotated(Vector3.UP, _yaw) * _drive
 		world.brush.rotation.x -= dt * _drive * (0.2 if _reduced else 1.4)
-		audio.collector(dt, _drive / 18.0, throttle, absf(_drive) > 0.5)
+		audio.collector(dt, _drive / Ride.TOP_SPEED, throttle, _suction or _alt)
 	else:
-		var direction := Vector3(steer, 0, -throttle).normalized().rotated(Vector3.UP, _yaw)
+		var direction := Vector3(steer, 0, -throttle).limit_length(1.0).rotated(Vector3.UP, _yaw)
+		var moving := not direction.is_zero_approx()
 		var sprint := _held(KEY_SHIFT) > 0
-		var speed := 11.0 if sprint else 6.6
-		if tour.kit:
-			# Keep the outdoor pace while carrying over campaign movement upgrades and stamina.
-			speed = tour.kit.step(dt, not direction.is_zero_approx(), sprint) * (6.6 / 3.7)
-		if _alt_ready() and tour.machine() >= 4 and tour.machine() != 7:
-			# The heavy machines pull their driver along, as in the halls.
-			speed = maxf(speed, (7.0 if tour.machine() == 8 else 4.2) * (6.6 / 3.7))
-			if direction.is_zero_approx() and not _keys.get(KEY_S, false) and not _keys.get(KEY_A, false):
+		var speed := tour.kit.step(dt, moving, sprint) if tour.kit else (5.4 if sprint and tour.rank >= 1 else 3.4)
+		if _alt_ready() and tour.machine() >= 4 and tour.machine() != 7 and _room_left() > 0 and banks.left() > 0:
+			# The heavy machines pull their driver along.
+			speed = maxf(speed, 7.0 if tour.machine() == 8 else 4.2)
+			if not moving and not _keys.get(KEY_S, false) and not _keys.get(KEY_A, false):
 				direction = Vector3.FORWARD.rotated(Vector3.UP, _yaw) * 0.55
-		_velocity = _velocity.move_toward(direction * speed, dt * 42)
-		var airborne := _height > 0.0
-		_jump -= dt * 19
-		_height = maxf(0, _height + _jump * dt)
-		if _height == 0:
-			if airborne:
-				audio.cue("land", randf_range(0.95, 1.05), clampf(-5.0 - _jump * 0.6, -5.0, 0.0))
-				_stride = 0.0
-			_jump = 0
-			_step_sound(dt, sprint)
+		_velocity = direction * speed
+		_step_sound(dt, sprint)
+	var before := player_pos
 	for axis in [Vector3.AXIS_X, Vector3.AXIS_Z]:
 		var next := player_pos
 		next[axis] += _velocity[axis] * dt
-		if world.passable(next, radius) and not _walled(next):
+		if world.passable(next, radius):
 			player_pos = next
-	player_pos.y = Architecture.elevation(player_pos.z) + _height
+	if in_vehicle and absf(_drive) > 0.5 and before.distance_to(player_pos) < absf(_drive) * dt * 0.3:
+		_drive = 0.0
+	player_pos.y = Architecture.elevation(player_pos.z)
+	_follow_surface(dt)
 	if in_vehicle:
-		world.collector.position = player_pos
-		var slope := atan(0.5) if player_pos.z < -36 and player_pos.z > -54 else 0.0
+		world.collector.position = player_pos + Vector3.UP * _lift
+		var slope := atan(0.5) if player_pos.z < Layout.RAMP_FOOT and player_pos.z > Layout.RAMP_HEAD else 0.0
 		world.collector.basis = Basis(Vector3.RIGHT, slope) * Basis(Vector3.UP, _yaw)
 	_look()
 	if _dial >= 0:
 		_work_lock(dt)
+	_step_unload(dt)
+	_stow(dt)
 	_sweep(dt, steer)
 
 
-## A dune higher than the player is a wall until it is cut down. Whoever stands
-## in one can always walk out.
-func _walled(next: Vector3) -> bool:
-	var deep := banks.depth_at(next)
-	return deep > (Banks.WALL_DRIVING if in_vehicle else Banks.WALL_WALKING) and deep >= banks.depth_at(player_pos)
+## Climb onto paper at once, drop off it with weight. Same curve as in a hall.
+func _follow_surface(dt: float) -> void:
+	var target := banks.footing(player_pos)
+	if target >= _lift:
+		_fall = 0.0
+		_lift = maxf(target - 0.40, lerpf(_lift, target, 1.0 - exp(-23.0 * dt)))
+	else:
+		_fall = minf(6.0, _fall + dt * 19.0)
+		_lift = move_toward(_lift, target, _fall * dt)
+		if _lift == target:
+			_fall = 0.0
+
+
+## The nozzle drops out of the way of a counter, as at every station.
+func _stow(dt: float) -> void:
+	var low := not in_vehicle and not (_suction or _alt) and (_at_station() or _at_stand() or player_pos.distance_to(Layout.SQUARE) <= PLUNGER_RANGE)
+	var rest := -0.21 if low else 0.0
+	world.nozzle.position.y = rest if _reduced else move_toward(world.nozzle.position.y, rest, 0.78 * dt)
 
 
 ## Boots on the paving, by distance covered.
@@ -921,13 +941,19 @@ func _brush_reach(alt: bool) -> float:
 
 
 ## One pull of the machine the player brought, at the halls' own strength.
+## Room in the bag for this many more pieces.
+func _room_left() -> int:
+	return maxi(0, tour.capacity() - bag)
+
+
+## One pull of the machine the player brought, by the rules of a hall.
 func _pull_paper(alt: bool, burst: bool) -> int:
 	var kit := tour.kit
 	var machine := tour.machine()
 	var ready := _recharge <= 0.0
 	var power := tour.power(_flow)
 	var flow := mini(4, _flow / 6)
-	var style := {"burst": burst}
+	var style := {"burst": burst, "near": belt.ready("shock"), "seek": (alt and machine >= 3) or tour.elite[1] >= 3}
 	if alt and not burst:
 		if tour.rank >= 4:
 			power *= 2
@@ -960,24 +986,16 @@ func _pull_paper(alt: bool, burst: bool) -> int:
 		power = belt.pull_limit(power)
 		if _transfer_left > 0.0:
 			power += power / 2
-	var target := Vector3.INF
+	var got := 0
 	if in_vehicle:
 		if not burst:
 			power *= 3
-			radius = 2.45
-		target = to_local(world.brush.global_position)
-		target.y = Architecture.elevation(target.z)
+			radius = minf(2.25, 0.88 + tour.radius() * 0.44)
+		got = banks.roll(to_local(world.brush.global_position), _yaw, mini(power, _room_left()), radius, burst)
 	else:
-		var hit := banks.strike(camera.position, -camera.basis.z, _brush_reach(alt))
-		if not hit.is_empty():
-			target = hit.at
-		elif burst:
-			target = player_pos
-	if burst:
-		banks.shock_ring(target, radius, _clock)
-	if not target.is_finite():
-		return 0
-	var got := banks.pull(player_pos, camera.position, target, power, radius, style)
+		got = banks.pull(camera.position, -camera.basis.z, mini(power, _room_left()), radius, _brush_reach(alt), style)
+	if burst and got > 0:
+		banks.shock_ring(to_global(banks.last_hit), radius)
 	if got > 0 and alt and not burst:
 		if machine == 7:
 			_tide = fposmod(_tide + 0.45, TAU)
@@ -987,6 +1005,19 @@ func _pull_paper(alt: bool, burst: bool) -> int:
 			_recharge = 0.5 if kit and kit.items.has("cam") else 0.7
 			world.vacuum_upgrades.strike_piston(_low or _reduced)
 	return got
+
+
+## The last scraps fly in from anywhere while the player holds the vacuum.
+func _gather(dt: float, holding: bool) -> int:
+	_scrap_wait = maxf(0.0, _scrap_wait - dt)
+	var left := banks.left()
+	if not holding or _scrap_wait > 0.0 or left <= 0 or left > int(Paper.TOTAL * LAST_SCRAPS):
+		return 0
+	if _scrap_step == 0:
+		_scrap_step = maxi(1, ceili(left / 16.0))
+		_message("Last scraps   ·   They come to you")
+	_scrap_wait = 0.16
+	return banks.gather(camera.position, mini(_scrap_step, _room_left()))
 
 
 func _sweep(dt: float, steer: float) -> void:
@@ -1006,14 +1037,21 @@ func _sweep(dt: float, steer: float) -> void:
 	elif not _transfer_armed:
 		_transfer_left = maxf(0.0, _transfer_left - dt)
 	var alt := _alt_ready()
-	var holding := _suction or alt
-	var vacuuming := in_vehicle or holding
+	var holding := (_suction or alt or (in_vehicle and _alt)) and _room_left() > 0 and not _unloading()
+	var vacuuming := holding
 	var due := vacuuming and _clock >= _next_pull
 	var struck := false
 	var got := 0
 	if _shock or due:
 		var charged := _recharge <= 0.0
-		got = _pull_paper(alt, _shock)
+		if _unloading() or _room_left() == 0:
+			if _shock:
+				_message(SkillCast.BAG_FULL)
+				_shock = false
+		else:
+			got = _pull_paper(alt, _shock)
+			if _shock and got == 0:
+				_message("Aim at paper")
 		struck = charged and _recharge > 0.0
 	if due and not _shock:
 		# Keep the fraction of a tick between pulls, but never a backlog.
@@ -1032,7 +1070,7 @@ func _sweep(dt: float, steer: float) -> void:
 		if not in_vehicle and _vacuum_owned():
 			world.tool.sweep(cadence)
 		elif not in_vehicle:
-			world.tool.pickup(to_global(banks.last_hit))
+			world.tool.pickup(camera.to_local(to_global(banks.last_hit)))
 			audio.cue("paper")
 		_collect(got)
 		if _shock:
@@ -1042,10 +1080,14 @@ func _sweep(dt: float, steer: float) -> void:
 					_low or _reduced, false, tier, in_vehicle)
 			audio.ability("shock", tier, tour.tempered())
 	_shock = false
+	if _vacuum_owned() and not in_vehicle:
+		var scraps := _gather(dt, holding)
+		if scraps > 0:
+			_collect(scraps)
 	var hand_vacuum := holding and not in_vehicle and _vacuum_owned()
 	_animate_tool(dt, steer, hand_vacuum, overdrive > 1.0 or alt)
 	var pressure_limit := maxi(1, tour.power())
-	var pressure := mini(got if not kit else maxi(1, got / CAMPAIGN_PAPER_PER_SLOT), pressure_limit)
+	var pressure := mini(got, pressure_limit)
 	if got > 0 and not in_vehicle and _vacuum_owned():
 		world.vacuum_upgrades.take_load(pressure, pressure_limit)
 		_void_ring.load_level = clampf(float(pressure) / pressure_limit, 0.0, 1.0)
@@ -1059,21 +1101,21 @@ func _sweep(dt: float, steer: float) -> void:
 	var mouth := to_local(intake.global_position)
 	if not in_vehicle:
 		mouth = camera.position + (mouth - camera.position) / world.nozzle.scale.x
-	banks.animate(dt, mouth, _clock)
+	banks.animate(dt, mouth, camera.position)
 	_show_target(holding, alt)
 
 
 func _show_target(held: bool, alt: bool) -> void:
-	var hit := {} if in_vehicle else banks.strike(camera.position, -camera.basis.z, _brush_reach(alt))
-	_aim_ring.visible = hit.get("paper", false)
-	if hit.is_empty():
+	var at := Vector3.INF
+	if not in_vehicle and _vacuum_owned() and _room_left() > 0 and not _locking():
+		at = banks.preview(camera.position, -camera.basis.z, _brush_radius(alt), _brush_reach(alt))
+	_aim_ring.visible = at.is_finite()
+	if not _aim_ring.visible:
 		banks.show_brush(Vector3.ZERO, 0.0, 0.0)
 		return
-	var at: Vector3 = hit.at
-	if _aim_ring.visible:
-		_aim_ring.position = at
-		_aim_ring.quaternion = Quaternion(Vector3.UP, at.direction_to(camera.position))
-		_aim_ring.scale = Vector3.ONE * minf(5.0, at.distance_to(camera.position))
+	_aim_ring.position = at
+	_aim_ring.quaternion = Quaternion(Vector3.UP, at.direction_to(camera.position))
+	_aim_ring.scale = Vector3.ONE * minf(5.0, at.distance_to(camera.position))
 	banks.show_brush(to_global(at), _brush_radius(alt), 0.95 if held else 0.58)
 
 
@@ -1094,72 +1136,90 @@ func _animate_tool(dt: float, steer: float, active: bool, overdrive: bool) -> vo
 
 func _collect(got: int) -> void:
 	var before := shots()
-	collected_confetti = mini(LIMIT, collected_confetti + got)
-	if collected_confetti == got and got > 0:
+	var first := collected_confetti == 0
+	collected_confetti = mini(LIMIT, collected_confetti + got * AMMO_PER_PIECE)
+	if first and got > 0:
 		_message("Paper is your ammo against the Proprietor", Say.HINT)
 	if before < FULL_SHOTS and shots() >= FULL_SHOTS:
 		_message("Full load: %d shots for the fight" % FULL_SHOTS, Say.RECEIPT)
-	_deposit(got)
-
-
-func _deposit(got: int) -> void:
-	var kit := tour.kit
-	var amount := got
-	if kit:
-		_paper_credit += got
-		amount = _paper_credit / CAMPAIGN_PAPER_PER_SLOT
-		_paper_credit %= CAMPAIGN_PAPER_PER_SLOT
+	hud.picked(got)
+	if tour.kit:
+		tour.kit.deposit(got)
 		_save_dirty = true
-	var capacity := tour.capacity()
-	var paid := 0
-	var full := false
-	while amount > 0:
-		var load_size := mini(amount, capacity - bag)
-		if load_size > 0:
-			if kit:
-				kit.deposit(load_size)
-			else:
-				# The standalone tour's sale counter counts Valley paper rather than hall progress.
-				tour.bin += load_size
-				tour.removed += load_size
-			amount -= load_size
-		if bag == capacity:
-			full = true
-			paid += tour.unload()
-	if full:
-		_sale_receipt(paid, true)
+	else:
+		# The standalone tour's sale counter counts this paper as its own.
+		tour.bin += got
+		tour.removed += got
+	if _room_left() == 0:
+		audio.cue("full")
 
 
-func _unload_bag() -> void:
-	if bag > 0:
-		_sale_receipt(tour.unload(), false)
+func _unloading() -> bool:
+	return _journey.unloading() if _journey else _selling >= 0.0
 
 
-func _sale_receipt(paid: int, full: bool) -> void:
-	# The collector may transfer several bags per physics tick. Group the
-	# receipt and chime while retaining the exact deposits and boost timing.
-	if not full or _clock >= _receipt_until:
-		_receipt_paid = 0
-		_receipt_until = _clock + 0.8 if full else _clock
-		if full:
-			audio.cue("full")
-		audio.cue("unload")
-		if paid > 0:
-			audio.cue("money")
+## E at the station: the sack flies, the timer runs, then the money comes.
+func _begin_unload() -> void:
+	if _unloading():
+		return
+	if bag == 0:
+		_message("Bin empty")
+		return
 	if _journey:
+		if not _journey.hotel.begin_unload():
+			return
+	else:
+		_selling = 0.0
+	_ring_sale()
+	_suction = false
+	_alt = false
+	if _notice == Ledger.CANCELLED:
+		_notice_end = _clock
+	world.sack.toss(camera)
+	audio.cue("unload")
+
+
+func _step_unload(dt: float) -> void:
+	if world.sack.tick(dt):
+		_ring_sale()
+	if not _unloading():
+		return
+	var near := _at_station() and not in_vehicle
+	var paid := 0
+	if _journey:
+		paid = _journey.hotel.step_unload(dt, near)
+	else:
+		_selling = -1.0 if not near else _selling + dt
+		if _selling >= Station.THROW:
+			_selling = -1.0
+			paid = tour.unload()
+			_transfer_left = tour.quick_bonus()
+			_transfer_armed = _transfer_left > 0.0
+	if _unloading():
+		return
+	if not near:
+		world.sack.cancel()
+		_message(Ledger.CANCELLED)
+		return
+	if _journey:
+		if paid > 0:
+			_journey.pace().record_sale(paid)
 		_save_dirty = true
-		_save_at = minf(_save_at, _clock + 1.0)
-	elif paid > 0:
-		_transfer_left = tour.quick_bonus()
-		_transfer_armed = _transfer_left > 0.0
-	if paid > 0:
-		_receipt_paid += paid
-		_message("Bag transferred  ·  +%s" % ThemeKit.money(_receipt_paid), Say.RECEIPT)
+		_save_at = minf(_save_at, _clock + 0.2)
+	_paid = paid > 0
+	if world.sack.elapsed < 0.0:
+		_ring_sale()
+
+
+func _ring_sale() -> void:
+	if _paid:
+		_paid = false
+		audio.cue("money")
 
 
 func _look() -> void:
 	world.nozzle.visible = not in_vehicle and not _locking()
-	camera.position = player_pos + Vector3.UP * (2.3 if in_vehicle else 1.73)
+	camera.position = player_pos + Vector3.UP * (Architecture.TOP + _lift + (EYE_DRIVING if in_vehicle else EYE))
 	if in_vehicle:
 		camera.position += Vector3.BACK.rotated(Vector3.UP, _yaw) * 0.66
 	camera.rotation = Vector3(_pitch, _yaw, 0)
@@ -1269,7 +1329,6 @@ func _physics_process(delta: float) -> void:
 			_move(delta)
 			_hear_mill()
 			_quiet_mills()
-			_hint(delta)
 			_next_message()
 		"chain":
 			_elapsed += delta
@@ -1306,11 +1365,7 @@ func _update_hud() -> void:
 		return
 	var site := _nearest()
 	var target := _waypoint(site)
-	var v := (target-player_pos).rotated(Vector3.UP,-_yaw)
-	hud.bearing = atan2(v.x,-v.z)
-	hud.distance = ceili(v.length())
 	hud.prompt = ""
-	hud.hinting = ""
 	hud.lock = null
 	hud.arming = _dial >= 0
 	hud.shots = shots()
@@ -1319,14 +1374,20 @@ func _update_hud() -> void:
 		_warned = false
 	hud.at_plunger = false
 	if in_vehicle:
-		hud.prompt = "V  Dismount"
-	elif player_pos.distance_to(Layout.SERVICE) <= 3.9:
-		hud.prompt = "E  Cleanup Service"
+		hud.prompt = "V  Step off"
+	elif _unloading():
+		hud.prompt = Ledger.UNLOADING
+	elif _at_station():
+		if bag > 0:
+			hud.prompt = PassUI.sale_prompt(_journey, true) if _journey else "E  Unload    B  Supplies"
+		else:
+			hud.prompt = "B  Supplies"
 	elif _at_stand():
 		hud.prompt = "E  Help for the fight"
 	elif player_pos.distance_to(Layout.SQUARE) <= PLUNGER_RANGE:
 		hud.at_plunger = true
-		hud.prompt = ("E  Slam it anyway" if _warned and shots() < FULL_SHOTS else "E  Slam Master Detonator") if armed == 4 else "Master Detonator  ·  %d / 4 armed" % armed
+		var load_text := "%d / %d shots" % [mini(shots(), FULL_SHOTS), FULL_SHOTS]
+		hud.prompt = (("E  Slam it anyway" if _warned and shots() < FULL_SHOTS else "E  Slam Master Detonator") + "   ·   " + load_text) if armed == 4 else "Master Detonator  ·  %d / 4 armed" % armed
 	elif site and _in_reach(site):
 		if _dial >= 0:
 			hud.lock = _lock
@@ -1336,21 +1397,33 @@ func _update_hud() -> void:
 			hud.dial_radius = hud.dial_at.distance_to(camera.unproject_position(middle + camera.global_basis.x * 0.5)) if hud.dial_at.is_finite() else 0.0
 		else:
 			hud.prompt = "E  Take Dynamite" if carrying < 0 else "E  Plant Dynamite"
-	elif player_pos.distance_to(world.collector.position) <= 5:
-		hud.prompt = "V  Drive Collector"
-	elif _hint_left.LMB > 0.0:
-		hud.hinting = "LMB"
-		hud.prompt = "" if spoken else "LMB  Hold to vacuum"
-	elif _hint_left.RMB > 0.0 and _vacuum_owned() and ACTIONS.has(tour.machine()):
-		hud.hinting = "RMB"
-		hud.prompt = "" if spoken else "RMB  " + str(ACTIONS[tour.machine()])
-	var tool_name := tour.kit.title() if tour.kit else "Lobby Vac"
-	hud.refresh(collected_confetti, armed, cash, bag, tour.capacity(),
-			"Rail Collector" if in_vehicle else tool_name, carrying >= 0,
-			_notice if _clock < _notice_end else "")
+	elif player_pos.distance_to(world.collector.position) <= 3.2:
+		hud.prompt = "V  Board Rail Collector"
+	elif bag > 0 and _journey and PassUI.approaching_station(player_pos, -camera.global_basis.z, Vector2(Layout.SERVICE.x, Layout.SERVICE.z)):
+		hud.prompt = PassUI.sale_prompt(_journey, false)
+	# The arrow gives way to a prompt, as in the halls. A driver keeps it.
+	var way := hud.lock == null and not _unloading() and (hud.prompt.is_empty() or in_vehicle)
+	hud.arrow.indicate(Door.bearing(camera, Vector2(target.x, target.z)) if way else Vector2.ZERO)
+	var kit := tour.kit
+	hud.aim(world.tool.sweep_time if _vacuum_owned() else 0.0, kit.stride if kit else null)
+	hud.refresh({"cleaned": banks.swept(), "total": Paper.TOTAL, "armed": armed, "cash": cash, "bag": bag,
+			"capacity": tour.capacity(), "pending": kit.pending() if kit else 0,
+			"unload_progress": _unload_progress(), "timed_unload": _unloading(),
+			"tool": "Rail Collector" if in_vehicle else (kit.title() if kit else "Lobby Vac"),
+			"notice": _notice if _clock < _notice_end else ""}, carrying >= 0)
 
 
+func _unload_progress() -> float:
+	if _journey:
+		return _journey.hotel.unload_progress()
+	return _selling / Station.THROW if _selling >= 0.0 else -1.0
+
+
+## Where the goal line sends the player, and the name for it.
 func _waypoint(site: Mill) -> Vector3:
+	if bag >= tour.capacity() and carrying < 0 and _dial < 0:
+		hud.destination = "station"
+		return _approach(Layout.SERVICE + Vector3(0, 0, 1.6))
 	for other in world.factories:
 		var d := player_pos-other.position
 		if absf(d.x) <= Mill.WIDTH and absf(d.z) <= Mill.DEPTH and other != site:
@@ -1364,19 +1437,24 @@ func _waypoint(site: Mill) -> Vector3:
 		hud.destination = "Core Pedestal" if carrying >= 0 else "Smiling Sun Trunk"
 		return site.position+(Mill.CORE if carrying>=0 else Mill.TRUNK)
 	hud.destination = Mill.TITLES[site.index]
-	if player_pos.z >= 22:
-		var x := Architecture.bridge_x(player_pos.x)
-		if player_pos.z > 32 and absf(player_pos.x-x) > 4:
-			return Vector3(x,0,36)
-		return Vector3(x,0,20)
 	return _approach(site.position+Mill.DOOR)
 
 
+## Down the avenue, across the square, then up the right road. The way across
+## leads round the front of the detonator, never through it.
 func _approach(target: Vector3) -> Vector3:
-	# Return to the square side of the arcade before changing lanes.
-	if player_pos.z < 6.0 and absf(target.x-player_pos.x) > 6:
-		var x := snappedf(player_pos.x,Layout.BAY)
-		return Vector3(x,0,8)
-	if player_pos.z >= 6.0 and absf(target.x-player_pos.x) > 2.5 and target.z < 6:
-		return Vector3(target.x,0,8)
+	if player_pos.z > 18.0:
+		return Vector3(0, 0, 36) if absf(player_pos.x) > 4.0 and player_pos.z > 37.0 else Vector3(0, 0, 16)
+	var here := snappedf(player_pos.x, Layout.BAY)
+	var on_road := player_pos.z < 11.4 and here != 0.0 and absf(player_pos.x - here) < 3.4
+	if (player_pos.z < 6.0 or on_road) and (absf(target.x - player_pos.x) > 6 or target.z > 7.0):
+		return Vector3(here, 0, 12)
+	var round := minf(player_pos.x, target.x) < -1.6 and maxf(player_pos.x, target.x) > 1.6
+	var front := player_pos.z > 14.4 and absf(player_pos.x) < 3.6
+	if round and player_pos.z < 15.4 and not front:
+		return Vector3(signf(player_pos.x) * 3.4, 0, 16.1)
+	if player_pos.z >= 6.0 and target.z < 6 and absf(target.x - player_pos.x) > 2.5:
+		return Vector3(target.x, 0, 15.6)
 	return target
+
+

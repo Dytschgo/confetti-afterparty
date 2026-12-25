@@ -14,12 +14,12 @@ NOT_TESTS = {
     "arcade_gallery", "aurora_closeups", "aurora_cost", "aurora_pace", "aurora_plan", "aurora_scenes", "aurora_tick",
     "boss_answers", "boss_bench", "boss_end_gallery", "boss_gallery", "boss_look", "boss_mix", "boss_models", "boss_pace",
     "boss_play", "boss_reach", "drift_native", "express_closeups", "express_timetable",
-    "foundry_close", "foundry_pace", "foundry_pour", "games_open_close", "hotel_gallery", "hotel_looks", "hotel_pace", "menu_gallery", "neon_close",
+    "foundry_close", "foundry_pace", "foundry_pour", "games_open_close", "hotel_gallery", "hotel_looks", "hotel_pace", "kart_gallery", "menu_gallery", "neon_close",
     "neon_encore_gallery", "ocean_close", "ocean_pace", "orbital_pace", "orbital_props_gallery", "orbital_strikes_gallery", "packed_chokepoint_native",
     "packed_pile_bench", "packed_pile_export", "packed_pile_native", "room_assets", "room_audit", "room_gallery",
     "room_change", "room_mix", "sunrise_pace", "sunrise_views", "tidal_pace", "tidal_props_gallery", "tour_scenes", "valley_closeups", "velvet_closeups",
     "winter_gallery", "winter_pace",
-    "first_find", "hitches", "pull_bench", "save_bench", "speed_audit",
+    "doors_bench", "first_find", "hitches", "pull_bench", "save_bench", "speed_audit",
     "works_facts_bench", "lock_hand", "works_gallery", "works_help_shots", "works_lock_shots", "works_pace_bench", "works_open_bench", "works_probe_shots", "works_read_bench",
     "works_shots", "works_step_bench",
 }
@@ -41,6 +41,7 @@ CASES = {
     "legacy_departure": {"legacy_departure": [SAVE], "legacy_departure_low": [SAVE, "--low"]},
     "tour_finish": {"tour_finish": [SAVE], "tour_finish_low": [SAVE, "--low"]},
     "same_draw": {"same_draw": [SAVE], "same_draw_idle": [SAVE, "--next-step"]},
+    "nothing_hangs": {f"nothing_hangs_{n}": [SAVE, f"--room={n}"] for n in range(5, 11)},
     "migrated_q": {"migrated_q": [SAVE], "migrated_q_low": [SAVE, "--low"]},
     "garden_approach": {
         "garden_approach": [SAVE], "garden_instant": [SAVE, "--instant"],
@@ -64,6 +65,7 @@ CASES |= {
         for way, steps in {"hall_ocean": (0, 4, 7, 12, 22), "aurora_express": (0, 5, 6, 9, 16), "lobby_orbital": (2, 6, 14, 28), "lobby_club": (0, 2),
             "hall_lobby": (0, 6, 9), "orbital_works": (0, 6, 9, 13), "works_title": (0, 5, 9), "hall_title": (3, 7)}.items()
         for do, at in [("close", n) for n in steps] + [("restless", ""), ("early", "")]},
+    "door_save": {"door_save": REAL},
     "delivery_saves": {f"delivery_saves_{n}": REAL + [f"--place={n}"] for n in range(2, 11)},
     # Goal line, prompt and message in every state of a hall.
     "one_instruction": {f"one_instruction_{n}": REAL + [f"--room={n}"] for n in range(2, 11)},
@@ -71,6 +73,7 @@ CASES |= {
     "quick_changes": {"quick_late": REAL + ["--rooms=10,7"], "quick_floor": REAL + ["--rooms=9,6"], "quick_hotel": REAL + ["--rooms=10,0,1,0"]},
     "moved_keys": {f"moved_{layout}_{a}_{b}": REAL + [f"--layout={layout}", f"--from={a}", f"--to={b}"]
         for layout, a, b in [("arrows", 0, 2), ("arrows", 10, 11), ("mouse", 1, 3), ("mouse", 11, 11), ("shuffle", 0, 1), ("shuffle", 4, 6), ("shuffle", 7, 9), ("shuffle", 11, 11)]},
+    "place_choice": {f"place_choice_{n}": [SAVE, f"--part={n}"] for n in (1, 2, 3)},
     "damaged_settings": {f"damaged_settings_{n}": REAL + [f"--part={n}/3"] for n in (1, 2, 3)},
     # Twenty ends from each pause menu, each in its own process.
     "quits": {f"quit_{menu}_{n}": REAL + [f"--menu={menu}", f"--run={n}"]

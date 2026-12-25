@@ -29,18 +29,19 @@ static func of(mesh: Mesh) -> Mesh:
 	if mould:
 		return mould
 	if serving and OS.get_thread_caller_id() != OS.get_main_thread_id():
-		_lock.lock()
-		if not mesh in _asked_for:
-			_asked_for.append(mesh)
-		_lock.unlock()
 		var limit := Time.get_ticks_msec()+1500
 		while Time.get_ticks_msec() < limit: # Past it the game is closing.
-			OS.delay_usec(100)
+			# Ask in every round. A model can be served and let go again at the end
+			# of the picture before this thread has looked: the hotel waited a
+			# second and a half for each of its door parts that way.
 			_lock.lock()
 			mould = _kept.get(mesh)
+			if not mould and not mesh in _asked_for:
+				_asked_for.append(mesh)
 			_lock.unlock()
 			if mould:
 				return mould
+			OS.delay_usec(100)
 	# Never wait for the card with the lock held: the main thread may want it.
 	mould = new()
 	mould._fetch(mesh)
@@ -66,6 +67,9 @@ static func serve() -> bool:
 static func hold() -> void:
 	_held = true
 
+static func holding() -> bool:
+	return _held
+
 static func let_go() -> void:
 	_held = false
 	empty()
@@ -85,6 +89,7 @@ static func empty() -> void:
 	_lock.lock()
 	if not _held:
 		_kept.clear()
+		_asked_for.clear()
 	_lock.unlock()
 
 func _fetch(mesh: ArrayMesh) -> void:

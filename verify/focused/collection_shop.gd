@@ -198,20 +198,20 @@ func _next_room() -> void:
 		shop.open_shop(j)
 		await process_frame
 		var text := _text("Buy_bag","Loads")
-		var loads: String = ["398 › 100","100 › 20","20 › 10"][level-3]
+		var loads: String = ["20 › 7","7 › 4","4 › 3"][level-3]
 		t.check(text.ends_with("  ·  Ballroom "+loads+" loads") and not text.contains("clear"),
 			"ballroom preparation "+text)
 		_layout("cleared club "+str(level))
 		shop.close_shop()
 	j.current = 2
 	j.visited = 7
-	k.levels.bag = 8
+	k.levels.bag = 7
 	k.items.key101 = true
 	j.tour.removed = 900062
 	shop.open_shop(j)
 	await process_frame
 	var label := _text("Buy_bag","Loads")
-	t.check(label.ends_with("1 here  ·  Winter 6 › 3 loads") and _button("Buy_bag").accessibility_name.contains("500,016 › 1,000,016"),"exact Winter estimate "+label)
+	t.check(label.ends_with("1 here  ·  Winter 4 › 3 loads") and _button("Buy_bag").accessibility_name.contains("800,016 › 1,000,016"),"exact Winter estimate "+label)
 	_layout("one trip left")
 	k.deposit(12)
 	shop.refresh()

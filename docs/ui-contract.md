@@ -18,6 +18,12 @@ Check every change of room without a window: `room_change.gd --room=3 --to=4`. I
 
 The same goes for a node that already stands in the tree: the worker may not even read its `position` and silently gets zero. Read the output of `room_change.gd` for `ERROR`, not only for the times. `works_card.gd` proves that the Works built behind the card is the same as the Works built in one go.
 
+## Where to?
+
+`Journey.places()` lists every place reached so far, with the Works (11) and the Proprietor (12) as places like the halls. `last_place()` is the one the player was in last, `can_reach()` says whether it is open. The Lobby's door, "All rooms" in the pause menu, the goal line and the door sign all read these; add no second list. With only After Hours open the door leads straight there. After a lost fight, and in the pause menus of the Works and the fight, `last_hall()` gives the hall to go back to.
+
+`verify/focused/place_choice.gd` walks the ways between them and compares cash, bag, finds and cleaned paper. With `--from=<folder>` it plays a copy of a real save; the folder and the new `--save-dir` must both end in `collection06-v3`.
+
 ## Words on screen
 
 One goal at a time, as an action and its prize, at most about 45 characters: "Sweep the gold stars: Shockwave +1 m". The reading after it ("0/3") does not count. A hint such as "J  Show the way" stays away for good once used: `Options.learn(settings, id)` and `Options.learned(settings, id)`.

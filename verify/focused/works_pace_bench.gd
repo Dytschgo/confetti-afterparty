@@ -7,11 +7,12 @@ const Hand = preload("res://verify/focused/lock_hand.gd")
 const REACT := 0.28
 var clock := 0.0
 var log := []
+var sales := 0
 
 
 func _run() -> void:
 	var j := _aurora_done()
-	for id in ["motor", "motor", "motor", "motor", "motor", "speed", "speed", "wide", "pull"]:
+	for id in ["motor", "motor", "motor", "motor", "motor", "speed", "speed", "wide", "pull", "bag", "bag", "bag", "bag", "bag", "bag", "bag", "bag", "bag"]:
 		j.kit.cash = 400_000_000
 		j.kit.buy(id)
 	j.kit.cash = 60_000_000
@@ -27,7 +28,9 @@ func _run() -> void:
 	while v.armed < 4 and clock < 900.0:
 		var from := clock
 		var site: Valley.Mill = v._nearest()
-		_walk_to(site.position + Valley.Mill.TRUNK + Vector3(1.6, 0, 1.6), style != "rush")
+		_walk_to(site.position + Valley.Mill.TRUNK + Vector3(1.6, 0, 1.6), style != "rush", site)
+		if v._nearest() != site:
+			continue # The goal moved to a nearer workshop, and the player with it.
 		_wait(REACT)
 		_tap(KEY_E)
 		_walk_to(site.position + Valley.Mill.CORE + Vector3(0, 0, 2.4), style != "rush")
@@ -38,7 +41,7 @@ func _run() -> void:
 		log.append("%s %.0f s (lock %.1f)" % [Valley.Mill.TITLES[site.index], clock - from, clock - lock])
 	_walk_to(Valley.Layout.SQUARE + Vector3(0, 0, 2.6), style != "rush")
 	_wait(REACT)
-	print("PACE style=%s seconds=%.0f minutes=%.1f armed=%d pieces=%d shots=%d | %s" % [style, clock, clock / 60.0, v.armed, v.collected_confetti, v.collected_confetti / 500000, "; ".join(log)])
+	print("PACE style=%s seconds=%.0f minutes=%.1f armed=%d pieces=%d shots=%d sales=%d | %s" % [style, clock, clock / 60.0, v.armed, v.collected_confetti, v.collected_confetti / 500000, sales, "; ".join(log)])
 	quit()
 
 
@@ -53,13 +56,15 @@ func _wait(seconds: float) -> void:
 
 
 ## Follows the arrow's own route until close, then the straight line.
-func _walk_to(goal: Vector3, sweep: bool) -> void:
+func _walk_to(goal: Vector3, sweep: bool, bound: Valley.Mill = null) -> void:
 	var stuck := 0.0
 	var side := 0.0
 	var until := clock + 120.0
 	v._suction = sweep
 	v._keys[KEY_W] = true
 	while clock < until:
+		if v.carrying < 0 and bound and v._nearest() != bound:
+			break
 		var flat := Vector2(goal.x - v.player_pos.x, goal.z - v.player_pos.z)
 		if flat.length() < 0.7:
 			break
@@ -75,6 +80,14 @@ func _walk_to(goal: Vector3, sweep: bool) -> void:
 		var want := atan2(-to.x, -to.z) + side
 		v._yaw = rotate_toward(v._yaw, want, 5.0 * DT)
 		v._pitch = -0.42 if sweep else -0.08
+		if v.hud.destination == "station" and v._at_station():
+			_tap(KEY_E)
+			_wait(REACT)
+			while v._unloading():
+				_tick()
+			sales += 1
+			v._suction = sweep
+			v._keys[KEY_W] = true
 		var before := v.player_pos
 		_tick()
 		if before.distance_to(v.player_pos) < 0.03:
@@ -100,7 +113,7 @@ func _gather(pieces: int) -> void:
 		var pile := near[0]
 		var to := pile - v.player_pos
 		v._yaw = rotate_toward(v._yaw, atan2(-to.x, -to.z), 4.0 * DT)
-		v._pitch = clampf(atan2(pile.y - 1.73, maxf(0.5, Vector2(to.x, to.z).length())), -1.2, 0.3)
+		v._pitch = clampf(atan2(pile.y - v.EYE, maxf(0.5, Vector2(to.x, to.z).length())), -1.2, 0.3)
 		v._keys[KEY_W] = Vector2(to.x, to.z).length() > 3.0
 		v._suction = true
 		_tick()

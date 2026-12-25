@@ -76,7 +76,7 @@ func _hotel_only() -> void:
 		and not j.kit.claim_service(true),"service refunds one paid vacuum without moving the bag")
 	var fresh := Journey.Kit.new(true)
 	fresh.cash = 202231500
-	for base in [100,500,2500,10000,50000,100000,250000,500000,1000000,2000000,5000000,10000000,50000000,100000000]:
+	for base in Journey.Kit.Bags.BASE.slice(1):
 		t.check(fresh.buy("bag") and fresh.capacity() == base,"hand bag base %d" % base)
 	t.check(fresh.cash == 0 and fresh.price("bag") == -1 and not fresh.buy("bag"),"14 payments and no fifteenth")
 
@@ -183,9 +183,9 @@ func _mixed(base: int, perks: bool) -> void:
 		"conversion leaves the input record and clock history untouched"):
 		return
 	var c := converted.kit
-	t.check(c.level("bag") == 10 and c.former_capacity == base and c.capacity() == total \
-		and c.count == total and c.price("bag") == 5000000 and not c.deposit(1),
-		"retain raw base, apply perk and wall once, skip charges through 2M")
+	t.check(c.level("bag") == 9 and c.former_capacity == base and c.capacity() == total \
+		and c.count == total and c.price("bag") == 1500000 and not c.deposit(1),
+		"retain raw base, apply perk and wall once, skip charges through 2.5M")
 	t.check(c.pending() == due and c.hotel_due == 15 and c.split_tail == 999 and c.split_tips == 1 \
 		and c.cash == k.cash and not c.claim_service(true),"no service refund, conversion sale or lost premium")
 	t.check(c.belt.charge == k.belt.charge and c.belt.garden_claimed and not c.belt.grant_garden() \

@@ -22,6 +22,10 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, _started
 	low = low_graphics
 	calm = reduced_motion
 
+## False while the last delivery still has something to show or to pay.
+func ready_for(_wave: int) -> bool:
+	return true
+
 ## Seconds from the first to the last landing.
 func seconds(_wave: int) -> float:
 	return 5.0

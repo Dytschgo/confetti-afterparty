@@ -42,6 +42,40 @@ func _end() -> void:
 		_live(1.0)
 	_live(8.0)
 
+## Every side of a shell, at a walk and at a sprint, with the eyes ahead and the
+## aim off. Asks the errand itself, so nothing is taken and the tide stands still.
+func _grips() -> void:
+	var at: Vector3 = job.items[0].node.global_position
+	var spot := Vector2(at.x,at.z)
+	var walked := true
+	var drawn := true
+	for i in 16:
+		var way := Vector2.from_angle(TAU*i/16.0)
+		hall.tool.set_suction_active(false)
+		for pace: float in [3.4,7.0]:
+			# Past it with 0.9 m to spare, looking straight ahead, vacuum off.
+			var ticks := 0
+			for k in int(6.0/pace/DT):
+				var p: Vector2 = spot+way.orthogonal()*0.9+way*(k*DT*pace-3.0)
+				_stand(p,Vector3(p.x+way.x,1.64,p.y+way.y))
+				ticks += int(job.touched(at))
+			walked = walked and ticks >= 5
+		hall.tool.set_suction_active(true)
+		for far: float in [1.2,2.0,3.0]:
+			for off: float in [-20.0,20.0]:
+				for down: float in [0.0,0.4,1.2]:
+					var look := way.rotated(deg_to_rad(off))
+					var p := spot-way*far
+					_stand(p,Vector3(p.x+look.x,1.64-down,p.y+look.y))
+					drawn = drawn and job.touched(at)
+	t.check(walked,"walking or sprinting past a shell takes it, from sixteen sides")
+	t.check(drawn,"a running vacuum takes it with the aim 20 degrees off, level or down")
+	_stand(spot+Vector2(0,3),Vector3(spot.x,1.64,spot.y+9))
+	t.check(not job.touched(at),"but not behind the visitor's back")
+	_stand(spot+Vector2(0,7),at)
+	t.check(not job.touched(at),"nor from across the hall")
+	hall.tool.set_suction_active(false)
+
 func _run() -> void:
 	j = load("res://game/campaign/journey.gd").new()
 	var profile = load("res://game/campaign.gd").new()
@@ -121,13 +155,10 @@ func _run() -> void:
 
 	# The shells, half of them.
 	_start(2)
-	t.check(_goal().begins_with("Shells before the waves: $") and _goal().length() <= 45,"the third tide asks for shells (%s)" % _goal())
+	t.check(_goal().begins_with("Collect the shells: $") and _goal().length() <= 45,"the third tide asks for shells (%s)" % _goal())
 	cash = hall.tour.cash
-	_stand(Errand.SHELLS[1]+Vector2(0,1.8),job.items[1].node.position)
-	hall.tool.set_suction_active(true)
-	_live(0.5)
-	t.check(job.items[1].state == 0,"the second shell waits for its turn")
-	for i in 3:
+	_grips()
+	for i: int in [1,0,2]:
 		var p: Vector2 = Errand.SHELLS[i]
 		hall.tool.set_suction_active(true)
 		_stand(p+Vector2(0,1.8),job.items[i].node.position)
@@ -135,7 +166,7 @@ func _run() -> void:
 		t.check(job.items[i].state > 0,"shell %d comes along" % i)
 		hall.tool.set_suction_active(false)
 	t.check(_goal().ends_with("3/6"),"the goal counts them")
-	_stand(Vector2(0,8),Vector3(0,1.6,12))
+	_stand(Vector2(0,9.2),Vector3(0,1.6,12))
 	_live(20.0)
 	t.check(job.open,"the last shell waits for the crest")
 	_live(11.0)

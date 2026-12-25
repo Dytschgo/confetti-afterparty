@@ -42,7 +42,7 @@ func _prepare_bag() -> bool:
 	for id in ["vacuum","bag","bag","bag","shock","overdrive","magnet"]:
 		if not t.check(k.collection and k.buy(id),"stage "+id):
 			return false
-	return t.check(k.capacity()==2500 and k.belt.grant_shock(),"controlled 2,500 slots and one Q")
+	return t.check(k.capacity()==k.Bags.BASE[3] and k.belt.grant_shock(),"the third bag and one Q")
 
 func _hotel_sale(instant: bool) -> bool:
 	var g = current_scene

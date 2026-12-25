@@ -9,7 +9,7 @@ const ShiftHUD = preload("res://ui/hud.gd")
 const Strip = preload("res://ui/ability_strip.gd")
 const Skills = preload("res://game/campaign/skill_registry.gd")
 const ThemeKit = preload("res://ui/ui_theme.gd")
-const SCREENS := ["pause","settings","shop","door","freight"]
+const SCREENS := ["pause","settings","shop","door","places","freight"]
 var game: Journey
 var bar: Strip
 var hud: ShiftHUD
@@ -300,6 +300,7 @@ func show_page(page: String, where := -1, shot_context: Dictionary = {}, suggest
 			"pause": menus.open_pause(game)
 			"settings": menus.open_settings(game)
 			"door": menus.open_door(game,target)
+			"places": menus.open_places(game)
 	_place_error()
 	error.move_to_front()
 

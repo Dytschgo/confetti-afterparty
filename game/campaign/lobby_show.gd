@@ -1,7 +1,8 @@
 extends Node3D
 ## The Lobby on the morning after. It is dressed for a party that is over, and
 ## it comes back to itself as the floor clears: wall lamps, desk, pendants,
-## chandelier, sunrise. Two small finds pay the first tips.
+## chandelier, sunrise. The torn end of the banner stays: the players like it.
+## Two small finds pay the first tips.
 ##
 ## Everything here is read from the paper that is left, so a saved room opens in
 ## the right light and a tip can never be paid twice: Main pays in the same save
@@ -10,8 +11,7 @@ const Access = preload("res://game/campaign/hotel_access.gd")
 const Kit = preload("res://ui/ui_theme.gd")
 const MODELS := preload("res://assets/props/rebuild/hotel_lobby_morning.glb")
 const FITTINGS := preload("res://game/campaign/lobby_fittings.gdshader")
-const SILVER := preload("res://game/campaign/lobby_mirror.gdshader")
-const VIEW := preload("res://assets/art/lobby-mirror.webp")
+const Mirrors = preload("res://game/campaign/lobby_mirrors.gd")
 const MACHINE := preload("res://assets/props/lobby-vac.glb")
 const BELL_SOUND := preload("res://assets/audio/forge/gold_key.wav")
 const HANDCART_SOUND := preload("res://assets/audio/express/station_bell.wav")
@@ -55,7 +55,7 @@ var _wall_brass := _finish()
 var _crown_brass := _finish()
 var _cart_brass := _finish()
 var _paper_party := _finish()
-var _silver := ShaderMaterial.new()
+var _mirrors: Mirrors
 var _crown_light: OmniLight3D
 ## Opal lenses and the sky: material, circuit, own energy, share off, share on.
 var _lenses: Array = []
@@ -84,8 +84,10 @@ func setup(venue: Node3D, field, environment: Environment, low: bool, still: boo
 	_low = low
 	_still = still
 	_brass = [_wall_brass, _crown_brass, _cart_brass, _paper_party]
-	_silver.shader = SILVER
-	_silver.set_shader_parameter(&"room_view", VIEW)
+	_mirrors = Mirrors.new()
+	_mirrors.name = "Mirrors"
+	add_child(_mirrors)
+	_mirrors.setup(environment, low)
 	for id: StringName in FINDS:
 		_ids[id] = _nearest(SPOTS[id])
 	var models := MODELS.instantiate()
@@ -101,6 +103,7 @@ func setup(venue: Node3D, field, environment: Environment, low: bool, still: boo
 func set_quality(low: bool, still: bool) -> void:
 	_low = low
 	_still = still
+	_mirrors.set_quality(low)
 	for id in _halo:
 		_halo[id].visible = not done[id]
 
@@ -117,7 +120,6 @@ func restore() -> void:
 	_tag_time = FLIGHT if done[TAG] else -1.0
 	_place_tag()
 	_cart_brass.set_shader_parameter(&"polish", 1.0 if done[CART] else 0.0)
-	_torn.visible = step < 5
 	_apply()
 
 
@@ -219,13 +221,11 @@ func tick(delta: float, sound: Node) -> void:
 		var shown: float = _cart_brass.get_shader_parameter(&"polish")
 		if shown < 1.0:
 			_cart_brass.set_shader_parameter(&"polish", minf(1.0, shown + delta / 1.2))
-	if step >= 5 and _torn.visible:
-		# The last scrap of the party lets go of the wall.
-		_torn.position.y -= delta * (0.6 + 2.2 * level[4])
-		_torn.visible = _torn.position.y > -2.0
 	if not _still and not _low:
-		if _torn.visible:
-			_torn.rotation = Vector3(0.05 * sin(_clock * 0.9), 0.22 * sin(_clock * 0.55), 0.06 * sin(_clock * 0.7 + 1.0))
+		# The three loose letters flutter once as the last light comes up.
+		var gust := sin(PI * level[4])
+		_torn.rotation = Vector3(0.05 * sin(_clock * 0.9), 0.22 * sin(_clock * 0.55) + 0.30 * gust * sin(_clock * 5.0),
+				0.06 * sin(_clock * 0.7 + 1.0) + 0.10 * gust * sin(_clock * 6.3))
 		for i in _balloons.size():
 			var b := _balloons[i]
 			b.rotation.x = 0.05 * sin(_clock * 0.6 + i * 1.7)
@@ -263,7 +263,7 @@ func _apply() -> void:
 	_crown_brass.set_shader_parameter(&"lamp", level[3])
 	_crown_brass.set_shader_parameter(&"polish", 0.35 + 0.65 * level[3])
 	var whole := 0.12 * (level[0] + level[1] + level[2] + level[3]) + 0.42 + 0.14 * level[4]
-	_silver.set_shader_parameter(&"light", whole)
+	_mirrors.set_light(whole)
 	# Dawn is blue. The house is warm. Never so dark that the paper hides.
 	var warm := (level[0] + level[1] + level[2] + level[3] + level[4]) / 5.0
 	_world.ambient_light_color = Color("d6dbe8").lerp(Color("ffe6c6"), warm)
@@ -329,7 +329,7 @@ func _part(kind: String, at: Vector3, yaw := 0.0, finish: Material = _wall_brass
 
 func _mirror(at: Vector3, yaw: float) -> void:
 	_part("MirrorFrame", at, yaw)
-	_part("MirrorGlass", at, yaw, _silver)
+	_mirrors.hang(_part("MirrorGlass", at, yaw, null))
 
 
 func _words(text: String, at: Vector3, yaw: float, tall: float, wide: float, ink: Color) -> void:
@@ -373,12 +373,12 @@ func _dress_walls() -> void:
 	_mirror(Vector3(6.3, 2.86, 9.835), PI)
 	_part("Directory", Vector3(-2.15, 2.60, 9.835), PI)
 	_words("THIS WAY TO THE PARTY", Vector3(-2.15, 3.44, 9.775), PI, 0.13, 1.16, Color("ffe1a0"))
-	# Every hall, in the order the tour goes.
+	# Every hall, in the order the tour goes, with the numbers of the room plates.
 	var rows := ["AFTER HOURS", "BALLROOM", "WINTER GARDEN", "OCEAN TERMINAL", "NEON ARENA", "EMBER FOUNDRY",
 		"ORBITAL PAVILION", "TIDAL OBSERVATORY", "MIDNIGHT EXPRESS", "GRAND FINALE"]
 	for i in rows.size():
 		var y := 3.11 - i * 0.158
-		_words(str(i + 1), Vector3(-1.56, y, 9.785), PI, 0.112, 0.2, Color("ffb9a4"))
+		_words(str(i + 2), Vector3(-1.56, y, 9.785), PI, 0.112, 0.2, Color("ffb9a4"))
 		_words(rows[i], Vector3(-2.26, y, 9.785), PI, 0.112, 1.04, Color("f6e6c6"))
 
 
