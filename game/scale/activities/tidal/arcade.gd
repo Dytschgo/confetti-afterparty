@@ -81,7 +81,7 @@ func handle(event: InputEvent) -> bool:
 	var key_event := event as InputEventKey
 	if key_event.echo:
 		return false
-	var key: Key = key_event.keycode if key_event.keycode != KEY_NONE else key_event.physical_keycode
+	var key: Key = key_event.physical_keycode if key_event.physical_keycode != KEY_NONE else key_event.keycode
 	if not key_event.pressed:
 		var was_down := _down.has(key)
 		_down.erase(key)

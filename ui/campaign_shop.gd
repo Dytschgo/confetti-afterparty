@@ -358,10 +358,18 @@ func _ask(id: String, from: Button) -> void:
 	if _closing or not is_visible_in_tree() or not from.is_visible_in_tree():
 		return
 	from.grab_focus()
+	if id=="motor" and _included():
+		id = "service"
 	_requested = id
 	_cash_before = _journey.kit.cash
 	_service_before = _journey.kit.serviced
 	purchase.emit(id)
+
+
+## The hotel's free service fits Motor III. Nobody should pay for that tier first.
+func _included() -> bool:
+	var k := _journey.kit
+	return k.service_ready(_journey.hotel_clean()) and k.level("motor")<3
 
 
 static func _skill_row(id: String) -> bool:
@@ -471,6 +479,19 @@ func warm_machine(journey: Journey) -> void:
 	if _turntable:
 		var kit := journey.kit
 		_turntable.show_machine(kit.machine(),mini(4,kit.level("motor")),journey.tour.skills,journey.has_star_finish())
+
+
+## Fills the page once and puts it away, before anybody asks for it.
+func rehearse(journey: Journey) -> void:
+	if visible:
+		return
+	var focus := get_viewport().gui_get_focus_owner()
+	set_block_signals(true)
+	open_shop(journey)
+	close_shop()
+	set_block_signals(false)
+	if focus and focus.is_inside_tree():
+		focus.grab_focus()
 
 
 func open_shop(journey: Journey, shot_context: Dictionary = {}, suggest_find := false, focus_bag := false) -> void:
@@ -988,11 +1009,17 @@ func _read(id: String, k: Kit) -> Dictionary:
 	elif id=="shock":
 		item.note = _shot_note(k,v)
 	if Skills.is_plugin(id):
-		item.note = str(Skills.spec(id).get("short_desc",""))
+		# What it does before the first stage, its pace once the player knows it.
+		item.note = _wait_note(id,k) if level else str(Skills.spec(id).get("short_desc",""))
+	var free := id=="motor" and _included()
+	if free:
+		item.cost = 0
+		item.note = "Motor III comes with the Hotel service"
+		requires = false
 	if item.note.is_empty() and Skills.has_skill(id):
 		item.note = _wait_note(id,k)
 	item.status = _status(item.cost,requires)
-	item.price = P.money(item.cost) if item.cost>=0 else ("Max" if item.top>1 else "Owned")
+	item.price = "Free" if free else P.money(item.cost) if item.cost>=0 else ("Max" if item.top>1 else "Owned")
 	var tier := ""
 	if item.top>1:
 		tier = "Tier %d › %d of %d"%[level,maxi(level+1,v.level(id)),item.top] if item.cost>=0 else "Tier %d of %d"%[level,item.top]
@@ -1001,8 +1028,8 @@ func _read(id: String, k: Kit) -> Dictionary:
 	if Skills.is_plugin(id):
 		item.spoken = item.spoken.replace(" › "," to ").replace(" s cd"," seconds cooldown").replace(" s cooldown"," seconds cooldown")
 		item.spoken += ", "+_footprint(k,id,mini(level+1,k.max_level(id)))
-	if id=="motor" and item.cost>=0 and not requires:
-		var gate := _drive_gate()
+	if id in ["motor","bag"] and item.cost>=0 and not requires:
+		var gate := _drive_gate() if id=="motor" else _journey.bag_gate()
 		if not gate.is_empty():
 			item.gated = true
 			item.status = str(gate.get("label","Not yet"))
@@ -1412,13 +1439,13 @@ static func _secs(seconds: float) -> String:
 static func _pulse(k: Kit) -> String:
 	var units := k.mean_power_hundredths()
 	var number := P.count(units/100)
-	if units%100:
+	if units%100 and units<100000:
 		number += (".%02d"%(units%100)).trim_suffix("0")
 	return number
 
 
 func _pulse_change(k: Kit, v: Kit) -> String:
-	var average := k.mean_power_hundredths()%100 or v.mean_power_hundredths()%100
+	var average := (k.mean_power_hundredths()%100 and k.mean_power_hundredths()<100000) or (v.mean_power_hundredths()%100 and v.mean_power_hundredths()<100000)
 	return _change(_pulse(k),_pulse(v))+(" avg per pulse" if average else " per pulse")
 
 

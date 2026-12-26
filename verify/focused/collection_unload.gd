@@ -39,7 +39,11 @@ func _prepare_bag() -> bool:
 	var k = current_scene.journey.kit
 	# Enough for every Easy Empty, whatever the current prices.
 	k.cash = 900000000
-	for id in ["vacuum","bag","bag","bag","shock","overdrive","magnet"]:
+	var offer: Callable = k.bag_offer
+	t.check(k.buy("bag") and k.buy("bag") and offer.call().get("target")==1380 and not k.affordable("bag")
+		and not k.buy("bag"),"the first bag for the big halls waits for After Hours")
+	k.bag_offer = Callable()
+	for id in ["vacuum","bag","shock","overdrive","magnet"]:
 		if not t.check(k.collection and k.buy(id),"stage "+id):
 			return false
 	return t.check(k.capacity()==k.Bags.BASE[3] and k.belt.grant_shock(),"the third bag and one Q")

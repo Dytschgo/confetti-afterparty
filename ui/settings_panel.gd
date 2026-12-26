@@ -17,6 +17,8 @@ const READOUT_WIDE := 66.0
 
 ## The page last open. It stays open while the player moves between menus.
 static var last_page := "Sound"
+## A shortcut opens one page once and leaves the remembered one alone.
+static var once := ""
 
 var volume: HSlider
 var page := ""
@@ -93,7 +95,11 @@ func _init(include_reduce_motion := true) -> void:
 	_word.text = HOW
 	add_to_group(Controls.PROMPTS)
 	_show_keys()
-	open(last_page if _pages.has(last_page) else "Sound")
+	var kept := last_page
+	open(once if _pages.has(once) else kept if _pages.has(kept) else "Sound")
+	if _pages.has(once):
+		last_page = kept
+	once = ""
 
 
 ## Every action with the key it has now, and the controller button beside it.
@@ -362,8 +368,18 @@ func _let_hear(value: float, key: String) -> void:
 	_sample_wait.tween_interval(0.18)
 	_sample_wait.tween_callback(_play_sample.bind(value, key))
 
+## On the title screen the room's own music already answers the slider.
+func _music_plays() -> bool:
+	for player: AudioStreamPlayer in get_tree().root.find_children("*", "AudioStreamPlayer", true, false):
+		if player != _sample and player.bus == &"Music" and player.playing and not player.stream_paused \
+				and player.can_process() and player.volume_db > -40.0:
+			return true
+	return false
+
 func _play_sample(value: float, key: String) -> void:
 	var what: Array = SAMPLES[key]
+	if key == "music_gain" and _music_plays():
+		return
 	if _sample == null:
 		_sample = AudioStreamPlayer.new()
 		_sample.process_mode = Node.PROCESS_MODE_ALWAYS

@@ -330,7 +330,7 @@ func _go(place: int) -> void:
 		_send("return_away", place)
 
 func _open_controls() -> void:
-	SettingsPanel.last_page = "Controls"
+	SettingsPanel.once = "Controls"
 	_send("settings")
 
 func open_settings(j: Journey) -> void:

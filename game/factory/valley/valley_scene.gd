@@ -1166,7 +1166,7 @@ func _collect(got: int) -> void:
 	if first and got > 0:
 		_message("Paper is your ammo against the Proprietor", Say.HINT)
 	if before < FULL_SHOTS and shots() >= FULL_SHOTS:
-		_message("Full load: %d shots for the fight" % FULL_SHOTS, Say.RECEIPT)
+		_message("%d shots: enough for the fight. More still counts" % FULL_SHOTS, Say.RECEIPT)
 	hud.picked(got)
 	if tour.kit:
 		tour.kit.deposit(got)

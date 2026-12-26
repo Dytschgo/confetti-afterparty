@@ -64,7 +64,7 @@ func _ranges(parent: Node3D) -> void:
 		var paint := ShaderMaterial.new()
 		paint.shader = ALPINE
 		paint.set_shader_parameter(&"snowline",9.2 if far_range else -1.27)
-		paint.set_shader_parameter(&"haze",0.46 if far_range else 0.17)
+		paint.set_shader_parameter(&"haze",0.60 if far_range else 0.17)
 		ridge.get_parent().remove_child(ridge)
 		ridge.owner = null
 		ridge.material_override = paint
@@ -85,7 +85,7 @@ func _forest(parent: Node3D) -> void:
 		var sector := floori(pos)
 		var a := _slope(TAU*sector/_sectors,4+i%2,false)
 		var b := _slope(TAU*(sector+1)/_sectors,4+i%2,false)
-		var at := a.lerp(b,pos-sector)-Y*0.69
+		var at := a.lerp(b,pos-sector)-Y*0.86
 		if i%13==2 or i%17==5:
 			# Gables face the hall in the middle of the valley.
 			var home := "ChaletLodge" if i%2 else "ChaletCabin"

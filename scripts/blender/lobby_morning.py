@@ -201,7 +201,7 @@ def cabinet_keys():
             bead(p, tuple(o + V((cos(a), sin(a))) * .05), tuple(o + V((cos(a), sin(a))) * (.23 - .012 * i)), .017, .056, .068, GILT)
     cols, rows = 9, 4
     for row in range(rows):
-        y = .455 - row * .385
+        y = .470 - row * .360
         rib(p, [(-w / 2 + .10, y + .075), (w / 2 - .10, y + .075)], cushion(.030, .056, .082), GILT)
         for col in range(cols):
             x = (col - 4) * .315
@@ -209,8 +209,9 @@ def cabinet_keys():
             special = number == 101
             with p.at(x, y):
                 p.lathe([(.022, .056), (.022, .064), (.011, .070), (.011, .115), (.020, .120), (.020, .128), (0, .132)], GILT_LIGHT, 10)
-                p.plate(0, -.262, .150, .056, .056, .064, .008, GILT if not special else GILT_LIGHT, .003)
-                letter(p, str(number), .050, .0715, INK, .002)
+                p.plate(0, -.238, .150, .056, .056, .064, .008, GILT if not special else GILT_LIGHT, .003)
+                with p.at(0, -.238):
+                    letter(p, str(number), .050, .0645, INK, .002)
             # Guest 101 and a few late sleepers still have theirs.
             if special or (row * 5 + col * 3) % 11 == 4:
                 continue
@@ -223,7 +224,7 @@ def cabinet_keys():
                     p.extrude(path[::-1], 0, .012, fob, .003, 1)
                     moulding(p, path[::-1], [(0, .006), (0, .0145), (.006, .0145), (.007, .011)], GILT)
     # Ring of light around the empty hook of Room 101.
-    with p.at(-4 * .315, .455):
+    with p.at(-4 * .315, .470):
         p.lathe([(.075, .057), (.075, .066), (.062, .066), (.062, .057)], Ink("9ff7e6", GLOW, 4), 28)
     picture_light(p, h / 2 + .14, .95)
     p.build()
@@ -363,6 +364,16 @@ def tag():
     p.build()
 
 
+def weight():
+    """What holds a bunch of balloons down: a foil parcel, pinched under a bow."""
+    p = Part("BalloonWeight")
+    foil, bow = Ink("ffffff", ENAMEL), Ink("ffffff", MATTE)
+    with p.at(pitch=-pi / 2):
+     p.lathe([(0, 0), (.066, 0), (.080, .012), (.084, .040), (.074, .072), (.046, .092), (.020, .102),
+             (.016, .110), (.030, .124), (.044, .142), (.030, .134), (.010, .118), (0, .118)], foil, 14)
+    p.build()
+
+
 def runner():
     """Wool runner from the station to the lift doors. Lies under the paper."""
     p = Part("Runner")
@@ -417,6 +428,7 @@ def main():
     directory()
     cart()
     tag()
+    weight()
     runner()
     hotel.export("lobby_morning")
 

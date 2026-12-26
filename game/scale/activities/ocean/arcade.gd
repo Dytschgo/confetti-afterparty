@@ -30,7 +30,7 @@ func handle(event: InputEvent) -> bool:
 		return false
 	if event.echo:
 		return false
-	var key: int = event.keycode if event.keycode else event.physical_keycode
+	var key: int = event.physical_keycode if event.physical_keycode else event.keycode
 	if not event.pressed:
 		_down.erase(key)
 		return false

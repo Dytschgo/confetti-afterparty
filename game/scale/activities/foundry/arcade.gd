@@ -38,7 +38,7 @@ func handle(event: InputEvent) -> bool:
 	if game == null or not event is InputEventKey:
 		return false
 	var press := event as InputEventKey
-	var key: Key = press.keycode if press.keycode != KEY_NONE else press.physical_keycode
+	var key: Key = press.physical_keycode if press.physical_keycode != KEY_NONE else press.keycode
 	if press.echo:
 		return false
 	if not press.pressed:

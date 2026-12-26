@@ -1029,11 +1029,13 @@ func _build_ui() -> void:
 	hud.add_child(reticle)
 	hud.add_child(locator)
 	reticle.set_anchors_preset(Control.PRESET_CENTER)
-	reticle.offset_left = -140
-	reticle.offset_right = 140
-	reticle.offset_top = 18
-	reticle.offset_bottom = 52
-	reticle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# Beside the aim point: the sweep ring slides up and down below it.
+	reticle.offset_left = 34
+	reticle.offset_right = 314
+	reticle.offset_top = -17
+	reticle.offset_bottom = 17
+	reticle.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	reticle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	reticle.theme_type_variation = "CardTitle"
 	reticle.add_theme_constant_override("outline_size",6)
 	reticle.add_theme_color_override("font_outline_color",ThemeKit.GRAPHITE_DEEP)
@@ -2233,6 +2235,27 @@ func _after_skill_pickup() -> void:
 	elif forged or sky_changed:
 		_save_during_play()
 
+var _chain_told := false
+var _chain_line: Control
+var _chain_full := 1.2
+
+## The time left to reach fresh paper drains under the goal that counts the chain.
+func _show_chain_time() -> void:
+	if _chain_line == null:
+		_chain_line = Control.new()
+		_chain_line.name = "ChainTime"
+		_chain_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_chain_line.draw.connect(func() -> void:
+			var wide := _chain_line.size.x-24.0
+			var y := _chain_line.size.y+3.0
+			_chain_line.draw_rect(Rect2(14,y,wide,3),Color(ThemeKit.INK,0.18))
+			_chain_line.draw_rect(Rect2(14,y,wide*clampf(grace/_chain_full,0.0,1.0),3),ThemeKit.TEAL))
+		hud.objective_panel.add_child(_chain_line)
+	_chain_line.visible = not arena_show.discovered and arena_show.hits > 0 and link != null and link.goal().begins_with("Chain")
+	if _chain_line.visible:
+		_chain_full = maxf(_chain_full if arena_show.hits > 1 else 0.6,grace)
+		_chain_line.queue_redraw()
+
 func _advance_room_show(manual: bool, void_pull: bool) -> bool:
 	if arena_show and not arena_show.discovered:
 		if not manual:
@@ -2753,9 +2776,13 @@ func _physics_process(delta: float) -> void:
 		chain = 0
 		tide_phase = 0.0
 		if arena_show:
+			if arena_show.hits >= 4 and not arena_show.discovered and not _chain_told:
+				_chain_told = true
+				_message("Chain lost   ·   Keep pulling fresh paper before the line runs out")
 			arena_show.reset_streak()
 	if arena_show:
 		arena_show.tick(delta)
+		_show_chain_time()
 	if updraft:
 		updraft.tick(delta,eye.global_position)
 	if orbital_clock:
@@ -2880,7 +2907,7 @@ func _gather_scraps(delta: float, held: bool) -> void:
 
 ## The Ballroom's door also asks for its three portraits.
 func _all_clean() -> String:
-	return "Room clean" if journey.can_leave() or journey.current != 2 else "Floor clean   ·   Hang all 3 portraits to leave"
+	return "Room clean" if journey.can_leave() or journey.current != 2 else "Floor clean"
 
 func _advance_bays(delta: float) -> void:
 	foundry_bays.advance(delta)
@@ -3365,7 +3392,7 @@ func _update_hud() -> void:
 		if _at_works_door():
 			prompt = "E  Enter Confetti Works"
 		if port_dispatch is DonationDesk and prompt == "E  Port Mail":
-			prompt = "E  Load the Mail Ship"
+			prompt = "E  Load the Mail Ship" if journey.donated < Journey.Ship.GOAL else "E  Mail Ship   ·   Sailed"
 		goal = _campaign_goal(link.goal())
 		if polar:
 			# The E prompt takes over at the arch. Keep the distant sign when another action wins.

@@ -216,6 +216,8 @@ func setup(model: Field, scenario: RID, low_graphics := false) -> void:
 	_batches.resize(total)
 	_chunk_data.resize(total)
 	_managed.resize(total)
+	if low:
+		grouping = 3
 	_gnx = ceili(float(_nx)/float(grouping))
 	_gnz = ceili(float(_nz)/float(grouping))
 	_prepare_groups()

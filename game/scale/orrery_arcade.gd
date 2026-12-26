@@ -86,7 +86,7 @@ func save_record() -> bool:
 func handle(event: InputEvent) -> bool:
 	if not event is InputEventKey:
 		return false
-	var key: int = event.keycode if event.keycode else event.physical_keycode
+	var key: int = event.physical_keycode if event.physical_keycode else event.keycode
 	if event.echo:
 		return false
 	if not event.pressed:

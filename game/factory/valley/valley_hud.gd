@@ -213,11 +213,12 @@ func _build_sight() -> void:
 	panel.add_child(_reticle)
 	_reticle.name = "PickupCount"
 	_reticle.set_anchors_preset(Control.PRESET_CENTER)
-	_reticle.offset_left = -140
-	_reticle.offset_right = 140
-	_reticle.offset_top = 18
-	_reticle.offset_bottom = 52
-	_reticle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_reticle.offset_left = 34
+	_reticle.offset_right = 314
+	_reticle.offset_top = -17
+	_reticle.offset_bottom = 17
+	_reticle.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_reticle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_reticle.theme_type_variation = "CardTitle"
 	_reticle.add_theme_constant_override("outline_size", 6)
 	_reticle.add_theme_color_override("font_outline_color", ThemeKit.GRAPHITE_DEEP)
@@ -501,12 +502,12 @@ func refresh(state: Dictionary, held: bool) -> void:
 	# At the detonator the load counts, not the floor: it is the last chance.
 	if at_plunger and armed == 4:
 		panel.progress_caption.text = "FOR THE FIGHT"
-		panel.cleaned_value.text = "%d / %d shots" % [mini(shots, full_shots), full_shots]
+		panel.cleaned_value.text = "%d shots" % shots if shots >= full_shots else "%d / %d shots" % [shots, full_shots]
 		panel.progress_pct.text = "%d%%" % (100 * mini(shots, full_shots) / full_shots)
 		panel.progress_meter.set_value(float(mini(shots, full_shots)) / full_shots)
 	panel.bag_value.accessibility_name = "%s / %s" % [ThemeKit.count(state.bag), ThemeKit.count(state.capacity)]
 	# What the paper is worth in the fight, while more can still be fetched.
-	panel.tool_label.text = "Full load: %d shots for the fight" % full_shots if shots >= full_shots \
+	panel.tool_label.text = "%d shots for the fight" % shots if shots >= full_shots \
 			else "%d / %d shots for the fight" % [shots, full_shots]
 	(panel.tool_label.get_parent() as CanvasItem).visible = not (at_plunger and armed == 4)
 	_socket.visible = lock == null

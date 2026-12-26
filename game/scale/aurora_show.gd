@@ -90,7 +90,11 @@ func goal(curtains := true) -> String:
 ## What is still to go, as in the other halls.
 func _left() -> String:
 	var left := maxi(1,STEPS[tier]-_cleared)
-	return "%dM" % ceili(left/1e6) if left > 1000000 else ThemeKit.short_count(left)
+	return "%dM" % ceili(left/1e6) if left > 1000000 else _plain(ThemeKit.short_count(left))
+
+## 1M and 901k, not 1.00M and 901.0k.
+static func _plain(text: String) -> String:
+	return text.left(-1).rstrip("0").rstrip(".")+text.right(1) if text.contains(".") else text
 
 func rank() -> int:
 	return OneTask.Rank.EVENT if farewell and farewell.calling() else OneTask.Rank.JOB

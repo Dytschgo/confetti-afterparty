@@ -13,7 +13,7 @@ const WAKE = preload("res://assets/audio/tidal/swell.wav")
 const SURGE = preload("res://assets/audio/aurora/surge.wav")
 const RAIN = preload("res://assets/audio/valley/paper_rain.wav")
 const SURGE_AT := 2.2
-const SECONDS := [46.0,46.0,37.0,66.0]
+const SECONDS := [46.0,46.0,37.0,50.0]
 const LINES := ["The tide is coming in from the whales","The tide is coming in from the liner",
 	"Spring tide from both sides","The ebb runs out round the tank"]
 const SEA_DAY := [Color("1485bc"),Color("154173")]

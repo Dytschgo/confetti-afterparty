@@ -132,6 +132,7 @@ func _last_cast(path: String, room: int) -> void:
 	elif room == Identity.FINAL:
 		skill = "prism_ricochet"
 	var j := _model()
+	j.kit.bag_offer = Callable()
 	j.kit.cash = 200000000
 	var gear := {"vacuum":1,"motor":9,"bag":11,"pull":5,skill:6}
 	for item in gear:

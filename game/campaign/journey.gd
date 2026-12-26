@@ -175,6 +175,7 @@ func _block() -> bool:
 func _bind() -> void:
 	kit.bonuses(milestone)
 	kit.motor_offer = drive_gate
+	kit.bag_offer = bag_gate
 	hotel.bank = null
 	hotel.kit = kit
 	hotel.levels = kit.levels
@@ -368,6 +369,13 @@ func unseen_drive() -> int:
 	if tier<4 or tier<=seen_drive or not kit.affordable("motor"):
 		return 0
 	return 0 if kit.service_ready(hotel_clean()) else tier
+
+## The first bag for the big halls would swallow all of After Hours at once.
+func bag_gate() -> Dictionary:
+	if not collection or Kit.Bags.next_level(kit.level("bag"),kit.former_capacity) != 3 or current > 1 or visited >> 2 != 0 or hotel_clean():
+		return {}
+	var target: int = TOTALS[1]
+	return {"room":1,"label":"After Hours 100%","target":target,"cleaned":target-hotel.fields[1].left}
 
 func buy(id: String) -> bool:
 	return kit.buy(Kit.HOTEL.get(id,id))

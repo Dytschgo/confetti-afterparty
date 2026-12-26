@@ -121,6 +121,9 @@ const DRIFT_SPECS := [
 const MAIL_SPECS := [[46.0, -2.7], [92.0, 2.7], [140.0, -2.7], [182.0, 2.7]]
 const MAIL_REACH := 1.55
 const MAIL_BONUS := 5
+# In a bend the Collector is carried to the outer rail. Steering holds the line;
+# W alone scrapes along the rail. Calm motion keeps the old, easy line.
+const BEND_PULL := 0.5
 
 # -- Shared attempt state ------------------------------------------------------
 var site: int = Site.JUNCTION
@@ -665,6 +668,11 @@ static func road_slope_dx_ds(s: float) -> float:
 	return (road_center_x(s + eps) - road_center_x(s - eps)) / (2.0 * eps)
 
 
+## How sharply the road turns: positive bends to the right.
+static func road_bend(s: float) -> float:
+	return (road_slope_dx_ds(s + 0.5) - road_slope_dx_ds(s - 0.5))
+
+
 static func road_world_pos(s: float, lat: float) -> Vector3:
 	return Vector3(road_center_x(s) + lat, 0.0, -s)
 
@@ -724,6 +732,8 @@ func _advance_summit(delta: float, axis: Vector2, handbrake: bool) -> void:
 		# Advance along viaduct arc and lateral lane.
 		var ds := cart_speed * cos(cart_heading) * dt
 		var dlat := cart_speed * sin(cart_heading) * dt
+		if not _slow:
+			dlat -= road_bend(cart_s) * cart_speed * cart_speed * BEND_PULL * dt
 		cart_s += ds
 		cart_lat += dlat
 		# Road bounds (start buffer and Mountain Station end buffer).
@@ -743,8 +753,10 @@ func _advance_summit(delta: float, axis: Vector2, handbrake: bool) -> void:
 			cart_lat = edge_sign * DRIVE_MAX_LAT
 			if cart_heading * edge_sign > 0.0:
 				cart_heading *= 0.35
-			cart_speed *= 0.94
+			cart_speed *= 0.94 if _slow else 0.982
 			wall_hit_glow = 1.0
+			if not _slow and feedback_left <= 0.0:
+				_tell("On the rail! Hold %s" % ("A" if edge_sign > 0.0 else "D"), 0.9)
 		# High snow & confetti drifts slow the Collector cleanly without trapping it.
 		for d_idx in DRIFT_SPECS.size():
 			var spec: Array = DRIFT_SPECS[d_idx]

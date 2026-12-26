@@ -78,6 +78,15 @@ func _far_quay() -> void:
 			var ridge := p+Y*(h+1.52)
 			var eave := p+Vector3(3.14*s,h,0)
 			quad(ridge-Z*2.56,eave-Z*2.56,eave+Z*2.56,ridge+Z*2.56,RED)
+			beam(eave+Z*2.58,ridge+Z*2.58,0.22,IVORY)
+			beam(p+Vector3(2.93*s,0,2.42),p+Vector3(2.93*s,h,2.42),0.26,IVORY)
+		beam(p+Vector3(-3,h,2.44),p+Vector3(3,h,2.44),0.17,IVORY)
+		# A loading door with a canopy, and the hoist beam over it.
+		panel(p+Vector3(0,h*0.24,2.415),X*0.92,Y*h*0.22,NAVY)
+		for j in 4:
+			panel(p+Vector3(0,h*(0.08+0.105*j),2.43),X*0.86,Y*0.028,STEEL if i%2==0 else SAND)
+		box(p+Vector3(0,h*0.49,2.74),Vector3(2.5,0.11,0.74),RED)
+		beam(p+Vector3(0,h+0.95,2.3),p+Vector3(0,h+0.95,3.5),0.17,INK)
 		for j in 5:
 			panel(p+Vector3(1.03*(j-2),h*0.68,2.413),X*0.386,Y*0.46,LAMP if j%3==0 else NAVY)
 	for i in 3:
@@ -102,7 +111,18 @@ func _far_quay() -> void:
 			beam(p0,p1,0.103,YELLOW)
 		for s: int in SIDES:
 			rod(b+X*s*0.46,b+X*s*0.46-Y*4.67,0.042,INK)
-		box(b-Y*5.42,Vector3(3.41,1.53,1.53),RED if i%2 else YELLOW)
+		# A ribbed container in its spreader.
+		var crate := b-Y*5.42
+		var skin := RED if i%2 else YELLOW
+		box(crate,Vector3(3.30,1.44,1.44),skin.darkened(0.16))
+		for j in 11:
+			for s: int in SIDES:
+				box(crate+Vector3(-1.45+0.29*j,0,0.735*s),Vector3(0.15,1.32,0.06),skin)
+		for u: int in SIDES:
+			for s: int in SIDES:
+				beam(crate+Vector3(-1.70,0.72*u,0.72*s),crate+Vector3(1.70,0.72*u,0.72*s),0.11,INK)
+				beam(crate+Vector3(1.68*u,-0.72,0.72*s),crate+Vector3(1.68*u,0.72,0.72*s),0.11,INK)
+		box(crate+Y*0.84,Vector3(2.4,0.13,0.5),INK)
 	frame = Transform3D.IDENTITY
 
 

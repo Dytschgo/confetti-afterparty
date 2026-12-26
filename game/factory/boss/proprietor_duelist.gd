@@ -401,7 +401,7 @@ func take_hit(along: Vector3, weight: float, spot := Vector3.INF) -> void:
 	_recoil_low = 0.0 if spot == Vector3.INF else 1.0 - smoothstep(1.5, 2.7, spot.y - global_position.y)
 
 ## Metres of clear air a wing has to leave in front of the lens.
-const WING_ROOM := 4.6
+const WING_ROOM := 6.0
 
 ## A wing between the lens and the fight thins out until it has passed. What
 ## has to stay in sight is Nick, the floor at his feet, and the sword.
@@ -437,7 +437,7 @@ func _part_wings(eye: Vector3) -> void:
 		# Once thinned it stays so for a moment: a breath must not make it flicker.
 		_wing_wait[i] = 0.45 if hides else maxf(0.0, _wing_wait[i] - step)
 		hides = _wing_wait[i] > 0.0
-		_wing_thin[i] = move_toward(_wing_thin[i], 0.92 if hides else (0.55 if broad else 0.0), step * (0.82 / 0.08 if hides else 0.82 / 0.22))
+		_wing_thin[i] = move_toward(_wing_thin[i], 0.92 if hides else (0.84 if broad else 0.0), step * (0.82 / 0.08 if hides else 0.82 / 0.22))
 		for part: Node in _wing_nodes[i].find_children("*", "GeometryInstance3D", true, false):
 			(part as GeometryInstance3D).transparency = _wing_thin[i]
 

@@ -102,8 +102,8 @@ func _glass(g: Trials) -> String:
 	if g.open:
 		return "Channel open to the mould   ·   F to pour"
 	if g.channel.is_empty():
-		return "Turn the red tile under the pot"
-	return "Turn the red tile   ·   the glass stops there"
+		return "Turn the marked tile under the pot"
+	return "Turn the marked tile   ·   the glass stops there"
 
 func _press(g: Trials) -> String:
 	_lit = g.in_window()

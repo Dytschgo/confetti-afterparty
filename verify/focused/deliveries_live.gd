@@ -31,6 +31,7 @@ func _run() -> void:
 
 func _hall(path: String, room: int, end: bool) -> Hall:
 	var j := _model()
+	j.kit.bag_offer = Callable()
 	j.kit.cash = 400000000
 	var gear := {"vacuum":1,"motor":9,"bag":12}
 	for item in gear:

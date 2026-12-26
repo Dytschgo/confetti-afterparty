@@ -95,6 +95,43 @@ void fragment() {
 	ALPHA = (1.0-smoothstep(-aa,aa,outline))*smoothstep(20.0,24.0,max(aim.x,aim.y));
 }
 """
+# The disc of paper a seal wants cleared, drawn over the piles. Its pin floats
+# above and could be read as a badge on whatever stands behind it.
+const SPOT := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, depth_test_disabled;
+uniform bool reduced;
+void fragment() {
+	float r = length(UV-0.5)*2.0;
+	float aa = fwidth(r)*1.2;
+	float ring = smoothstep(0.80-aa,0.80,r)*(1.0-smoothstep(0.97,0.97+aa,r));
+	float beat = reduced ? 0.0 : 0.16*sin(TIME*2.6);
+	float spoke = step(0.5,fract(atan(UV.y-0.5,UV.x-0.5)*3.8197));
+	float edge = smoothstep(0.70-aa,0.70,r)*(1.0-smoothstep(1.0-aa,1.0,r));
+	ALBEDO = mix(vec3(0.065,0.046,0.071),vec3(1.0,0.72,0.20),ring*spoke);
+	ALPHA = edge*(0.84+beat);
+}
+"""
+# A thread from the pin down to that disc, so it never reads as a badge.
+const THREAD := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, depth_test_disabled;
+uniform float lift = 0.0;
+varying vec2 local;
+void vertex() {
+	local = vec2(VERTEX.x*20.0,VERTEX.y);
+	vec3 foot = MODELVIEW_MATRIX[3].xyz;
+	float unit = max(0.0,-foot.z)/(360.0*abs(PROJECTION_MATRIX[1][1]));
+	MODELVIEW_MATRIX = mat4(vec4(120.0*unit,0.0,0.0,0.0),vec4(0.0,(18.0+lift)*unit,0.0,0.0),
+		vec4(0.0,0.0,1.0,0.0),vec4(foot,1.0));
+}
+void fragment() {
+	float x = abs(local.x)*6.0;
+	float aa = max(0.3,fwidth(x));
+	ALBEDO = mix(vec3(1.0,0.88,0.45),vec3(0.065,0.046,0.071),smoothstep(1.1,1.1+aa,x));
+	ALPHA = (1.0-smoothstep(2.6,2.6+aa,x))*0.95;
+}
+"""
 const METAL := """
 shader_type spatial;
 render_mode unshaded, cull_disabled;
@@ -165,6 +202,8 @@ var _low := false
 var _ages := [4.0,4.0,4.0,4.0]
 var _plates: Array[MeshInstance3D] = []
 var _markers: Array[MeshInstance3D] = []
+var _spots: Array[MeshInstance3D] = []
+var _threads: Array[MeshInstance3D] = []
 var _lifts := [0.0,0.0,0.0]
 ## Lettering the pins must not cover: the name on the onward door.
 var plaque: Node3D
@@ -212,6 +251,34 @@ func setup(field, sites: Array[Vector2], mask: int, low: bool, forge: Forge) -> 
 		marker.position = p
 		add_child(marker)
 		_markers.append(marker)
+		var spot := MeshInstance3D.new()
+		var disc := PlaneMesh.new()
+		disc.size = Vector2.ONE*2.42
+		spot.name = "Spot"
+		spot.mesh = _solid_mesh(disc)
+		var glow := ShaderMaterial.new()
+		glow.shader = Shader.new()
+		glow.shader.code = SPOT
+		glow.set_shader_parameter("reduced",low)
+		spot.material_override = glow
+		spot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		spot.position.y = 0.06
+		marker.add_child(spot)
+		_spots.append(spot)
+		var thread := MeshInstance3D.new()
+		var strip := QuadMesh.new()
+		strip.size = Vector2(0.1,1)
+		strip.center_offset = Vector3(0,0.5,0)
+		var line := ShaderMaterial.new()
+		line.shader = Shader.new()
+		line.shader.code = THREAD
+		thread.name = "Thread"
+		thread.mesh = _solid_mesh(strip)
+		thread.material_override = line
+		thread.extra_cull_margin = 4.0
+		thread.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		marker.add_child(thread)
+		_threads.append(thread)
 		var echo := MeshInstance3D.new()
 		var effect := ShaderMaterial.new()
 		effect.shader = imprint
@@ -321,10 +388,13 @@ func _lift_pins() -> void:
 	for i in 3:
 		# They ignore depth, so a menu would not cover them.
 		_markers[i].layers = 0 if get_tree().paused else 1
+		_spots[i].layers = _markers[i].layers
+		_threads[i].layers = _markers[i].layers
 		if _markers[i].visible:
 			var lift := _clear_of_plaque(_markers[i].global_position)
 			_lifts[i] = lerpf(_lifts[i],lift,1.0-exp(-get_process_delta_time()*9.0)) if _aimed else lift
 			(_markers[i].material_override as ShaderMaterial).set_shader_parameter("lift",_lifts[i])
+			(_threads[i].material_override as ShaderMaterial).set_shader_parameter("lift",_lifts[i])
 	_aimed = is_instance_valid(plaque)
 
 func step(delta: float, _eye := Vector3.INF) -> void:
@@ -466,6 +536,11 @@ func _ring(at: Vector3, inner: float, outer: float, depth: float, ink: Color, si
 		_face(u-z,v-z,r-z,l-z,ink)
 		_face(u+z,u-z,v-z,v+z,ink.darkened(0.25-0.23*a.y))
 		_face(l+z,l-z,r-z,r+z,ink.darkened(0.26+0.21*a.y))
+
+static func _solid_mesh(plain: PrimitiveMesh) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,plain.get_mesh_arrays())
+	return mesh
 
 func _seal(index: int) -> Mesh:
 	_begin()

@@ -61,6 +61,20 @@ def tidal_crossing():
         k.rbox((s * 0.80, 2.45, -0.30), (0.07, 4.9, 0.12), brass, 0.015, seg=2)
         k.ellipsoid(V((s * 0.80, 4.93, -0.30)), (0.07, 0.07, 0.07), gilt, 12, 7)
     k.rbox((0, 4.90, -0.30), (1.6, 0.09, 0.12), brass, 0.015, seg=2)
+    # The winch that lifts it: a drum between two wheels, its chains, a fan above.
+    k.tube([V((-0.52, 4.72, -0.30)), V((0.52, 4.72, -0.30))], 0.085, enamel, 14)
+    for s in (-1, 1):
+        ring = [V((s * 0.56, 4.72 + 0.20 * cos(a), -0.30 + 0.20 * sin(a))) for a in (tau * i / 20 for i in range(21))]
+        k.tube(ring, 0.026, gilt, 7)
+        for i in range(3):
+            a = pi * i / 3
+            k.tube([V((s * 0.56, 4.72 + 0.20 * cos(a), -0.30 + 0.20 * sin(a))),
+                    V((s * 0.56, 4.72 - 0.20 * cos(a), -0.30 - 0.20 * sin(a)))], 0.014, brass, 6)
+        k.tube([V((s * 0.40, 4.70, -0.215)), V((s * 0.40, 2.86, -0.215))], 0.018, gilt, 6)
+        k.tube([V((s * 0.76, 4.42, -0.30)), V((s * 0.62, 4.60, -0.30)), V((s * 0.44, 4.86, -0.30))], 0.026, brass, 7)
+    for y in (3.55, 4.20):
+        k.rbox((0, y, -0.30), (1.54, 0.05, 0.07), brass, 0.012, seg=2)
+    k.scallop(V((0, 4.76, -0.225)), UP, Z, 0.52, 1.15, 7, ivory, rows=3, depth=0.03, cup=0.10)
     k.rbox((0, 2.52, -0.155), (2.10, 0.30, 0.37), enamel, 0.03, seg=2)
     k.rbox((0, 2.70, -0.155), (2.16, 0.07, 0.43), brass, 0.02, seg=2)
     k.rbox((0, 2.355, -0.15), (1.46, 0.05, 0.42), brass, 0.015, seg=2)
@@ -240,7 +254,7 @@ def tidal_crossing():
     p = Kit()
     orb = p.mat(finish("ClamPearl", "ffe9f4", 0.35, 0.14, 0.22))
     p.ellipsoid(V(), (0.15, 0.15, 0.15), orb, 28, 16)
-    export([hull, pane, gate, base, lid, p.build("ClamPearl")], "tidal_crossing.glb", (-2.5, -2.3, -9.4), (2.5, 5.1, 1.1), 52000)
+    export([hull, pane, gate, base, lid, p.build("ClamPearl")], "tidal_crossing.glb", (-2.5, -2.3, -9.4), (2.5, 5.4, 1.1), 52000)
 
 
 def tidal_exit_marquee():

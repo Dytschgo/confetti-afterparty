@@ -119,6 +119,7 @@ func _goals() -> void:
 func _events() -> void:
 	var path := t.work_dir("events")
 	var j := _model()
+	j.kit.bag_offer = Callable()
 	j.kit.cash = 400000000
 	for item in {"vacuum":1,"motor":9,"bag":12}:
 		for level in {"vacuum":1,"motor":9,"bag":12}[item]:
@@ -140,6 +141,7 @@ func _events() -> void:
 func _finale(calm: bool) -> void:
 	var path := t.work_dir("calm" if calm else "full")
 	var j := _model()
+	j.kit.bag_offer = Callable()
 	j.kit.cash = 400000000
 	var gear := {"vacuum":1,"motor":9,"bag":12}
 	for item in gear:

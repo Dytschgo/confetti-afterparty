@@ -30,6 +30,7 @@ const TRAIL := ["Lobby Vac","Twin Turbine","Crosswind","Vortex","Floor Harvester
 # The campaign supplies the live requirement. Studio previews and
 # standalone cost models have no route or entitlement to restore.
 var motor_offer := Callable()
+var bag_offer := Callable()
 var cash := 0
 var count := 0
 var hotel_count := 0
@@ -127,6 +128,8 @@ func _available(id: String, waive_cost: bool) -> bool:
 	# already covered by retained capacity. Only the balance check is waived.
 	var cost := price(id)
 	if cost < 0 or (not waive_cost and cost > cash) or requires_vacuum(id):
+		return false
+	if id=="bag" and bag_offer.is_valid() and not bag_offer.call().is_empty():
 		return false
 	return id!="motor" or not motor_offer.is_valid() or motor_offer.call().is_empty()
 

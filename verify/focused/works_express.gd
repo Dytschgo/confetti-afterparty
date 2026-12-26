@@ -284,10 +284,21 @@ func _test_summit(low := false, reduced := false) -> void:
 
 func _test_plain_drive(label: String, low: bool, reduced: bool) -> void:
 	var plain := _open_site(Trials.Site.SUMMIT, false, low, reduced)
-	# Only W held, then let go in the bay: no steering, no brake key.
+	# W held, then let go in the bay, no brake key. Calm motion needs no steering;
+	# otherwise the bends want a hand on A and D.
 	plain.handle(_key(KEY_W, true))
 	var plain_won := false
+	var held := 0
 	for _i in ceili(60.0 / DT):
+		var want := 0
+		if not reduced and absf(plain.game.cart_lat) > 0.9:
+			want = KEY_A if plain.game.cart_lat > 0.0 else KEY_D
+		if want != held:
+			if held:
+				plain.handle(_key(held, false))
+			if want:
+				plain.handle(_key(want, true))
+			held = want
 		plain_won = plain.advance(DT) or plain_won
 		if plain.game.in_delivery_bay():
 			plain.handle(_key(KEY_W, false))
@@ -297,6 +308,21 @@ func _test_plain_drive(label: String, low: bool, reduced: bool) -> void:
 	t.check(plain_won and plain.game.cart_clock < 32.0, "holding W and letting go in the bay is enough (%s)" % label)
 	plain.handle(_key(KEY_W, false))
 	plain.free()
+	if reduced:
+		return
+	# W alone no longer delivers the suitcase: the bends carry it to the rail.
+	var lazy := _open_site(Trials.Site.SUMMIT, false, low, reduced)
+	lazy.handle(_key(KEY_W, true))
+	var scraped := 0
+	for _i in ceili(40.0 / DT):
+		lazy.advance(DT)
+		scraped += int(absf(lazy.game.cart_lat) >= Trials.DRIVE_MAX_LAT)
+		if lazy.game.in_delivery_bay():
+			lazy.handle(_key(KEY_W, false))
+	print("SUMMIT W alone: won %s, %.1f s on the rail, at %.0f m" % [lazy.game.won, scraped * DT, lazy.game.cart_s])
+	t.check(scraped * DT > 2.0 and lazy.game.cart_s > Trials.BAY_S_MIN, "without steering the Collector scrapes the rail but never sticks")
+	lazy.handle(_key(KEY_W, false))
+	lazy.free()
 
 
 func _test_modes() -> void:

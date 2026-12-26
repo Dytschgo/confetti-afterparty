@@ -8,6 +8,7 @@ extends "res://game/scale/deliveries/recipe.gd"
 const SEALS := [Vector2(7.05,1.85),Vector2(-5.95,-1.85),Vector2(0.05,-6.45)]
 const KEY := Vector2(4.4,2.0)
 const ARRIVAL := Vector2(0,8)
+const DOOR_Z := 10.6
 ## The channel: a slow bend from under the crucible to the sun in the paving.
 const HEAD := Vector2(2.6,-7.0)
 const TAIL_Z := 3.4
@@ -41,6 +42,10 @@ static func layers(p: Vector2) -> Vector3:
 			bare *= smoothstep(1.4,2.8,d)
 	h *= 1.0+0.13*sin(1.7*p.x+0.6*p.y)*cos(1.3*p.y-0.4*p.x)
 	h *= lerpf(0.45,1.0,smoothstep(1.0,4.0,near))
+	# None in the recess of the door out, where it would stay as a last crumb.
+	var recess := smoothstep(0.0,0.8,Vector2(maxf(0.0,wide-1.5),maxf(0.0,absf(p.y+DOOR_Z)-0.7)).length())
+	h = maxf(0.01,h*recess)
+	bare *= recess
 	if bare <= 0.0:
 		return Vector3(h,0,0)
 	# Levees on both banks of the channel, then a long even slope outward. The

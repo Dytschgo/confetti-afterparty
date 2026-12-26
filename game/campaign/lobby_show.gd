@@ -448,16 +448,21 @@ func _dress_party() -> void:
 		Vector3(-6.66, 1.98, -8.00), Vector3(-7.04, 2.26, -8.16), Vector3(-2.74, 1.96, -8.00), Vector3(-2.36, 2.24, -8.16),
 		Vector3(6.4, 5.03, 1.0), Vector3(-2.72, 5.03, -1.32), Vector3(-3.2, 5.03, -1.08)]
 	for i in clusters.size():
+		# Those on the cart lean out from its knot, so their threads run straight.
+		var up: Vector3 = (clusters[i] - CART_KNOT).normalized() if i < 3 else Vector3.UP
+		var foot: Vector3 = clusters[i] - up * 0.86
+		var lean := Node3D.new()
+		add_child(lean)
+		lean.transform = Transform3D(Basis(Quaternion(Vector3.UP, up)), foot)
 		var hung := Node3D.new()
-		add_child(hung)
-		hung.position = clusters[i] - Vector3(0, 0.86, 0)
+		lean.add_child(hung)
 		var balloon := _part("Balloon", Vector3(0, 0.86, 0), i * 0.7, _balloon_ink(inks[i % 4]), hung)
 		balloon.scale = Vector3.ONE * (0.92 + 0.05 * (i % 3))
 		# Its own thread ends 0.86 m below it, at the point it sways round.
 		balloon.position.y = 0.86 * balloon.scale.y
 		_balloons.append(hung)
 		if i < 7:
-			_tie(hung.position, CART_KNOT if i < 3 else Vector3(hung.position.x, 0.05, hung.position.z), inks[(i + 1) % 4], i > 2)
+			_tie(foot, CART_KNOT if i < 3 else Vector3(foot.x, 0.05, foot.z), inks[i % 4], i > 2)
 
 
 ## The luggage under the cart's balloons.
@@ -472,7 +477,7 @@ func _tie(from: Vector3, to: Vector3, tint: Color, weight: bool) -> void:
 	thread.radial_segments = 6
 	thread.rings = 1
 	var cotton := StandardMaterial3D.new()
-	cotton.albedo_color = Color("e9dcc2")
+	cotton.albedo_color = tint
 	thread.material = cotton
 	var line := MeshInstance3D.new()
 	line.mesh = thread
@@ -481,14 +486,7 @@ func _tie(from: Vector3, to: Vector3, tint: Color, weight: bool) -> void:
 	line.position = (from + to) * 0.5
 	line.basis = Basis(Quaternion(Vector3.UP, (from - to).normalized()))
 	if weight:
-		var box := BoxMesh.new()
-		box.size = Vector3(0.15, 0.13, 0.15)
-		box.material = _balloon_ink(tint)
-		var parcel := MeshInstance3D.new()
-		parcel.mesh = box
-		add_child(parcel)
-		parcel.position = to + Vector3.UP * 0.02
-		parcel.rotation.y = from.x * 3.0
+		_part("BalloonWeight", Vector3(to.x, 0.0, to.z), from.x * 3.0, _balloon_ink(tint))
 
 
 static func _balloon_ink(tint: Color) -> StandardMaterial3D:

@@ -62,7 +62,7 @@ func setup(j: Journey, h: ShiftHUD, callback: Callable) -> void:
 	plate.content_margin_left = 14
 	plate.content_margin_right = 14
 	error.set_meta("plate",plate)
-	arrow.plates = [hud.notice_panel,hud.gate_panel,hud.prompt_panel,hud.unload_panel,error,subtitles.plate]
+	arrow.plates = [hud.notice_panel,hud.gate_panel,hud.prompt_panel,hud.unload_panel,error,subtitles.plate,hud.objective_panel,hud.boost_hud]
 	build_strip()
 	if DisplayServer.get_name() != "headless":
 		# Let the title or first playable frame reach the screen first.
@@ -79,6 +79,11 @@ func _warm_shop() -> void:
 	await Card.turn(tree)
 	if not shop.visible:
 		shop.warm_machine(game)
+		await Card.turn(tree)
+		if is_inside_tree() and mode.is_empty():
+			shop.rehearse(game)
+	if not is_inside_tree():
+		return
 	_prefetch_affordable()
 	# The first Esc took a tenth of a second for the same reason.
 	script = await _read_script(tree, "res://ui/campaign_menus.gd")

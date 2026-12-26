@@ -416,6 +416,7 @@ func make_venue() -> void:
 		remove_child(venue)
 		venue.queue_free()
 	venue = Venue.new()
+	await Card.beat("old",true)
 	await Card.aside(venue.build.bind(ledger.room,journey != null,ledger.settings.low_graphics,ledger.fields[ledger.room].layout))
 	add_child(venue)
 	await Card.beat("walls",true)
@@ -444,6 +445,7 @@ func make_venue() -> void:
 		club = ClubShow.new()
 		venue.add_child(club)
 		club.setup(venue,ledger,_hotel_env,ledger.settings.low_graphics,_calm_effects())
+	await Card.beat("show",true)
 	bank_occluders.clear()
 	if dance_terrain() != null:
 		var station: Vector2 = venue.station()
@@ -466,7 +468,7 @@ func make_venue() -> void:
 	venue.add_child(aim_indicator)
 	await Card.beat("wall case",true)
 	rebuild_paper()
-	await Card.beat("paper")
+	await Card.beat("paper",true)
 	venue.relic_display.visible = ledger.relic
 	update_signs()
 	apply_graphics()
@@ -1943,6 +1945,8 @@ func objective_text() -> String:
 		if room_id == 0 and not ledger.level("vacuum"):
 			if lobby and not ledger.bag_full() and ledger.unload_elapsed < 0.0 and not lobby.goal().is_empty():
 				return lobby.goal()
+			if ledger.bag_full() and ledger.cash == 0:
+				return "Sell it at the teal Cleanup Station"
 			return "Sell paper: the Lobby Vac  ·  $%d / $%d" % [ledger.cash, Ledger.FIRST_TOOL_COST]
 	var count: int = ledger.fields[ledger.room].points.size() - ledger.fields[ledger.room].left
 	if ledger.room == 0:
@@ -2056,7 +2060,7 @@ func context_text() -> String:
 			return "F  Hotel lobby" if campaign.recovery_blocked else "E  Grand Tour    F  Hotel lobby"
 		return "E  Enter %s" % ROOMS[1 - ledger.room] if ledger.room == 1 or ledger.gate_open() else "Clean %d to open" % ledger.gate_target()
 	if ledger.room == 1 and ledger.remote and not ledger.fan and flat(ledger.position).distance_to(Field.FAN_PILE) < 3.0:
-		if fan_time > 0.0:
+		if fan_time > 0.0 or fan_windup > 0.0:
 			return "" if club else "Watch the marked lane"
 		if ledger.fields[1].lane_obstructions() != 0:
 			return "The fan needs a clear runway"
@@ -2163,7 +2167,8 @@ func _take_photo(index: int, name: String) -> void:
 	var studio := SubViewport.new()
 	studio.size = Vector2i(960, 540)
 	studio.world_3d = get_world_3d()
-	studio.msaa_3d = Viewport.MSAA_4X
+	# The same as in play: another setting would prepare every material anew.
+	studio.msaa_3d = get_viewport().msaa_3d
 	studio.render_target_update_mode = SubViewport.UPDATE_ONCE
 	var postcard := Camera3D.new()
 	postcard.cull_mask &= ~NOT_IN_PHOTOS
@@ -2176,7 +2181,7 @@ func _take_photo(index: int, name: String) -> void:
 	for part in kept:
 		if is_instance_valid(part):
 			part.layers = kept[part]
-	var image := studio.get_texture().get_image()
+	var image := await _read_back(studio)
 	studio.queue_free()
 	var saved := [false]
 	if image and not image.is_empty():
@@ -2194,6 +2199,23 @@ func _take_photo(index: int, name: String) -> void:
 		sound.play_effect("photo_complete")
 	elif not saved[0]:
 		message("Photo failed: come back in to try again")
+
+## Waiting for the graphics card to hand over a picture holds up the frame.
+func _read_back(view: SubViewport) -> Image:
+	var device := RenderingServer.get_rendering_device()
+	var picture := RenderingServer.texture_get_rd_texture(view.get_texture().get_rid()) if device else RID()
+	if picture.is_valid() and device.texture_get_format(picture).format == RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM:
+		var got := []
+		if device.texture_get_data_async(picture, 0, func(data: PackedByteArray) -> void: got.append(data)) == OK:
+			for i in 60:
+				await get_tree().process_frame
+				if not got.is_empty():
+					break
+			if not got.is_empty() and got[0].size() == view.size.x * view.size.y * 4:
+				var image := Image.create_from_data(view.size.x, view.size.y, false, Image.FORMAT_RGBA8, got[0])
+				image.convert(Image.FORMAT_RGB8)
+				return image
+	return view.get_texture().get_image()
 
 func _attach_journey() -> void:
 	if get_tree().has_meta("journey_session"):

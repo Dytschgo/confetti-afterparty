@@ -433,9 +433,13 @@ func _fill(limit: int) -> void:
 		_rain.multimesh.buffer = _buffer
 		_rain.show()
 
+## False while the bells still count down to the fall.
+var _falling := false
+
 func advance(wave: int, t: float, delta: float) -> void:
 	var now := t*seconds(wave)
 	var first := wave*2
+	_falling = t >= 0.0
 	if t < 0.0:
 		var gone := now+warning(wave)
 		_fill(ceili(_queue.size()*delta/2.5))
@@ -627,6 +631,8 @@ func _midnight() -> void:
 
 ## One action and what it gives. Empty once the strikes are over.
 func goal() -> String:
+	if _wave >= 0 and not _falling:
+		return "Look up: two curtains fall on the last bell" if _wave else "Look up: a ring of paper falls on the last bell"
 	if _wave >= 0 and not _sweeping():
 		return "Look up: two curtains close round the rim" if _wave else "Look up: paper is falling in a ring"
 	var ring := _current()

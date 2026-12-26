@@ -828,7 +828,7 @@ func hud() -> Hud:
 func _ready() -> void:
 	_rng.seed = 1212
 	_build_jobs = [_build_arena, _build_proprietor, _build_projectiles, _build_player,
-		_build_weapon, _build_audio, _build_hud]
+		_build_weapon, _build_audio, _build_hud, _build_ending]
 	for id: String in _ultra_list:
 		_build_jobs.append(_build_ultra.bind(id))
 	# Drawn once under the blackout or the loading card, at four moments.
@@ -846,6 +846,14 @@ func prepare_next() -> void:
 
 func prepared() -> bool:
 	return _build_jobs.is_empty()
+
+## Its heap of paper takes longer than a frame: not on the last blow.
+func _build_ending() -> void:
+	_ending = Ending.new()
+	_ending.name = "Ending"
+	_ending.landed = _on_mask_landed
+	add_child(_ending)
+	_ending.prepare(_low)
 
 func _build_ultra(id: String) -> void:
 	_ultras.prepare(id, _reduced)
@@ -1133,7 +1141,7 @@ func _start_attempt(first: bool, half := false) -> void:
 	# The first time he shows what the gun can do. After that Nick brings the
 	# shape he likes.
 	_unfolded = _form_known and _gun_form
-	_gun_form = true
+	_gun_form = _form_known
 	_hugged = 0.0
 	_flanked = 0
 	_switching = 0.0
@@ -2778,10 +2786,7 @@ func _enter_victory() -> void:
 	_hit_stop = 0.0
 	_hud.show_end("THE PROPRIETOR FELLED", true, VICTORY_TITLE_TIME)
 	if _ending == null:
-		_ending = Ending.new()
-		_ending.name = "Ending"
-		_ending.landed = _on_mask_landed
-		add_child(_ending)
+		_build_ending()
 	_ending.begin(_player.global_position, _low, _reduced)
 	_rig.shatter()
 	_arena.set_storm(1.0)

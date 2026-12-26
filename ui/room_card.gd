@@ -22,7 +22,7 @@ const TEXT := {
 	1: ["The After Hours", "The music stopped. The paper stayed.", "c77dff"],
 	2: ["Sunrise Ballroom", "Three paintings want their wall back.", "ffb36b"],
 	3: ["Winter Garden", "Spring is somewhere under all of this.", "8fd3ff"],
-	4: ["Ocean Terminal", "The mail ship is waiting for its load.", "4fd0c8"],
+	4: ["Ocean Terminal", "The liner sails once the floor is clear.", "4fd0c8"],
 	5: ["Neon Arena", "Last night's crowd left all of this.", "ff5fa8"],
 	6: ["Orbital Pavilion", "Up here even the mess floats.", "9d8cff"],
 	7: ["Aurora Grand Finale", "The biggest party had the biggest floor.", "7dffcf"],

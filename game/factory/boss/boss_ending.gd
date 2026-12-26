@@ -41,6 +41,13 @@ static func view_yaw() -> float:
 	return atan2(-Arena.ECLIPSE_DIR.x, -Arena.ECLIPSE_DIR.z)
 
 
+func prepare(low: bool) -> void:
+	if _heap == null:
+		_heap = _paper_heap(700 if low else 2200)
+		_heap.visible = false
+		add_child(_heap)
+
+
 func begin(nick: Vector3, low: bool, reduced: bool) -> void:
 	reduced_motion = reduced
 	time = 0.0
@@ -54,10 +61,8 @@ func begin(nick: Vector3, low: bool, reduced: bool) -> void:
 	_mask.scale = Vector3.ONE * Rig.SIZE
 	_mask.visible = false
 	add_child(_mask)
-	_heap = _paper_heap(700 if low else 2200)
+	prepare(low)
 	_heap.position = _spot
-	_heap.visible = false
-	add_child(_heap)
 	# The morning is behind it: the face needs a little of its light too.
 	_glow = OmniLight3D.new()
 	_glow.light_color = Color(1.0, 0.80, 0.52)

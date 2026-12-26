@@ -155,7 +155,7 @@ func _run() -> void:
 
 	# The shells, half of them.
 	_start(2)
-	t.check(_goal().begins_with("Collect the shells: $") and _goal().length() <= 45,"the third tide asks for shells (%s)" % _goal())
+	t.check(_goal().begins_with("Shells before the tide: $") and _goal().length() <= 45,"the third tide asks for shells (%s)" % _goal())
 	cash = hall.tour.cash
 	_grips()
 	for i: int in [1,0,2]:
@@ -177,7 +177,7 @@ func _run() -> void:
 
 	# The trail in one lap, with the vacuum held.
 	_start(3)
-	t.check(_goal().begins_with("Vacuum the gold trail: $") and _goal().length() <= 45,"the last tide asks for the trail (%s)" % _goal())
+	t.check(_goal().begins_with("Gold trail before the tide: $") and _goal().length() <= 45,"the last tide asks for the trail (%s)" % _goal())
 	cash = hall.tour.cash
 	hall.tool.set_suction_active(true)
 	for i in 48:

@@ -86,6 +86,9 @@ var _last_misses := 0
 var _was_won := false
 
 
+const WING_AT := Vector3(3.9, -2.4, 1.2)
+const WING_TURN := 0.35
+
 func setup(stage, trial: Trials, low: bool, reduced: bool) -> void:
 	_stage = stage
 	_low = low
@@ -96,6 +99,7 @@ func setup(stage, trial: Trials, low: bool, reduced: bool) -> void:
 	stage.aim_camera(Vector3(0, 5.05, 9.55) + lift, Vector3(0, 1.68, 0.45) + lift)
 	if stage.mapped:
 		_hide_baked_drums(stage.live_room)
+		_hang_wing()
 	else:
 		_build_deck()
 		Props.place(self, MIC, Vector3(3.98, 0.24, -1.0), 0.45)
@@ -133,6 +137,29 @@ func _hide_baked_drums(room: Node3D) -> void:
 			for i in restore:
 				stand.set_surface_override_material(i, restore[i])
 	, CONNECT_ONE_SHOT)
+
+
+## In the hall the way out stands right beside the stage and its lettering filled
+## the edge of the picture. A drape hangs between them while the game is on.
+func _hang_wing() -> void:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var folds := 88
+	var points: Array[Vector3] = []
+	for i in folds + 1:
+		var u := float(i) / folds
+		points.append(Vector3(u * 6.4, 0.0, 0.14 * sin(u * TAU * 11.0)))
+	for i in folds:
+		for corner: Vector2i in [Vector2i(i, 0), Vector2i(i, 1), Vector2i(i + 1, 1), Vector2i(i, 0), Vector2i(i + 1, 1), Vector2i(i + 1, 0)]:
+			tool.add_vertex(points[corner.x] + Vector3.UP * 9.0 * corner.y)
+	tool.generate_normals()
+	var velvet := StandardMaterial3D.new()
+	velvet.albedo_color = Color("4a1240")
+	velvet.roughness = 0.85
+	velvet.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var drape: MeshInstance3D = _stage.solid(self, tool.commit(), WING_AT, velvet)
+	drape.name = "Wing"
+	drape.rotation.y = WING_TURN
 
 
 func _build_deck() -> void:

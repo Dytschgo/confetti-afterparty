@@ -180,6 +180,9 @@ func _shop(where: String) -> bool:
 			continue
 		var cash := j.kit.cash
 		var price := j.kit.price(id)
+		if id=="motor" and j.kit.level("motor")<3 and j.kit.service_ready(j.hotel_clean()):
+			# The Hotel service covers it and pays back what it covers.
+			price = -j.kit.service_refund()
 		button.pressed.emit()
 		await _frames(2)
 		if not t.check(j.kit.cash == cash-price and j.kit.cash >= 0,"%s: %s costs its price" % [where,id]):

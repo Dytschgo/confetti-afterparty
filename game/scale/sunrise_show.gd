@@ -12,6 +12,7 @@ enum { GOOSE, CAT, BULLDOG }
 const ALL := 7
 ## Give the player time to turn from the wall to the ballroom.
 const PATIENCE := 4.5
+const LEAD := 2.6
 const CURTAIN_SECONDS := 3.4
 const LAMP_SECONDS := 0.8
 const LAMP_STEP := 0.85
@@ -31,6 +32,7 @@ var shown := 0
 var waiting: Array[int] = []
 var finale := -1.0
 var _patience := 0.0
+var _lead := 0.0
 var _curtain := -1.0
 var _lamps := -1.0
 var _pipes := -1.0
@@ -114,11 +116,13 @@ func busy() -> bool:
 
 
 func tick(delta: float) -> void:
+	_lead -= delta
 	if not waiting.is_empty():
 		_patience -= delta
-		if _watching() or _patience <= 0.0:
-			while not waiting.is_empty():
-				_begin(waiting.pop_front())
+		# One after the other, so each portrait can be seen to do its own thing.
+		if _lead <= 0.0 and (_watching() or _patience <= 0.0):
+			_begin(waiting.pop_front())
+			_lead = LEAD
 	if _curtain >= 0.0:
 		_curtain += delta / CURTAIN_SECONDS
 		_set_curtains(minf(1.0, _curtain))

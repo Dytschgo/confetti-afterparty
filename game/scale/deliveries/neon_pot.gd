@@ -5,7 +5,7 @@ extends Node3D
 const MODEL := preload("res://assets/props/rebuild/neon_tip_pot.glb")
 const FINISH := preload("res://game/scale/maps/neon/finish.gdshader")
 const ThemeKit = preload("res://ui/ui_theme.gd")
-const PLACE := Vector3(6.6,7.1,-9.1)
+const PLACE := Vector3(5.7,7.6,-9.1)
 const SIZE := 1.35
 const HOIST := 9.0
 const FULL := 1.45

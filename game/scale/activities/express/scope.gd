@@ -126,6 +126,9 @@ func refresh() -> void:
 			elif g.in_delivery_bay():
 				reading = "Inside the bay   ·   Let go of W to stop"
 				_accent = MINT
+			elif g.cart_s >= Trials.BAY_S_MIN and g.cart_s <= Trials.BAY_S_MAX:
+				reading = "Steer onto the green pad"
+				_accent = AMBER
 			elif g.cart_s > Trials.BAY_S_MAX:
 				reading = "Past the bay   ·   Hold S to reverse into the green chevron pad"
 				_accent = AMBER
@@ -133,7 +136,7 @@ func refresh() -> void:
 				reading = "Mountain Station ahead   ·   Let go of W in the green bay"
 				_accent = MINT
 			else:
-				reading = "Steer for the mail parcels   ·   each makes the prize bigger"
+				reading = "Steer against the bends   ·   mail makes the prize bigger"
 				_accent = AURORA
 	if g.feedback_left > 0.0 and not g.feedback.is_empty():
 		reading = g.feedback

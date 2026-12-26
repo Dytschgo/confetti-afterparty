@@ -425,7 +425,7 @@ func _due() -> float:
 		floor_after -= field.total*field.recipe.trigger(_released)
 	return MIDNIGHT+APART*_released-(APART-1.0)*clampf(_left()/maxf(1.0,floor_after),0.0,1.0)-0.4
 
-# The board gives the hour each train leaves, as a station does. The clock
+# The board gives the hour each train is due, and when the last one leaves. The clock
 # beside it gets there with the cleaning. What is left to do stands on the HUD.
 func _tell() -> void:
 	var words := ""
@@ -439,8 +439,8 @@ func _tell() -> void:
 		elif stopped:
 			words = "PLATFORM %d   ·   UNLOADING" % PLATFORM[_wave]
 	else:
-		words = ["PLATFORM 1   ·   DEPARTS 12:00","PLATFORM 2   ·   DEPARTS 12:20",
-			"PLATFORM 1   ·   DEPARTS 12:40","LAST TRAIN   ·   DEPARTS 1:00"][_released]
+		words = ["PLATFORM 1   ·   DUE 12:00","PLATFORM 2   ·   DUE 12:20",
+			"PLATFORM 1   ·   DUE 12:40","LAST TRAIN   ·   DEPARTS 1:00"][_released]
 	if words != _board:
 		_board = words
 		_map.station.board.text = words

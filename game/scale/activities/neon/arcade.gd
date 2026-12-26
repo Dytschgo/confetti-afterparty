@@ -130,7 +130,7 @@ func handle(event: InputEvent) -> bool:
 	var key_event := event as InputEventKey
 	if key_event.echo:
 		return false
-	var key: Key = key_event.keycode if key_event.keycode != KEY_NONE else key_event.physical_keycode
+	var key: Key = key_event.physical_keycode if key_event.physical_keycode != KEY_NONE else key_event.keycode
 	if not key_event.pressed:
 		_down.erase(key)
 		if game.site == Trials.Site.PINBALL and key in [KEY_SPACE, KEY_DOWN, KEY_S]:

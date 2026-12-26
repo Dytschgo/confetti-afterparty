@@ -423,6 +423,9 @@ func settle(now := false) -> void:
 		return
 	_due = false
 	if caught == 0:
+		# They used to vanish without a word.
+		host._message("The tide took the %s   ·   Even a part of them pays" % ["","bottles","shells","trail"][wave] if wave != Front.EBB \
+				else "The tide took the trail   ·   Even a part of it pays")
 		return
 	var sum := earned()
 	host.tour.cash += sum
@@ -459,9 +462,9 @@ func goal() -> String:
 				return "Bottles come in from the east: $%s" % money(worth())
 			return _set_goal("Vacuum the bottles","Bottles")
 		Front.SPRING:
-			return _set_goal("Collect the shells","Shells")
+			return _set_goal("Shells before the tide","Shells")
 		Front.EBB:
-			return "Vacuum the gold trail: $%s   ·   %d%%" % [money(worth()),100*caught/total]
+			return "Gold trail before the tide: $%s   ·   %d%%" % [money(worth()),100*caught/total]
 	return ""
 
 ## The count first: it is what changes while the player runs.

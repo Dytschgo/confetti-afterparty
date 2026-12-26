@@ -454,7 +454,7 @@ func try_enter() -> bool:
 		_hall.pages.subtitles.set_activity(true,236,90)
 	# The Ice Belt has its speed at the left edge.
 	elif _room == Record.ORBIT and _site == 0:
-		_hall.pages.subtitles.set_activity(true,96,132)
+		_hall.pages.subtitles.set_activity(true,96,152)
 	# The Glassworks' board begins a little further left than the others.
 	elif _room == Record.EMBER and _site == 0:
 		_hall.pages.subtitles.set_activity(true,96,0,190.0)

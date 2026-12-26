@@ -128,9 +128,9 @@ func _route_sales() -> bool:
 		return false
 	if not await _sell(1800) or not t.check(j.kit.affordable("motor"),"sale unlocks next motor"):
 		return false
-	if not await _sell(1815) or not await _shop("motor",620):
+	if not await _sell(1815) or not await _shop("motor",-608):
 		return false
-	if not await _shop("service",-1228) or not j.kit.serviced or j.kit.capacity()!=150015:
+	if not j.kit.serviced or j.kit.capacity()!=150015:
 		return false
 	if not await _sell(1800) or not await _shop("motor",1750):
 		return false

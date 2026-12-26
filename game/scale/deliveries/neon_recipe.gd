@@ -25,7 +25,7 @@ const FIGURES := [
 		[Kind.BACK,0],[Kind.BACK,1],[Kind.SPACE,4],[Kind.SPACE,1],[Kind.SPACE,3],[Kind.SPACE,0],[Kind.SPACE,2],[Kind.HEART,0]],
 ]
 ## Beats from one section to the next, and beats in which one lands.
-const EVERY := [16,16]
+const EVERY := [16,12]
 const LANDS := 4.6
 const FIGURE_SHARE := 0.36
 const WING_SHARE := 0.36
