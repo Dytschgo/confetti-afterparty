@@ -253,7 +253,7 @@ func _passage(room: int, inherited: bool) -> void:
 	t.check(s.pull(1,640)==0,"suction cannot skip an activity")
 	eye.position = s.point(2)
 	var expected := (1 if inherited else 0) if room==Records.EXPRESS else 2
-	t.check(games.passage_goal()=="Play "+Host.NAMES[room][expected],
+	t.check(games.passage_goal().begins_with("Play "+Host.NAMES[room][expected]+": "+s.reward),
 			"objective names the closest open game or the next case stop")
 	t.check(s._destination(s.local_point(eye.position))==s.sites[expected],
 			"the arrow targets the same game as the objective")
@@ -270,7 +270,7 @@ func _passage(room: int, inherited: bool) -> void:
 		j.tour.saved_field = data
 	t.check(s.completed()==3 and not s.claimed,"three wins open the prize without auto-claim")
 	t.check(s.walkable(s.space.discovery()),"walkable path to the physical prize")
-	t.check(games.passage_goal()=="Take the "+s.prize,"three games lead to the actual prize")
+	t.check(games.passage_goal()=="Take the %s: %s" % [s.prize,s.reward],"three games lead to the actual prize")
 	s.collect()
 	t.check(games.passage_goal().contains("Return to hall"),"the return path is explicit after the reward")
 	var claim := {}

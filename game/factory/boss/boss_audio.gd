@@ -95,9 +95,14 @@ var _home_wait := 0.0
 ## 0..1 while it fades in, below 0 when it is not playing.
 var _home := -1.0
 var _ultra: AudioStreamPlayer
-## The old boilers under the storm, felt in the pauses between two attacks.
-const BED := preload("res://assets/audio/encore/foundry.ogg")
+## The storm round the arena, felt in the pauses between two attacks. With the
+## morning it gives way to the valley's own air.
+const BED := preload("res://assets/audio/boss/storm.wav")
+const MORNING := preload("res://assets/audio/valley/air.wav")
 const BED_DB := -11.0
+const MORNING_DB := -4.0
+const BED_FADE := 2.5
+var _bed_mix := 0.0
 var _bed: AudioStreamPlayer
 var _ultra_cache := {}
 var _music_level := 1.0
@@ -394,9 +399,18 @@ func step(delta: float) -> void:
 		_mix_effects()
 	_step_home(delta)
 	_mix_music()
-	_bed.volume_db = linear_to_db(maxf(effects_volume, 0.00001)) + BED_DB - _duck
-	if (_phase > 0 and effects_volume > 0.0) != _bed.playing:
-		_bed.playing = not _bed.playing
+	_mix_bed(delta)
+
+func _mix_bed(delta: float) -> void:
+	var due: AudioStream = MORNING if _home >= 0.0 else BED if _phase > 0 else null
+	_bed_mix = move_toward(_bed_mix, 1.0 if due != null and _bed.stream == due else 0.0, delta / BED_FADE)
+	if due != null and _bed_mix <= 0.0 and _bed.stream != due:
+		_bed.stream = due
+	var trim := MORNING_DB if _bed.stream == MORNING else BED_DB
+	_bed.volume_db = linear_to_db(maxf(effects_volume * _bed_mix, 0.00001)) + trim - _duck
+	var heard := _bed_mix > 0.0 and effects_volume > 0.0
+	if heard != _bed.playing:
+		_bed.playing = heard
 
 ## Play a cue once the fight has run on for `wait` seconds.
 func later(wait: float, cue: StringName, gain_db := 0.0, pitch := 1.0) -> void:
@@ -496,6 +510,7 @@ func stop_all() -> void:
 	if _ultra != null:
 		_ultra.stop()
 		_bed.stop()
+	_bed_mix = 0.0
 	_phase = 0
 	_duck = 0.0
 	_speech_mix = 0.0

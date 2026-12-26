@@ -106,6 +106,36 @@ void fragment() {
 }
 """
 
+## The same courses on Low: tone and joints only, no noise and no reflections.
+const LOW_FLOOR_SHADER := """
+shader_type spatial;
+varying vec2 xz;
+
+float hash1(vec2 p) {
+	vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+
+void vertex() {
+	xz = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz;
+}
+
+void fragment() {
+	vec2 p = xz * vec2(1.26, 1.91);
+	p.x += floor(p.y) * 0.5 + hash1(vec2(floor(p.y), 2.0)) * 0.2;
+	vec2 rim = 0.5 - abs(fract(p) - 0.5);
+	vec2 wide = fwidth(xz) * vec2(1.26, 1.91);
+	vec2 face = smoothstep(vec2(0.02), vec2(0.06) + wide, rim);
+	// Far away a course is thinner than a pixel. Then only its mean is left.
+	float far = smoothstep(0.25, 0.9, max(wide.x, wide.y));
+	float stone = mix(mix(0.62, 1.32, hash1(floor(p))) * mix(0.45, 1.0, face.x * face.y), 0.86, far);
+	ALBEDO = vec3(0.16, 0.14, 0.22) * stone;
+	ROUGHNESS = 0.34;
+	METALLIC = 0.1;
+}
+"""
+
 const CLOUD_SHADER := """
 shader_type spatial;
 render_mode unshaded, depth_draw_never, fog_disabled, shadows_disabled;
@@ -419,7 +449,9 @@ func _build_floor() -> void:
 	floor_mesh.mesh = plane
 	_floor_mat = _floor_shader_material()
 	floor_mesh.set_meta(&"normal_material", _floor_mat)
-	var low := Meshes.lit(Color(0.16, 0.14, 0.22), 0.16, 0.2)
+	var low := ShaderMaterial.new()
+	low.shader = Shader.new()
+	low.shader.code = LOW_FLOOR_SHADER
 	floor_mesh.set_meta(&"low_material", low)
 	add_child(floor_mesh)
 	var body := StaticBody3D.new()

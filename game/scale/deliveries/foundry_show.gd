@@ -534,7 +534,8 @@ func _show_sun(delta: float) -> void:
 	for i in 3:
 		if _built[i] < 1.0 and _sun_part(i) and not busy:
 			if _built[i] == 0.0:
-				foley.cue("seat",_sun.global_position,0.9,[1.25,0.85,1.0][i])
+				# It hangs high under the magnet: heard in the room, not from up there.
+				host.sound._play_world(&"sun_petal",Foley.CLIPS.seat,1.3,[1.25,0.85,1.0][i])
 			_built[i] = minf(1.0,_built[i]+delta/0.8)
 		var u := _built[i]
 		_petals[i].visible = u > 0.0
@@ -558,9 +559,12 @@ func goal() -> String:
 		return ""
 	if _wave >= 0:
 		return "Pour 1 of 2: watch the crucible" if _wave == 0 else "Pour 2 of 2: %dx suction while it glows" % HOT_PULL
+	# What landed last glows on, and pays, after the pot is empty.
+	if _released == 2 and _elapsed >= SECONDS and _elapsed < SECONDS+HOT_SECONDS:
+		return "Pour 2 of 2: %dx suction while it glows" % HOT_PULL
 	if host.forge and host.forge.mask != 7 and _released == 0:
-		return ["Clear a seal: light the crucible","Clear a seal: roll the crucible in",
-			"Clear the last seal: aimed skills +1 m"][host.forge.count_lit()]
+		return ["Vacuum under a diamond: light the crucible","Vacuum under a diamond: roll the crucible in",
+			"Vacuum the last diamond: aimed skills +1 m"][host.forge.count_lit()]
 	if _call > 0.0:
 		return host.arcade._goal_for(_call_site)
 	var left := _left()
@@ -572,9 +576,11 @@ func goal() -> String:
 func waypoint() -> Vector2:
 	if _clean:
 		return Vector2.INF
-	if _wave == 0:
-		return Recipe.HEAD
 	var here := Vector2(host.eye.position.x,host.eye.position.z)
+	if _wave == 0:
+		# Whoever already watches the crucible needs no arrow over it.
+		var ahead := Vector2(-host.eye.global_basis.z.x,-host.eye.global_basis.z.z).normalized()
+		return Vector2.INF if ahead.dot(here.direction_to(Recipe.HEAD)) > 0.8 else Recipe.HEAD
 	if _wave > 0:
 		# It wells up at the sun first and lies deepest by the lifting bay.
 		var spot := SPILL if _elapsed < 5.5 else EAST

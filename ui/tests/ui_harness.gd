@@ -328,7 +328,7 @@ func _room_anchor() -> void:
 		var number := badge.get_global_rect()
 		var width := title.get_theme_font("font").get_string_size(location, HORIZONTAL_ALIGNMENT_LEFT, -1, title.get_theme_font_size("font_size")).x
 		check(title.text == location and title.size.x >= width and anchor.encloses(number), "%s fits its room plate" % location)
-		for hint in ["Sell first  ·  Find $45", "E  ·  Sell, then Find $45", "B  ·  Find $45 in Abilities", "F  ·  Mark remaining paper", ""]:
+		for hint in ["Sell first  ·  Find $45", "E  ·  Sell, then Find $45", "B  ·  Find $45 in Skills", "F  ·  Mark remaining paper", ""]:
 			s.objective = hint
 			publish()
 			await frames(2)

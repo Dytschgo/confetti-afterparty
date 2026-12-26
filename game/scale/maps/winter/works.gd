@@ -780,7 +780,7 @@ func _pose(delta: float) -> void:
 			steam.scale = Vector3.ONE*(0.6 if led else 1.0)
 			if named:
 				tag.text = "%s spring" % NAMES[i].capitalize()
-				tag.position = steam.position+Vector3(0,3.1,0)
+				tag.position = steam.position+Vector3(0,2.6,0)
 				tag.pixel_size = 0.0022*clampf(far/4.0,1.6,5.0)
 			elif tag.visible:
 				tag.text = "%s %d%%" % ["Sap" if led else NAMES[i].capitalize(),_way_done(i) if led else floori(cleared(i)*100.0)]

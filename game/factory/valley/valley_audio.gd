@@ -44,7 +44,7 @@ var _awaken: AudioStreamPlayer
 ## A breeze in the woods and far water, in place of the hotel's room tone.
 ## Made by scripts/audio/valley_air.py.
 const AIR := preload("res://assets/audio/valley/air.wav")
-const AIR_DB := -5.0
+const AIR_DB := -2.5
 var _air: AudioStreamPlayer
 
 

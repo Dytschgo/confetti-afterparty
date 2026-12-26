@@ -480,8 +480,16 @@ func waypoint() -> Vector2:
 		return Field.RELIC
 	if not tiles_done:
 		return _covered_tile()
-	return Field.REMOTE if not _ledger.remote else Vector2.INF
+	if not _ledger.remote:
+		return Field.REMOTE
+	# Some of the paper in the room is in the way of the fan: lead to the next piece.
+	if _clock >= _lane_look:
+		_lane_look = _clock + 0.25
+		_lane_spot = _field.nearest_in_lane(Vector2(_ledger.position.x, _ledger.position.z))
+	return _lane_spot
 
+var _lane_look := 0.0
+var _lane_spot := Vector2.INF
 
 func blow() -> void:
 	_sync_beat = true

@@ -540,7 +540,7 @@ func open_door(j: Journey, target: int) -> void:
 	elif allowed and target==j.next_room() and j.current<=2 and j.can_leave() and pace.baseline==0 \
 			and pace.shock_uses==0 and j.kit.level("shock")==0:
 		var key_hint := " with "+shock if not shock.is_empty() else ""
-		_label(_body, "Shockwave clears a patch of paper%s. Find it in the shop under Skills."%key_hint, "MutedDark").name = "ShockTip"
+		_label(_body, "Shockwave clears a patch of paper%s. Find it in Supplies under Skills."%key_hint, "MutedDark").name = "ShockTip"
 	if not allowed:
 		var reason := "Clear every scrap to open this door."
 		if j.blocked:

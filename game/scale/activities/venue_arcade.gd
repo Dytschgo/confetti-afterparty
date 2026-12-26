@@ -100,7 +100,13 @@ func _here() -> int:
 		if not _hall.service:
 			return -1
 		if _hall.service.inside:
-			return _hall.service.game_at(_hall.eye.position)
+			var stop: int = _hall.service.game_at(_hall.eye.position)
+			# The saloon with the prize lies behind the last game of the carriage.
+			# Whoever walks on into it does not want that game again.
+			if stop==2 and _room==Record.EXPRESS and _hall.service.completed()==3 and -_hall.eye.global_basis.z.z < -0.35 \
+					and _hall.service.local_point(_hall.eye.position).y < _hall.service.sites[2].y-0.9:
+				return -1
+			return stop
 	if _mapped():
 		return _floor.console_at(_hall.eye.position,-_hall.eye.global_basis.z)
 	if _signs:
@@ -220,14 +226,20 @@ func guide_goal() -> String:
 
 func _prize_for(site: int) -> String:
 	if _room==Record.EMBER:
-		return "gold Shockwave"
+		return "gold Shockwaves"
 	# The liner's horn has already sent for this load.
 	if _loaded(site):
 		return "a shortcut to the station" if site==1 else "Venue Surge"
+	if _room==Record.OCEAN and not _finds_paper(site):
+		return "Venue Surge"
 	return PRIZES[_room][site] if PRIZES.has(_room) else _hall.service.reward
 
 func _loaded(site: int) -> bool:
 	return _room==Record.OCEAN and _hall.sailing!=null and _hall.sailing.called(site)
+
+## The belt, the crane and the tide only help where paper is left.
+func _finds_paper(site: int) -> bool:
+	return _hall.sailing==null or _hall.sailing.gift.finds_paper(site)
 
 func _goal_for(site: int) -> String:
 	if PRIZES.has(_room) or _mask==Record.ALL:
@@ -298,7 +310,9 @@ func prompt() -> String:
 	if _tracked == site:
 		return action.strip_edges()+shortcut
 	# What the first win gives stands beside the key, not only in the goal line.
-	var prize := "   ·   Win "+_prize_for(site) if PRIZES.has(_room) and not _mask & (1<<site) else ""
+	var prize := ""
+	if not _mask & (1<<site):
+		prize = "   ·   %s %s" % ["Win" if PRIZES.has(_room) else "3 games for",_prize_for(site)]
 	return action + NAMES[_room][site] + prize + shortcut
 
 func passage_goal() -> String:
@@ -307,8 +321,8 @@ func passage_goal() -> String:
 		return "Return to hall   ·   Replays open"
 	var site: int = service.next_site(service.local_point(_hall.eye.position))
 	if site < 0:
-		return "Take the "+service.prize
-	return "Play "+NAMES[_room][site]
+		return "Take the %s: %s" % [service.prize,service.reward]
+	return "Play %s: %s   ·   %d/3" % [NAMES[_room][site],service.reward,service.completed()]
 
 # Leave the station action to E. Winning a shortcut never sells a bag,
 # grants credit or moves the player without an explicit second input.
@@ -551,7 +565,14 @@ func _ice_run() -> bool:
 	return _room == Record.ORBIT and _site == Trials.Lab.ICE
 
 func _grant_booster(percent: int) -> void:
-	Boost.for_room(_hall,_hall.room).venue(percent)
+	var boost := Boost.for_room(_hall,_hall.room)
+	var session = boost.boosts()
+	# The clock stands still in the carriages, so a second win there adds nothing.
+	var full: bool = session != null and session.has(Boost.VENUE) and session.remaining(Boost.VENUE) >= Boost.SECONDS-0.1
+	boost.venue(percent)
+	if full:
+		_result += "   ·   %s waits for the hall" % Boost.label()
+		return
 	_result += "   ·   %s +%d%% for %d s" % [Boost.label(),percent,int(Boost.SECONDS)]
 
 func _mix_volume() -> float:
@@ -592,7 +613,7 @@ func advance(delta: float) -> void:
 			_hall.tour.temper = Tour.Temper.FITTED
 			_hall.iris.mat.set_shader_parameter("tempered",true)
 			_result = "Sunfire fitted   ·   Gold rings on Shockwave"
-		elif _room==Record.OCEAN and not _loaded(_site):
+		elif _room==Record.OCEAN and not _loaded(_site) and _finds_paper(_site):
 			# The hall answers when the player is back in it.
 			_result = "Return to the hall: "+["the belt clears the clock hall","the crane clears the yard","the tide flushes the pier"][_site]
 		elif Record.PARTS.has(_room) and _mask==Record.ALL:
@@ -643,7 +664,9 @@ func leave() -> void:
 	if _hall.save_failed:
 		_hall._message("Unsaved   ·   Esc to retry")
 	elif not _result.is_empty():
-		_hall._message(_result)
+		# Back in the hall: the way there needs no more words.
+		var back := _result.trim_prefix("Return to the hall: ")
+		_hall._message(back.left(1).to_upper()+back.substr(1))
 		_hall.notice_time = 4.0
 	_hall.hud_key = ""
 	_hall._update_hud()

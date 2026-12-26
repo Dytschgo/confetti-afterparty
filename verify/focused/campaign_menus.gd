@@ -313,7 +313,7 @@ func _shock_reports(path: String) -> void:
 		t.check("Q SHOCKWAVES" in labels(menu) and text_of("ReportShocks")=="0" and
 				menu.find_children("*","PanelContainer",true,false).filter(func(n):return n.theme_type_variation==&"StatPlate").size()==4,
 				"real zero and four stat plates")
-		t.check(text_of("ShockTip")==("Shockwave clears a patch of paper with Q. Find it in the shop under Skills." if room<3 else ""),
+		t.check(text_of("ShockTip")==("Shockwave clears a patch of paper with Q. Find it in Supplies under Skills." if room<3 else ""),
 				"explain unowned Q only on the first three forward reports")
 	sample.current = 1
 	menu.open_door(sample,0)

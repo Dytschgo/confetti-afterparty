@@ -244,8 +244,13 @@ func _build_drums() -> void:
 		var mount := head.get_parent() as Node3D
 		var spot := Vector3(0, -0.14, 0.72846) if i == 3 else Vector3.ZERO
 		_targets.append(_kit.transform * (mount.transform * spot))
-		Controls.sign_key(_stage.tag(_kit, Trials.PAD_KEYS[i], TAGS[i], 0.43, _pad_colors[i]), Trials.PAD_KEYS[i])
-		_stage.tag(_kit, Trials.PAD_NAMES[i], TAGS[i] + Vector3.DOWN * 0.29, 0.20, _stage.IVORY)
+		var key: Label3D = _stage.tag(_kit, Trials.PAD_KEYS[i], TAGS[i], 0.43, _pad_colors[i])
+		Controls.sign_key(key, Trials.PAD_KEYS[i])
+		var title: Label3D = _stage.tag(_kit, Trials.PAD_NAMES[i], TAGS[i] + Vector3.DOWN * 0.29, 0.20, _stage.IVORY)
+		if i == 3:
+			# These two hang before the wall of lights, not before a dark drum.
+			key.outline_size = 34
+			title.outline_size = 44
 
 
 func _build_sequence_rail() -> void:

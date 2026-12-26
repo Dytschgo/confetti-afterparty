@@ -61,6 +61,6 @@ func _glow() -> void:
 	t.check(is_equal_approx(Recipe.PITCH_OUT,1.0),"the glow counts metres away from the channel once")
 
 func _words() -> void:
-	for text: String in ["Clear a seal: light the crucible","Clear a seal: roll the crucible in",
-			"Clear the last seal: aimed skills +1 m","Clear 13M: the Orbital door opens","Pour 1 of 2: watch the crucible","Pour 2 of 2: 3x suction while it glows","Go east: the last load lands there"]:
+	for text: String in ["Vacuum under a diamond: light the crucible","Vacuum under a diamond: roll the crucible in",
+			"Vacuum the last diamond: aimed skills +1 m","Clear 13M: the Orbital door opens","Pour 1 of 2: watch the crucible","Pour 2 of 2: 3x suction while it glows","Go east: the last load lands there"]:
 		t.check(text.length() <= 45 and text.count(":") == 1,"'%s' is short" % text)

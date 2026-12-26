@@ -327,7 +327,8 @@ func _write() -> void:
 		paint.set_shader_parameter(&"season",season)
 	_valley.set_shader_parameter(&"season",season)
 	for paint in _crown:
-		paint.set_shader_parameter(&"bloom",maxf(crown,bud))
+		# The first pink shows at once: the goal line has just sent the eyes up here.
+		paint.set_shader_parameter(&"bloom",maxf(1.0-(1.0-crown)*(1.0-crown),bud))
 	if _cascade:
 		_cascade.set_shader_parameter(&"ice",1.0-falls)
 	if _jets:

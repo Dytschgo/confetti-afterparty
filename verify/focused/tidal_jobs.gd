@@ -178,6 +178,11 @@ func _run() -> void:
 
 	# The trail in one lap, with the vacuum held.
 	_start(3)
+	var whole: PackedFloat32Array = job.lit.duplicate()
+	for i in job.lit.size()-10:
+		job.lit[i] = 0.0
+	t.check("up to $" in _goal() and job.attainable()==10 and _goal().length() <= 45,"what the water took is no longer promised (%s)" % _goal())
+	job.lit = whole
 	t.check(_goal().begins_with("Follow the gold, vacuum on: $") and _goal().length() <= 45,"the last tide asks for the trail (%s)" % _goal())
 	cash = hall.tour.cash
 	hall.tool.set_suction_active(true)

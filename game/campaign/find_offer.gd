@@ -68,7 +68,7 @@ func hint(kit: Kit, left: int, at_counter := false) -> String:
 		return "F  ·  Mark remaining paper"
 	if _active == SELL and at_counter:
 		return "E  ·  Sell, then Find %s" % P.money(kit.price("find"))
-	var prompt := "B  ·  Find %s in Abilities" if _active == BUY else "Sell first  ·  Find %s"
+	var prompt := "B  ·  Find %s in Skills" if _active == BUY else "Sell first  ·  Find %s"
 	return prompt % P.money(kit.price("find"))
 
 func buying(kit: Kit, left: int) -> bool:

@@ -11,7 +11,8 @@ const HITS := [
 	preload("res://assets/audio/encore/rebuild.ogg")
 ]
 ## The recordings differ in loudness. These bring the rooms level.
-const TRIMS := {1: 1.6, 3: 1.45, 6: 0.45}
+const TRIMS := {1: 1.6, 3: 1.45, 6: 0.68}
+const CARRIAGE := "res://assets/audio/encore/carriage.wav"
 var ambience := AudioStreamPlayer.new()
 var hardware := AudioStreamPlayer.new()
 var spots: Array[SpotLight3D] = []
@@ -121,6 +122,12 @@ func _work_light(delta: float) -> void:
 	for mat in paving + [live_floor]:
 		mat.set_shader_parameter("intake",suction)
 		mat.set_shader_parameter("last_clear",success if success<2.55 else -1.0)
+
+## The next tick brings the new bed in from silence.
+func board(inside: bool) -> void:
+	ambience.stop()
+	gain = 0.0
+	ambience.stream = load(CARRIAGE if inside else "res://assets/audio/encore/" + BEDS[stage])
 
 # Settings can change mid-contract. Retain lighting and pickup state.
 func _bed_volume() -> float:

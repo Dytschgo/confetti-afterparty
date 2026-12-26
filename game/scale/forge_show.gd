@@ -214,6 +214,8 @@ var _lifts := [0.0,0.0,0.0]
 ## Lettering the pins must not cover: the name on the onward door.
 var plaque: Node3D
 var _aimed := false
+## True while a menu lies over the hall. The hall itself does not pause the tree.
+var covered := Callable()
 var _echoes: Array[MeshInstance3D] = []
 var _echo_gain: Array[float] = [1.0,1.0,1.0]
 var _flares: Array[MeshInstance3D] = []
@@ -408,9 +410,9 @@ func _lift_pins() -> void:
 	var plate := _plate_share()
 	for i in 3:
 		# They ignore depth, so a menu would not cover them.
-		_markers[i].layers = 0 if get_tree().paused else 1
-		_spots[i].layers = _markers[i].layers
-		_threads[i].layers = _markers[i].layers
+		var shown: bool = not (get_tree().paused or covered.is_valid() and covered.call())
+		for part: MeshInstance3D in [_markers[i],_spots[i],_threads[i]]:
+			RenderingServer.instance_set_visible(part.get_instance(),shown and part.is_visible_in_tree())
 		if _markers[i].visible:
 			var lift := _clear_of_plaque(_markers[i].global_position)
 			_lifts[i] = lerpf(_lifts[i],lift,1.0-exp(-get_process_delta_time()*9.0)) if _aimed else lift

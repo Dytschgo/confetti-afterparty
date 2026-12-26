@@ -219,9 +219,10 @@ def tidal_crossing():
     def shell(name, up):
         m = Kit()
         out = m.mat(finish("ClamOuter", "e9d3c0", 0.05, 0.55, double=True))
+        ledge = m.mat(finish("ClamLedge", "c08f86", 0.05, 0.5, double=True))
         mantle = m.mat(finish("ClamMantle", "2fb6c9", 0.05, 0.3, 0.25, double=True))
         inner = m.mat(finish("ClamNacre", "ffe4f2", 0.25, 0.18, 0.3, double=True))
-        n, r = 48, 9
+        n, r = 48, 11
 
         def skin(scale, drop, lift):
             grid = []
@@ -234,14 +235,16 @@ def tidal_crossing():
                     zig = 0.055 * t ** 3 * cos(a * 9)
                     x, z = 0.62 * t * scale * fold * cos(a) * 1.08, 0.74 * t * scale * fold * sin(a)
                     # Both shells meet at the hinge and again at the lip.
-                    bowl = drop * sin(pi * t ** 0.85)
+                    bowl = drop * sin(pi * t ** 0.85) * (0.90 + 0.22 * abs(sin(a * 4.5)))
                     row.append(V((x, up * (lift + bowl) + zig, z)))
                 grid.append(row)
             return grid
         # Hinge at z 0, lip towards +Z. The bowl bulges down (base) or up (lid).
         s1 = skin(1.0, 0.30, 0.0)
         s2 = skin(0.93, 0.24, 0.0)
-        m.sheet(s1, out)
+        # Growth rings: every few rows a darker ledge.
+        for i in range(r):
+            m.sheet(s1[i:i + 2], ledge if i in (4, 6, 8, 10) else out)
         m.sheet(s2, inner)
         m.sheet([s1[-1], [(p + q) / 2 + UP * (-up) * 0.03 for p, q in zip(s1[-1], s2[-1])], s2[-1]], mantle)
         for j in range(0, n + 1, 3):

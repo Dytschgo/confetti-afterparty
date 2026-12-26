@@ -493,7 +493,7 @@ func refresh(state: Dictionary, held: bool) -> void:
 	elif destination == "Smiling Sun Trunk":
 		objective = "Take the dynamite   %d/4" % armed
 	if arming:
-		objective = "Open the lock on the core   %d/4" % armed
+		objective = "%d/4 armed   ·   Open the lock on the core" % armed
 	elif held:
 		objective = "Carry the dynamite to the core   %d/4" % armed
 	elif armed == 4 and destination != "station":

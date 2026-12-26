@@ -189,6 +189,7 @@ func bag_goal() -> String:
 func build_strip() -> void:
 	bar = Strip.new()
 	bar.setup(hud,game.kit.belt)
+	hud.says_relics = false
 	hud.relic_hint.hide()
 	fatigue.name = "Stamina"
 	fatigue.mouse_filter = Control.MOUSE_FILTER_IGNORE

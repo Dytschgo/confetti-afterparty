@@ -167,6 +167,7 @@ func _lobby() -> void:
 	for id in range(515, 520):
 		if l.fields[0].points[id].distance_to(bare) < 2.0:
 			bare = Vector2(0, -4)
+	t.check(game._scraps_come() and game.objective_text().begins_with("Last scraps"), "the goal line says how, instead of selling Find")
 	game._dry_seconds = 0.1
 	t.check(l.fields[0].left == 5 and game._take_loose(bare, Vector3.INF).is_empty(), "a short miss takes nothing")
 	for i in 5:
@@ -267,6 +268,8 @@ func _club() -> void:
 	_take(range(field.remote_begin, field.relic_begin))
 	game.finds.pending.clear()
 	t.check(l.remote and "runway" in _goal("with the remote"), "then the runway")
+	show._lane_look = 0.0
+	t.check(show.waypoint().is_finite() and field.in_lane(show.waypoint()), "and the arrow leads to paper that lies on it")
 	_take(Array(field.lane_ids))
 	t.check("Switch on" in _goal("runway clear") and "READY" in game.venue.stage_status.text, "the fan says it is ready")
 	var left: int = field.left

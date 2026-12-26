@@ -42,6 +42,8 @@ const TRACKS := [
 const TRIM_DB := [0.0, 0.0, -2.1, -1.2, -1.2, -0.8, -1.8, -2.2, -1.2, -2.3, -2.3, -1.2]
 const MAX_GAIN := 0.385
 const DUCK_GAIN := 0.30
+## The night train starts softly. It would vanish under its own introduction.
+const DUCKS := {10: 0.45}
 const CROSSFADE_SECONDS := 1.2
 const MIN_GAIN := 0.0001
 # Stage Drums lift the arena bed by up to this fraction. Dialogue still ducks it.
@@ -54,6 +56,8 @@ var _weights: Array[float] = []  # crossfade weight of each player
 var _room := 0
 var _level := 1.0
 var _ducked := false
+## Part of the room's music that is heard, for places inside a room.
+var share := 1.0
 var _active := false
 var _gain := 0.0
 var _intensity := 0.0
@@ -128,8 +132,9 @@ func _process(delta: float) -> void:
 	for i in _weights.size():
 		_weights[i] = move_toward(_weights[i], 1.0 if _slots[i] == _room else 0.0, fade)
 	var target_gain := MAX_GAIN * _level if _active else 0.0
+	target_gain *= share
 	if _ducked:
-		target_gain *= DUCK_GAIN
+		target_gain *= float(DUCKS.get(_room, DUCK_GAIN))
 	# Make space for dialogue quickly and bring the music back in gently.
 	var ramp_seconds := 0.08 if target_gain < _gain else 0.35
 	_gain = move_toward(_gain, target_gain, delta * MAX_GAIN / ramp_seconds)

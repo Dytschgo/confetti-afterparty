@@ -1033,8 +1033,11 @@ func _physics_process(delta: float) -> void:
 	var continuous := journey != null and drawing and suction_active and Controls.mouse(MOUSE_BUTTON_LEFT)
 	if not continuous:
 		collecting_last_tick = false
-	if drawing and collect_wait <= (PULL_EPS if journey else 0.0):
-		collect(aimed, bank_face, packed_face)
+	# The last scraps come to a held vacuum, also when it points past the reach.
+	var calling := trying and not has_aim and _dry_seconds >= SCRAPS_AFTER and _scraps_come()
+	_aim_missed = not has_aim
+	if (drawing or calling) and collect_wait <= (PULL_EPS if journey else 0.0):
+		collect(flat(ledger.position) if calling else aimed, bank_face, packed_face)
 		# Only productive held vacuum pulses start or extend the chain.
 		# A miss leaves the timer at zero. Waiting alone never earns credit.
 		if collecting_last_tick and collect_wait > PULL_EPS:
@@ -1043,7 +1046,8 @@ func _physics_process(delta: float) -> void:
 	if journey and ledger.unload_elapsed < 0.0:
 		var lane_only := _lane_search()
 		_find_offer.advance(delta,journey.kit,ledger.fields[ledger.room].left,
-				(ledger.room==0 or ledger.ending or lane_only) and fan_time<=0.0 and not ledger.bag_full()
+				not (_scraps_come() and not journey.kit.level("find"))
+				and (ledger.room==0 or ledger.ending or lane_only) and fan_time<=0.0 and not ledger.bag_full()
 				and ledger.packed==null and not scan.visible,near_station(),lane_only)
 	# Read after intake so the pulse that removes the last piece, fills
 	# the bag or starts recovery cannot leave a ready ring on bare tile.
@@ -1076,14 +1080,26 @@ const LAST_SCRAPS := [6, 14]
 const SCRAPS_AFTER := 0.35
 var _scraps_called := -1
 
+var _aim_missed := false
+
+## The scrap that comes next to a held vacuum, or -1 while there is still too much
+## paper, no room in the bag or no vacuum.
+func _next_scrap() -> int:
+	if not journey or not journey.kit.level("vacuum") or fan_time > 0.0:
+		return -1
+	var field = ledger.fields[ledger.room]
+	if field.left < 1 or field.left > LAST_SCRAPS[ledger.room] or ledger._pickup_limit() <= 0:
+		return -1
+	return field.nearest(flat(ledger.position), ledger.room == 1 and not ledger.fan, ledger.loose_exclusion())
+
+func _scraps_come() -> bool:
+	return _next_scrap() >= 0
+
 func _take_loose(point: Vector2, eye: Vector3) -> PackedInt32Array:
 	var aimed := _take_aimed(point, eye)
-	if not aimed.is_empty() or not journey or not journey.kit.level("vacuum") or fan_time > 0.0 or _dry_seconds < SCRAPS_AFTER:
+	if not aimed.is_empty() or _dry_seconds < SCRAPS_AFTER:
 		return aimed
-	var field = ledger.fields[ledger.room]
-	if field.left > LAST_SCRAPS[ledger.room] or ledger._pickup_limit() <= 0:
-		return aimed
-	var id: int = field.nearest(flat(ledger.position), ledger.room == 1 and not ledger.fan, ledger.loose_exclusion())
+	var id := _next_scrap()
 	if id < 0:
 		return aimed
 	if _scraps_called != ledger.room:
@@ -1970,6 +1986,8 @@ func objective_text() -> String:
 		if lane_only or (room_id==1 and ledger.ending) or (room_id==0 and ledger.level("vacuum")):
 			if ledger.unload_elapsed >= 0.0 or mode!="play":
 				return ""
+			if _scraps_come() and not journey.kit.level("find"):
+				return "Last scraps: look down and hold the vacuum"
 			var note := _find_offer.hint(journey.kit,ledger.fields[room_id].left,near_station())
 			if room_id==0 and note.is_empty() and lobby and not ledger.bag_full():
 				var errand := lobby.goal()
@@ -2111,7 +2129,7 @@ func context_text() -> String:
 		# The first time the goal line says it, with the way.
 		return "" if journey and _unsold() and ledger.room == 0 else SkillCast.BAG_FULL
 	if journey and _dry_seconds >= 2.0 and ledger.fields[ledger.room].left > 0:
-		return "Move to fresh paper"
+		return "Aim closer to your feet" if _aim_missed else "Move to fresh paper"
 	if journey and (ledger.room>0 or journey.removed()>0):
 		return ""
 	if journey and not ledger.level("vacuum"):

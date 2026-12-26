@@ -91,7 +91,7 @@ func _test() -> bool:
 	var charges: int=j.kit.belt.charge
 	await _tap(KEY_E)
 	t.check(j.tour.temper==TourModel.Temper.STAMPED and g.forge_show._ages[2]<0.2 and look.is_equal_approx(g.eye.basis)
-			and g.notice.contains("Gold Q rings") and g.notice.contains("$12,000") and g.notice.contains("Abilities"),
+			and g.notice.contains("Gold Q rings") and g.notice.contains("$12,000") and g.notice.contains("Skills"),
 		"fresh stamp animates without steering")
 	var generation: int=j.records.generation
 	await _tap(KEY_E)

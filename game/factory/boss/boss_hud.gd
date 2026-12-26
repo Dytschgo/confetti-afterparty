@@ -669,7 +669,7 @@ func _paint_boss(c: Control, size: Vector2) -> void:
 	if _view.has("locked_on") and _view.get("state") != "defeat":
 		_paint_lock_state(c, plate, name_end + 20.0, plate.position.y + 15.0)
 	if _dealt >= 1.0:
-		var sum := str(roundi(_dealt))
+		var sum := "Hit  %d" % roundi(_dealt)
 		_say(c, plate, plate.end.x - 14.0 - _wide(_bold, sum, 18), plate.position.y + 15.0, sum, 18,
 				Color(ThemeKit.IVORY, clampf(_dealt_time * 2.0, 0.0, 1.0)))
 	var bar := Rect2(plate.position + Vector2(14, 28), Vector2(BOSS_WIDE - 28.0, 10.0))
@@ -812,7 +812,7 @@ func _paint_weapon(c: Control, size: Vector2) -> void:
 		if few and not dry and spare > 0 and not _view.get("paper_last", false):
 			_key(c, Vector2(x, mid - 12.0), "R", true)
 		var locked := maxi(0, int(_view.get("shots_left", 36)) - mag - spare)
-		var left := "Last" if _view.get("paper_last", false) else "Blade hits refill" if spare <= 0 else "%d locked" % locked if locked > 0 else ""
+		var left := "Last" if _view.get("paper_last", false) else "Blade hits refill" if spare <= 0 else "Blade frees %d" % locked if locked > 0 else ""
 		_say(c, plate, plate.end.x - 14.0 - _wide(_bold, left, 16), mid + 3.0, left, 16,
 				ThemeKit.AMBER if spare <= 0 else ThemeKit.STEEL_LIGHT)
 	# One mark for each ticket in the magazine.

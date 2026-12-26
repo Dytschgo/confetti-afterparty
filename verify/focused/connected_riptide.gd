@@ -66,7 +66,7 @@ func _pumps() -> bool:
 			t.check(not j.tour.fit_riptide(g.service.live),"one pump insufficient")
 	g.eye.transform = start
 	await _tap(KEY_E)
-	return t.check(not g.service.inside and g.service.live.count(0)==2 and "Abilities" in g.notice
+	return t.check(not g.service.inside and g.service.live.count(0)==2 and "Skills" in g.notice
 		and "$24,000" in g.notice and not "Big Sweep" in g.notice,"connected E exits to correct fitting hint")
 
 func _void_first() -> bool:

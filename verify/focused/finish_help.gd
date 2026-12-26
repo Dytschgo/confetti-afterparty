@@ -186,7 +186,7 @@ func _recovery() -> bool:
 	t.check(l.unload_elapsed>=0.0 and h.objective_text().is_empty(),"station transfer hides sell hint")
 	for _frame in 31:
 		h._physics_process(0.1)
-	if not t.check(k.cash==49 and k.pending()==0 and h.objective_text().contains("Abilities"),"sale teaches B when affordable"):
+	if not t.check(k.cash==49 and k.pending()==0 and h.objective_text().contains("Skills"),"sale teaches B when affordable"):
 		return false
 	h.draw_ui()
 	t.check(h.ui.hud.objective_label.is_visible_in_tree() and h.ui.hud.objective_label.text==h.objective_text(),"HUD displays unlocked guidance")

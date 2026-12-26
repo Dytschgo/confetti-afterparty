@@ -72,6 +72,7 @@ func attach_gallery(host: Node, settings: Dictionary) -> void:
 	voices = journey.audio.attach(host, settings, true)
 
 func configure_hall(room: Node3D, stage: int, volume: float, low: bool, discovered: bool) -> void:
+	music.share = 1.0
 	encore.load_hall(room, stage, volume, low)
 	score_fx.configure(stage, volume)
 	arena_chime.configure(volume, discovered)
@@ -276,6 +277,11 @@ func pause_tools() -> void:
 	sound.set_vacuum_intent(false)
 	void_synth.pause()
 	collector_audio.pause()
+
+## Inside the moving train: its wheels in place of the platform, softer music.
+func board(inside: bool) -> void:
+	encore.board(inside)
+	music.share = 0.72 if inside else 1.0
 
 func leave_hall() -> void:
 	_arrival_line = &""

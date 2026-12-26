@@ -2,7 +2,7 @@ extends "res://verify/focused/connected_restart.gd"
 ## Stage a 351-piece search with two portraits recovered, one hung and
 ## a full bag. Pilot E, B, F and the title menu on the connected scene.
 const STEP := 1.0/60.0
-const BUY := "B  Find $45 in Abilities"
+const BUY := "B  Find $45 in Skills"
 const USE := "F  Mark remaining paper"
 const OFFER = preload("res://game/campaign/find_offer.gd")
 

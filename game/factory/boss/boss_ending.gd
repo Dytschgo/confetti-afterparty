@@ -42,6 +42,12 @@ static func view_yaw() -> float:
 
 
 func prepare(low: bool) -> void:
+	if _mask == null:
+		_mask = MASK_SCENE.instantiate() as Node3D
+		_mask.name = "FallenMask"
+		_mask.scale = Vector3.ONE * Rig.SIZE
+		_mask.visible = false
+		add_child(_mask)
 	if _heap == null:
 		_heap = _paper_heap(700 if low else 2200)
 		_heap.visible = false
@@ -56,11 +62,6 @@ func begin(nick: Vector3, low: bool, reduced: bool) -> void:
 	var ahead := Basis(Vector3.UP, _yaw) * Vector3.FORWARD
 	var right := Basis(Vector3.UP, _yaw) * Vector3.RIGHT
 	_spot = (nick + ahead * AHEAD + right * BESIDE).limit_length(Arena.WALK_RADIUS - 1.5)
-	_mask = MASK_SCENE.instantiate() as Node3D
-	_mask.name = "FallenMask"
-	_mask.scale = Vector3.ONE * Rig.SIZE
-	_mask.visible = false
-	add_child(_mask)
 	prepare(low)
 	_heap.position = _spot
 	# The morning is behind it: the face needs a little of its light too.

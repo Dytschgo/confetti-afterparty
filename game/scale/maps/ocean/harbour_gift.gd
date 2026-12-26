@@ -129,6 +129,30 @@ static func _bounds(index: int) -> Rect2:
 	return [Rect2(Layout.CLOCK-Vector2.ONE*BELT_REACH,Vector2.ONE*2.0*BELT_REACH),YARD,PIER][index]
 
 
+## Whether this game still finds paper in its part of the hall.
+func finds_paper(index: int) -> bool:
+	var field = _host.field
+	if not field.live_count:
+		return false
+	var now := Time.get_ticks_msec()
+	if now < _looked[index]:
+		return _found[index]
+	_looked[index] = now+500
+	_found[index] = false
+	var stretch := _bounds(index)
+	for row in field.rows:
+		var z: float = field.centers[row*field.cols].y
+		if z < stretch.position.y or z > stretch.end.y:
+			continue
+		for c in range(row*field.cols,(row+1)*field.cols):
+			if field.remaining[c] and turn(index,field.centers[c]) >= 0.0:
+				_found[index] = true
+				return true
+	return false
+
+var _looked := [0,0,0]
+var _found := [false,false,false]
+
 func begin(index: int) -> bool:
 	if site >= 0 or not _host.field.live_count:
 		return false

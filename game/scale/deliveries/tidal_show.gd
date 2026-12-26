@@ -240,7 +240,7 @@ func advance(wave: int, t: float, delta: float) -> void:
 	# The whale has the hall to itself first. Then the water answers.
 	if not _surged and t*seconds(wave) > -SURGE_AT:
 		_surged = true
-		_play(SURGE,Vector3([-12.5,12.5,0.0,0.0][wave],1.0,0),0.5)
+		_play(SURGE,Vector3([-12.5,12.5,0.0,0.0][wave],1.0,0),0.7)
 	if not _rained and t > 0.12:
 		# Heard where it comes down beside the player, not at the far wall.
 		var here: Vector3 = host.eye.position

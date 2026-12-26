@@ -150,9 +150,11 @@ func _foundry() -> bool:
 	if not await _volume(0.35):
 		return false
 	t.check(stage.ambience.playing and not stage.hardware.playing and is_equal_approx(stage.ambience.volume_linear,0.35*stage.gain),"bed returns without retriggering the hardware")
+	var trim := float(stage.TRIMS[6])
+	t.check(trim < 1.0, "the loud furnace recording is turned down")
 	stage.tick(1.0, true)
-	t.check(is_equal_approx(stage.ambience.volume_linear, 0.35 * 0.20 * 0.45), "Foundry speech keeps the quieter furnace mix")
+	t.check(is_equal_approx(stage.ambience.volume_linear, 0.35 * 0.20 * trim), "Foundry speech keeps the quieter furnace mix")
 	stage.tick(1.0, false)
-	t.check(is_equal_approx(stage.ambience.volume_linear, 0.35 * 0.78 * 0.45), "Foundry recovers its trim exactly once after speech")
+	t.check(is_equal_approx(stage.ambience.volume_linear, 0.35 * 0.78 * trim), "Foundry recovers its trim exactly once after speech")
 	stage.hit(1)
 	return stage.hardware.playing and is_equal_approx(stage.hardware.volume_linear,0.35*0.54) and not g.save_failed

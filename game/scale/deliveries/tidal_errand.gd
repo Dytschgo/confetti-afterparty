@@ -477,13 +477,27 @@ func goal() -> String:
 		Front.SPRING:
 			return _set_goal("Walk over the shells","Shells")
 		Front.EBB:
+			var still := attainable()
+			if still < total:
+				return "Follow the gold: up to $%s  ·  %d%%" % [money(snappedi(worth()/2*still/total,1000)),100*caught/total]
 			return "Follow the gold, vacuum on: $%s  ·  %d%%" % [money(worth()),100*caught/total]
 	return ""
+
+## Pieces of the trail that count when everything still lit is swept.
+func attainable() -> int:
+	var open_yet := 0
+	for piece in lit:
+		if piece > 0.0:
+			open_yet += 1
+	return mini(total,caught+open_yet)
 
 ## The count first: it is what changes while the player runs.
 func _set_goal(job: String, what: String) -> String:
 	if missed > 0:
-		# Half rate for a part of the set: say what can still be had.
+		# Half rate for a part of the set: say what can still be had. Until the
+		# first catch, how to catch one matters more than the count.
+		if caught == 0:
+			return "%s: up to $%s" % [job,money(snappedi(worth()/2*(total-missed)/total,1000))]
 		return "%s %d/%d   ·   up to $%s" % [what,caught,total,money(snappedi(worth()/2*(total-missed)/total,1000))]
 	if caught == 0:
 		return "%s: $%s   ·   0/%d" % [job,money(worth()),total]

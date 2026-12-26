@@ -9,6 +9,7 @@ const Paper = preload("res://game/buried/packed_pile_view.gd")
 const Registry = preload("res://game/campaign/boost_registry.gd")
 const BELL := preload("res://assets/audio/orbital/toll.wav")
 const THUD := preload("res://assets/audio/orbital/escapement.wav")
+const WEIGHT := preload("res://assets/audio/orbital/weight.wav")
 const RUSTLE := preload("res://assets/audio/valley/paper_rain.wav")
 const SWELL := preload("res://assets/audio/valley/awake.wav")
 const HOURS := [4,8]
@@ -490,6 +491,7 @@ func _toll(deep: bool) -> void:
 	var duck := 0.50 if host._audio and host._audio.speaking() else 1.0
 	host.sound._play_world(&"strike_bell",BELL,0.36*duck,0.84 if deep else 1.0)
 	host.sound._play_world(&"strike_weight",THUD,0.50*duck,0.86 if deep else 1.0)
+	host.sound._play_world(&"strike_low",WEIGHT,0.55*duck,0.86 if deep else 1.0)
 
 func _light(ring: int, drawn: float, energy: float, lead: float) -> void:
 	for pair: Array in _lights[ring]:
@@ -635,6 +637,10 @@ func _midnight() -> void:
 	if not _still:
 		_passing = 0.0
 		_train.show()
+
+## The goal line sends the eyes to the sky.
+func sky_cue() -> bool:
+	return _wave >= 0 and not _sweeping()
 
 ## One action and what it gives. Empty once the strikes are over.
 func goal() -> String:

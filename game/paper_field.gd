@@ -431,6 +431,14 @@ func remaining(first: int, end: int) -> int:
 func in_lane(point: Vector2) -> bool:
 	return absf(point.x) < 1.22 and point.y > -7.75 and point.y < 2.78
 
+## The paper on the runway closest to this point, or infinity.
+func nearest_in_lane(from: Vector2) -> Vector2:
+	var best := Vector2.INF
+	for id in lane_ids:
+		if alive[id] and from.distance_squared_to(points[id]) < from.distance_squared_to(best):
+			best = points[id]
+	return best
+
 func lane_obstructions() -> int:
 	return live_lane
 

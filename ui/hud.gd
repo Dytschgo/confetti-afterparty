@@ -656,11 +656,14 @@ func _ready() -> void:
 	controls_changed()
 
 
+## The halls have the skills in this corner and never say these words.
+var says_relics := true
+
 func _relic_words(s: Dictionary) -> void:
 	relic_hint.text = "Skate  10% faster · passive" if s.get("relic", false) else ""
 	if s.get("remote", false) and not s.get("fan", false):
 		relic_hint.text += ("\n" if not relic_hint.text.is_empty() else "") + Controls.say("Remote  E at fan")
-	relic_hint.visible = not relic_hint.text.is_empty()
+	relic_hint.visible = says_relics and not relic_hint.text.is_empty()
 
 
 ## The player took up the controller, chose a text size, or moved a key.

@@ -611,7 +611,7 @@ static func say(text: String) -> String:
 			+ "|(?:(?<=^)|(?<=\\s\\s)|(?<=, )|(?<=\\()|(?<=· )|(?<=/ ))(Space|Shift|Tab|Ctrl|Esc|[A-Z])(?=\\s{2,}\\S| / | (?:to|TO|for|at|on|reaches|clears|or|jumps|SHOCKWAVES|leaves|while|finds|shows)\\b|\\)|$)"
 			# The skill keys stand for the skill itself: "Q ready", "Q +1 m".
 			+ "|(?:(?<=^)|(?<=· )|(?<=\\s\\s))[QCX](?= (?:charged?|ready|HELD|\\+|×|\\d|%d))"
-			# "$900 in B › Abilities" and "Sunfire at B".
+			# "$900 in B › Skills" and "Sunfire at B".
 			+ "|\\b[A-Z](?= ›)|(?<= at )[A-Z]$")
 	if pad_active:
 		# The mouse beside a key is one button on a controller.

@@ -241,11 +241,16 @@ func _door(turn: int) -> Vector2:
 	return Vector2(Recipe.DOORS[3-turn],-10.0)
 
 func _pulling() -> bool:
+	return host._suction_down() and _at_door()
+
+## Near enough to pull the lit door open, and looking at it. The arrow over the
+## door goes out where the vacuum begins to work.
+func _at_door() -> bool:
 	var eye: Node3D = host.eye
 	var here := Vector2(eye.global_position.x,eye.global_position.z)
 	var ahead := -eye.global_basis.z
 	var door := _door(_opened)
-	return here.distance_to(door) < PULL_REACH and host._suction_down() \
+	return here.distance_to(door) < PULL_REACH \
 		and Vector2(ahead.x,ahead.z).normalized().dot(here.direction_to(door+Vector2(0,-3.0))) > 0.86
 
 ## The mail wagon that waits for the vacuum now, or -1.
@@ -495,12 +500,6 @@ func riding_goal() -> String:
 		return ""
 	var job := _arrival_goal()
 	return "" if job == COLLECT else job
-
-## Near enough to pull the lit door open, and looking at it.
-func _at_door() -> bool:
-	var way := _door(_opened)-Vector2(host.eye.global_position.x,host.eye.global_position.z)
-	var ahead: Vector3 = -host.eye.global_basis.z
-	return way.length() < 5.0 and way.normalized().dot(Vector2(ahead.x,ahead.z).normalized()) > 0.8
 
 ## Where the goal line points, or infinity when it has no single place.
 func waypoint() -> Vector2:

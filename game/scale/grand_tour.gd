@@ -589,6 +589,7 @@ func _load_stage(clear_platform := false) -> void:
 		if plates.available_mask == 7:
 			forge = plates
 			forge_show = ForgeShow.new()
+			forge_show.covered = func() -> bool: return ready_to_save and not playing
 			# Finish all three seals before the pins start following the camera.
 			await Card.aside(forge_show.setup.bind(field,Forge.SITES,forge.mask,low,forge),true)
 			room.add_child(forge_show)
@@ -1546,7 +1547,7 @@ func _award_annex_relic() -> void:
 		if _riptide_powered():
 			upgrades.configure(tour.machine(),tour.motor,tour.skills,true,low)
 		elif not service.claimed and tour.pumps_ready(done):
-			_message("B   ·   Abilities   ·   Riptide $%s" % num(Tour.RIPTIDE_PRICE))
+			_message("B   ·   Skills   ·   Riptide $%s" % num(Tour.RIPTIDE_PRICE))
 	if service.claimed or done != 3:
 		return
 	dirty = true
@@ -1685,7 +1686,7 @@ func _cross_service() -> void:
 			_message("Clock linked   ·   Aimed skills +1 m" if orbital_clock.awake else "Lens fitted   ·   Sweep the gold stars")
 		elif not service.claimed and tour.pumps_ready(service.completed()):
 			if journey:
-				var offer := "B   ·   Abilities   ·   Riptide $%s" % num(Tour.RIPTIDE_PRICE)
+				var offer := "B   ·   Skills   ·   Riptide $%s" % num(Tour.RIPTIDE_PRICE)
 				_message("Riptide   ·   RMB reach %.1f m" % tour.riptide_reach() if tour.riptide else offer)
 			else:
 				_message("Riptide   ·   RMB reach +2 m" if tour.riptide else "B   ·   Riptide in Big Sweep")
@@ -1700,6 +1701,7 @@ func _cross_service() -> void:
 		# The greeting belongs to the hall. It does not follow into the carriage.
 		_audio.leave_hall()
 		_message(service.title+"   ·   "+_service_hint())
+	_audio.board(service.inside and tour.stage == 8)
 	# Inside, the carriage says where to look. On the way out the platform is as he left it.
 	if journey:
 		if service.inside:
@@ -2069,7 +2071,7 @@ func _key_notice() -> String:
 	return "Night Key   ·   Aimed skills reach 1 m farther here"
 
 func _sunfire_notice() -> String:
-	return "Sunfire   ·   Gold %s rings $%s in B › Abilities"%[journey.kit.belt.key_label("shock","Shockwave"),num(Tour.TEMPER_PRICE)] if journey else SUNFIRE_EARNED
+	return "Sunfire   ·   Gold %s rings $%s in B › Skills"%[journey.kit.belt.key_label("shock","Shockwave"),num(Tour.TEMPER_PRICE)] if journey else SUNFIRE_EARNED
 
 # Routine charge and sweep feedback may arrive every 600 ms. Let the
 # two discovery receipts finish. A full bin, sale or failed save still wins.
@@ -2978,7 +2980,9 @@ func _stow_tool(delta: float) -> void:
 		# A cabinet's sign keeps the tool down a moment longer, so a small
 		# turn of the head does not make it bob.
 		_sign_seconds = 0.7 if arcade and arcade.reading() else maxf(0.0,_sign_seconds-delta)
-		lowered = reading or _sign_seconds>0.0 or doors.facing(eye)!=null or _near_station() or pressing or -eye.global_basis.z.y > 0.51
+		# The nozzle makes way for a look at the sky, sooner while the goal asks for one.
+		var sky: bool = deliveries != null and deliveries.show_node.has_method("sky_cue") and deliveries.show_node.sky_cue()
+		lowered = reading or _sign_seconds>0.0 or doors.facing(eye)!=null or _near_station() or pressing or -eye.global_basis.z.y > (0.2 if sky else 0.51)
 	aim_socket.modulate.a = move_toward(aim_socket.modulate.a,0.12,8.0*delta) if reading else 1.0
 	var rest := 0.0 if not lowered else SIGN_REST if _sign_seconds>0.0 else -0.21
 	# Reduced motion: straight to its place, with no travel through the view.
@@ -3456,6 +3460,7 @@ func _update_hud() -> void:
 		"timed_unload":_unloading(), "unload_progress":progress, "cash":tour.cash, "pending_text":("+$%s pending" % num(pending) if pending else ("Collecting" if tour.bin else "Bag is empty")),
 		"bag":tour.bin,"capacity":tour.capacity(),"tool":"%s   ·   Motor %s" % [tool_name,motor_line],
 		"relic":true,"remote":tour.motor>0,"fan":tour.rank>0,"prompt":prompt,"notice":hud_notice})
+	hud.says_relics = false
 	hud.relic_hint.hide()
 	if cleaned > 0 and cleaned * 100 < total:
 		hud.progress_pct.text = "<1%"

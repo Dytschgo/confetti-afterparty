@@ -131,7 +131,7 @@ func _arm(site: Mill, way: String, count: int) -> void:
 	v._interact()
 	t.check(v._dial == site.index and v._lock.hits == 0, "planting opens the lock of %s" % site.name)
 	v._update_hud()
-	t.check(v.hud.panel.objective_label.text == "Open the lock on the core   %d/4" % (count - 1) and v.hud.prompt == v._lock.prompt(), "one goal, and how: " + v.hud.prompt)
+	t.check(v.hud.panel.objective_label.text == "%d/4 armed   ·   Open the lock on the core" % (count - 1) and v.hud.prompt == v._lock.prompt(), "one goal, and how: " + v.hud.prompt)
 	var hand := Hand.new()
 	var down := false
 	var clock := 0.0

@@ -401,7 +401,8 @@ func dial(progress: float, hits: int) -> void:
 		pins[j].visible = j < hits
 
 
-## Two poles on the front corners. They stand bare until the workshop is done.
+## Two poles on the front corners, one on the clock workshop: its inner flag
+## would hang across the great sun's face. They stand bare until the workshop is done.
 func _flags() -> void:
 	_bunting.shader = FLAG_SHADER
 	_bunting.set_shader_parameter("dye", PAPER[index])
@@ -409,7 +410,7 @@ func _flags() -> void:
 	var pole := _part(source, "Pole")
 	var cloth := _part(source, "Cloth")
 	source.free()
-	for i in 2:
+	for i in 1 if index == 1 else 2:
 		var mast := _group("Mast%d" % i, FLAG_FEET[index] * Vector3(-1 if i == 0 else 1, 1, 1), true)
 		mast.add_child(pole if i == 0 else pole.duplicate())
 		var bunting: MeshInstance3D = cloth if i == 0 else cloth.duplicate()

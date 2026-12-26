@@ -509,13 +509,13 @@ func setup_fan() -> void:
 	# An enamel plate on two rods, screwed to the top of the cage.
 	var board := Node3D.new()
 	add_child(board)
-	board.position = at + Vector3(0, 1.50, 0)
+	board.position = at + Vector3(0, 1.60, 0)
 	board.rotation.y = housing.rotation.y
 	for x: float in [-0.62, 0.62]:
-		box(Vector3(x, -0.24, 0.0), Vector3(0.035, 0.36, 0.035), BRASS, false, board)
-	box(Vector3.ZERO, Vector3(1.78, 0.32, 0.05), BRASS, false, board)
-	box(Vector3(0, 0, 0.012), Vector3(1.72, 0.26, 0.05), Color("1a1430"), false, board)
-	stage_status = sign_text("STAGE FAN", Vector3.ZERO, CREAM, 0.0020)
+		box(Vector3(x, -0.29, 0.0), Vector3(0.035, 0.46, 0.035), BRASS, false, board)
+	box(Vector3.ZERO, Vector3(2.36, 0.42, 0.05), BRASS, false, board)
+	box(Vector3(0, 0, 0.012), Vector3(2.30, 0.36, 0.05), Color("1a1430"), false, board)
+	stage_status = sign_text("STAGE FAN", Vector3.ZERO, CREAM, 0.0027)
 	remove_child(stage_status)
 	board.add_child(stage_status)
 	stage_status.position = Vector3(0, 0, 0.052)
