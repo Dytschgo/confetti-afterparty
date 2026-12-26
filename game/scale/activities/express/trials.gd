@@ -236,7 +236,6 @@ func reset() -> void:
 			suitcase_exit_slide = 0.0
 			blocked_bump = 0.0
 			blocked_dir = Vector2.ZERO
-			_tell("Clear the brass rack to slide Suitcase 101 out the open door", 2.4)
 		Site.SUMMIT:
 			cart_s = 0.0
 			cart_lat = 0.0

@@ -85,7 +85,7 @@ func _lobby() -> void:
 	_take(cart.slice(0, Show.PIECES - Show.LEAVE - 1))
 	t.check(l.cash == 0 and not show.done[Show.CART], "no tip before the ring is clear")
 	t.check("bell cart" in _goal("second goal"), "then the bell cart")
-	t.check("3 more loads" in game._first_tool_help(54) and "bell cart $27 tip" in game._first_tool_help(54), "Supplies says how far the vacuum is: '%s'" % game._first_tool_help(54))
+	t.check("3 more loads" in game._first_tool_help(54) and "Bell cart: $27 tip" in game._first_tool_help(54), "Supplies says how far the vacuum is: '%s'" % game._first_tool_help(54))
 	_take(cart.slice(Show.PIECES - Show.LEAVE - 1, Show.PIECES - Show.LEAVE))
 	t.check(l.cash == Show.TIP and show.done[Show.CART], "the bell cart pays $%d" % Show.TIP)
 	t.check(game._unsold(), "a tip does not count as the first sale")

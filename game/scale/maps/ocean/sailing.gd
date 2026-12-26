@@ -210,7 +210,7 @@ func rank() -> int:
 
 
 func waypoint() -> Vector2:
-	return Vector2(_ship.global_position.x,_ship.global_position.z) if rank() == OneTask.Rank.EVENT else Vector2.INF
+	return Vector2(_ship.global_position.x,_ship.global_position.z) if rank() == OneTask.Rank.EVENT and not _in_view() else Vector2.INF
 
 
 func _rig() -> void:
@@ -324,7 +324,7 @@ func tick(delta: float) -> void:
 		_report = maxf(0.0,_report-delta)
 	if int(fraction()*4.0) > _told:
 		_told = int(fraction()*4.0)
-		_report = 8.0
+		_report = 4.5
 	_puff = maxf(0.0,_puff-delta*0.35)
 	load_shown = move_toward(load_shown,fraction(),delta*0.05+absf(fraction()-load_shown)*delta*0.6)
 	if _after < 0.0:

@@ -62,5 +62,5 @@ func _glow() -> void:
 
 func _words() -> void:
 	for text: String in ["Clear a seal: light the crucible","Clear a seal: roll the crucible in",
-			"Clear the last seal: Shockwave +1 m","Clear 13M: the Orbital door opens","Watch the pour: a new load of confetti","Go east: the last load lands there"]:
+			"Clear the last seal: Shockwave +1 m","Clear 13M: the Orbital door opens","Pour 1 of 2: stand back, new confetti","Pour 2 of 2: 3x suction while it glows","Go east: the last load lands there"]:
 		t.check(text.length() <= 45 and text.count(":") == 1,"'%s' is short" % text)

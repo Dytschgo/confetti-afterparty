@@ -1843,7 +1843,8 @@ func _polar_crossing() -> void:
 	else:
 		_platform_heading = heading
 		polar.enter(eye)
-		_message("Arctic shelf   ·   Look for the wind mast" if journey else "Arctic shelf   ·   F to face the wind station")
+		if not journey: # The goal line leads there in the campaign.
+			_message("Arctic shelf   ·   F to face the wind station")
 	# On the way in the shelf turns him to the wind mast. On the way out the
 	# terrace is as he left it.
 	if journey and not polar.outside and _platform_heading != Basis():
@@ -2607,6 +2608,7 @@ func _process(delta: float) -> void:
 		boost_fx.update_room(delta, journey.boosts, eye, on_floor, _move_ratio, reduced)
 		upgrades.set_boost_visual(boost_fx.strength, boost_fx.active_tag, reduced or low)
 	if is_instance_valid(lost_key) and lost_key.discovered and not field.lost_key:
+		lost_key.modest = hunt != null and hunt.placed != 7
 		lost_key.sync_hint(eye,field,locator,not playing or ride.mounted or _inside_service() or _on_ice() or _in_gallery())
 	if port_dispatch is DonationDesk:
 		_tend_donation_desk()
@@ -2786,6 +2788,7 @@ func _physics_process(delta: float) -> void:
 	if updraft:
 		updraft.tick(delta,eye.global_position)
 	if orbital_clock:
+		orbital_clock.point_out(eye,playing and not _inside_service() and not _on_ice() and tour.bin < tour.capacity())
 		orbital_clock.tick(delta)
 	if aurora_show:
 		aurora_show.tick(delta)
@@ -2959,6 +2962,8 @@ func _stow_tool(delta: float) -> void:
 	# Move the entire rig so the hand and nozzle stay attached.
 	var lowered := _in_gallery() or _on_ice() or (_inside_service() and service.instruments)
 	var reading := false
+	# The bar's name stands behind the hand while its press is worked.
+	var pressing: bool = press != null and press.works != null and press.works.pressing >= 0 and not press.prompt(eye.position).is_empty()
 	if journey and not lowered and not _inside_service() and not ride.mounted and not _suction_down():
 		# Idle glass and plaque views get the same clearance as real
 		# interactions. Keep the pip full strength over reachable paper.
@@ -2966,7 +2971,7 @@ func _stow_tool(delta: float) -> void:
 		# A cabinet's sign keeps the tool down a moment longer, so a small
 		# turn of the head does not make it bob.
 		_sign_seconds = 0.7 if arcade and arcade.reading() else maxf(0.0,_sign_seconds-delta)
-		lowered = reading or _sign_seconds>0.0 or doors.facing(eye)!=null or _near_station() or -eye.global_basis.z.y > 0.51
+		lowered = reading or _sign_seconds>0.0 or doors.facing(eye)!=null or _near_station() or pressing or -eye.global_basis.z.y > 0.51
 	aim_socket.modulate.a = move_toward(aim_socket.modulate.a,0.12,8.0*delta) if reading else 1.0
 	var rest := 0.0 if not lowered else SIGN_REST if _sign_seconds>0.0 else -0.21
 	# Reduced motion: straight to its place, with no travel through the view.
@@ -3395,8 +3400,7 @@ func _update_hud() -> void:
 			prompt = "E  Load the Mail Ship" if journey.donated < Journey.Ship.GOAL else "E  Mail Ship   ·   Sailed"
 		goal = _campaign_goal(link.goal())
 		if polar:
-			# The E prompt takes over at the arch. Keep the distant sign when another action wins.
-			polar.entry_label.visible = not polar.outside and prompt != "E  Arctic Shelf"
+			polar.entry_label.visible = not polar.outside
 		if notice==GALLERY_FLOOR and (not _in_gallery() or not prompt.is_empty() or not field.live_count):
 			notice_time = 0.0
 		if prompt.begins_with("E  Hang ") and prompt!=hud._prompt_text:

@@ -24,10 +24,14 @@ const FLAG = preload("res://game/factory/valley/assets/valley_flag.glb")
 const FLAG_SHADER = preload("res://game/factory/valley/flag.gdshader")
 ## Seconds until a finished workshop has gone quiet and its canal runs clear.
 const QUIET_TIME := 6.0
-const TRUNK := Vector3(-5, 0, 2)
-const TRUNK_TURN := 0.43
+## Every workshop is laid out differently: where its trunk and core stand, how
+## the trunk is turned, and which side the roller press fills.
+const TRUNKS := [Vector3(-5, 0, 2), Vector3(5, 0, 2), Vector3(1, 0, -5.5), Vector3(-6, 0, -4.5)]
+const TURNS := [0.43, -0.43, 0.0, 0.43]
+const CORES := [Vector3(5, 0, -4), Vector3(-5, 0, -4), Vector3(-5, 0, 2.6), Vector3(5.5, 0, 2.6)]
+const PRESSES := [Vector3(-7, 0, -3), Vector3(7, 0, -3), Vector3(-7, 0, -3), Vector3(7, 0, -3)]
+const PRESS_HALF := Vector2(3.8, 1.55)
 const TRUNK_HALF := Vector3(1.80, 0, 1.18)
-const CORE := Vector3(5, 0, -4)
 ## Where the flag poles stand on each roof.
 const FLAG_FEET := [Vector3(10.6, 10.2, 7.6), Vector3(10.6, 10.2, 7.6), Vector3(10.6, 10.2, 7.6), Vector3(10.6, 10.2, 7.6)]
 const DOOR := Vector3(0, 0, 11)
@@ -39,6 +43,10 @@ var _flash: OmniLight3D
 var _shafts: ShaderMaterial
 var _pool: ShaderMaterial
 var index: int
+var trunk_at: Vector3
+var trunk_turn: float
+var core_at: Vector3
+var press_at: Vector3
 var low: bool
 var reduced: bool
 var meshes: Array[Mesh]
@@ -98,6 +106,10 @@ func _stream(mode: int, p: Vector3, color: Color, count: int, height: float) -> 
 
 func setup(id: int, library: Array[Mesh], cheap: bool, calm: bool) -> void:
 	index = id
+	trunk_at = TRUNKS[id]
+	trunk_turn = TURNS[id]
+	core_at = CORES[id]
+	press_at = PRESSES[id]
 	name = TITLES[id].replace(" ", "")
 	low = cheap
 	reduced = calm
@@ -206,7 +218,7 @@ func _hall() -> void:
 	var gear := _part(parts, "Gear")
 	parts.free()
 	for j in 2:
-		var cog := _group("BrassGear%d" % j, Vector3(-7 + 5.54 * j, 5, -7.5), true)
+		var cog := _group("BrassGear%d" % j, Vector3(signf(press_at.x) * (7 - 5.54 * j), 5, -7.5), true)
 		cog.add_child(gear if j == 0 else gear.duplicate())
 		cog.rotation.z = j * PI / 24
 		_spin.append(cog)
@@ -281,7 +293,9 @@ func _machinery(paper: Color) -> void:
 		_spin.append(wheel)
 	var press := PRESS.instantiate() as Node3D
 	shell.add_child(press)
-	press.position = Vector3(-7, 0.06, -3)
+	press.position = press_at + Vector3.UP * 0.06
+	# Its ribbon runs to the middle of the hall from either side.
+	press.scale.x = -signf(press_at.x)
 	for piece in press.find_children("*", "MeshInstance3D", true, false):
 		var detail := piece as MeshInstance3D
 		detail.visibility_range_end = 37.0 if low else 86.0
@@ -306,38 +320,38 @@ func _machinery(paper: Color) -> void:
 
 
 func _treasure() -> void:
-	trunk = _group("SmilingSunTrunk", TRUNK)
+	trunk = _group("SmilingSunTrunk", trunk_at)
 	var chest := TRUNK_MODEL.instantiate() as Node3D
 	trunk.add_child(chest)
 	var paint: Color = PAINT[index]
 	_dye(chest.find_child("TreasureChest", true, false) as MeshInstance3D,
 		{"Oxblood lacquer": paint.darkened(0.12), "Tufted velvet": paint.darkened(0.45)})
-	chest.rotation.y = TRUNK_TURN
+	chest.rotation.y = trunk_turn
 	chest.scale = Vector3.ONE * 1.15
 	chest.position.y = 0.06
 	var pickup := chest.find_child("Pickup", true, false) as Node3D
-	star = _group("Dynamite", TRUNK + chest.transform * pickup.position)
+	star = _group("Dynamite", trunk_at + chest.transform * pickup.position)
 	# Keep its place. The mill may be built before it is in the tree.
 	var place := trunk.transform * chest.transform * pickup.transform
 	pickup.owner = null
 	pickup.reparent(star, false)
 	pickup.transform = star.transform.affine_inverse() * place
-	core = _group("CorePedestal", CORE)
+	core = _group("CorePedestal", core_at)
 	var parts := PEDESTAL.instantiate() as Node3D
 	core.add_child(_dye(_part(parts, "Pedestal"), {"Blue iron": paint.darkened(0.35), "Aged bronze": paint}))
-	ring = _group("FuseRing", CORE)
+	ring = _group("FuseRing", core_at)
 	ring.add_child(_part(parts, "FuseCoil"))
 	ring.visible = false
 	# The gauge sits in the front of the pedestal at eye level. Its gold ticks
 	# follow the real timing window, so they are placed here.
 	var pivot := Vector3(0, 1.63, 1.25)
 	core.add_child(_ticks(_part(parts, "Tick"), pivot + Vector3.BACK * 0.18))
-	pointer = _group("Needle", CORE + pivot + Vector3.BACK * 0.23)
+	pointer = _group("Needle", core_at + pivot + Vector3.BACK * 0.23)
 	pointer.add_child(_part(parts, "Needle"))
 	pointer.hide()
 	var tumbler := _part(parts, "Tumbler")
 	for j in 3:
-		var pin := _group("Tumbler%d" % j, CORE + pivot + Vector3((j - 1) * 0.24, -0.27, 0.19))
+		var pin := _group("Tumbler%d" % j, core_at + pivot + Vector3((j - 1) * 0.24, -0.27, 0.19))
 		pin.add_child(tumbler if j == 0 else tumbler.duplicate())
 		pin.hide()
 		pins.append(pin)
@@ -431,7 +445,7 @@ func arm() -> void:
 		pin.show()
 	ring.visible = true
 	star.visible = true
-	star.position = CORE + Vector3.UP * 3.95
+	star.position = core_at + Vector3.UP * 3.95
 
 
 func _breakup() -> void:

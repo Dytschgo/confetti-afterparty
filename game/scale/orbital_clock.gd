@@ -82,6 +82,8 @@ var _remaining := 0
 var _startup := 0.0
 var _low := false
 var dial := Dial.new()
+var _beckon := MeshInstance3D.new()
+var _beckon_shine := ShaderMaterial.new()
 var _field: Field
 
 func setup(field: Field, low: bool) -> void:
@@ -130,6 +132,15 @@ func setup(field: Field, low: bool) -> void:
 	sparks.multimesh = batch
 	sparks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(sparks)
+	var big := QuadMesh.new()
+	big.size = Vector2.ONE*0.75
+	_beckon_shine.shader = Shader.new()
+	_beckon_shine.shader.code = SPARK.replace("depth_draw_never;","depth_draw_never, depth_test_disabled;\nuniform float size = 1.0;").replace("center+VERTEX","center+VERTEX*size")
+	big.material = _beckon_shine
+	_beckon.mesh = big
+	_beckon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_beckon.hide()
+	add_child(_beckon)
 	var middle := field.grid_at(SITE.x,SITE.y)
 	var extent := ceili(RADIUS/Field.PITCH)
 	for dz in range(-extent,extent+1):
@@ -213,6 +224,22 @@ func live_star(field: Field, eye: Vector3) -> Vector3:
 			distance = d
 			target = tip
 	return target
+
+## A gold star over the nearest pile that hides the seal. The bright sun above
+## is gold too, so the floor target needs a mark of its own.
+func point_out(eye: Camera3D, wanted: bool) -> void:
+	var target := live_star(_field,eye.global_position) if wanted and not awake else Vector3.INF
+	if target.is_finite():
+		var near := Vector2(target.x,target.z).distance_to(Vector2(eye.global_position.x,eye.global_position.z))
+		# Close by, the small stars on the paper take over.
+		var size := smoothstep(1.4,2.8,near)*clampf(near*0.12,0.75,1.7)
+		_beckon_shine.set_shader_parameter("size",size)
+		if size < 0.02:
+			target = Vector3.INF
+		var bob := 0.0 if _low else 0.05*sin(Time.get_ticks_msec()*0.003)
+		var aim := target+Vector3.UP*(0.85+bob)
+		_beckon.global_position = aim if not _beckon.visible else _beckon.global_position.lerp(aim,0.2)
+	_beckon.visible = target.is_finite()
 
 func tick(delta: float) -> void:
 	# The first strike starts the clock too, if nobody found the stars.

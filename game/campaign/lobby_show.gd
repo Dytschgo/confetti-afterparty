@@ -165,7 +165,7 @@ func lend() -> void:
 func waiting_tip() -> String:
 	for id: StringName in FINDS:
 		if not done[id]:
-			return "%s $%d tip" % [{CART: "bell cart", TAG: "brass tag"}[id], TIP]
+			return "%s: $%d tip" % [{CART: "bell cart", TAG: "brass tag"}[id], TIP]
 	return ""
 
 

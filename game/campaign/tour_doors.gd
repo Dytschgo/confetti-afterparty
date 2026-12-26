@@ -169,5 +169,8 @@ func arrival(from_room: int) -> Vector3:
 	return Vector3(0, 0, 8)
 
 
+const LOOK_IN := 0.42
+
 func arrival_yaw(from_room: int) -> float:
-	return PI if from_room == _next else 0.0
+	# Past the bench beside the door, to the middle of the hall.
+	return PI if from_room == _next else -LOOK_IN if from_room == _prior else LOOK_IN if from_room == 0 else 0.0

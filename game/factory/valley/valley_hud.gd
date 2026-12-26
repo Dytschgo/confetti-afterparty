@@ -475,6 +475,8 @@ func close_shop() -> void:
 
 ## The workshop after the one he stands in.
 var next_mill := ""
+## The detonator has asked once, with fewer shots than the fight can use.
+var last_call := false
 
 func refresh(state: Dictionary, held: bool) -> void:
 	# The goal and the arrow always name the same place.
@@ -485,13 +487,13 @@ func refresh(state: Dictionary, held: bool) -> void:
 	elif destination == "Exit workshop":
 		objective = "%d/4 armed   ·   Now the %s" % [armed, next_mill]
 	elif destination == "Smiling Sun Trunk":
-		objective = "Take the dynamite from the trunk"
+		objective = "Take the dynamite   %d/4" % armed
 	if arming:
-		objective = "Open the lock on the core"
+		objective = "Open the lock on the core   %d/4" % armed
 	elif held:
-		objective = "Carry the dynamite to the core"
+		objective = "Carry the dynamite to the core   %d/4" % armed
 	elif armed == 4 and destination != "station":
-		objective = "Blow it all up" if at_plunger else "Go to the detonator on the square"
+		objective = "No way back: step away to gather more" if last_call else "Blow it all up" if at_plunger else "Go to the detonator on the square"
 	if state.timed_unload:
 		objective = ""
 	state.merge({"room": "Confetti Works", "room_index": 11, "objective": objective, "prompt": prompt})

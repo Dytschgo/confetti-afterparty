@@ -132,6 +132,10 @@ func _masks(area, rect: Vector4) -> Array[ImageTexture]:
 	_fill(picture,area.outline,rect,Color.WHITE)
 	for island in area.islands:
 		_fill(picture,island,rect,Color.BLACK)
+	# The waves part round the benches and tables too.
+	for box: Rect2 in area.furniture:
+		var b := box.grow(0.12)
+		_fill(picture,PackedVector2Array([b.position,Vector2(b.end.x,b.position.y),b.end,Vector2(b.position.x,b.end.y)]),rect,Color.BLACK)
 	var soft := picture.duplicate() as Image
 	soft.resize(wide/10,deep/10,Image.INTERPOLATE_BILINEAR)
 	soft.resize(wide/3,deep/3,Image.INTERPOLATE_CUBIC)

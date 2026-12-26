@@ -57,7 +57,7 @@ func _fight(boss: BossHud) -> void:
 	var states := {
 		"lesson": {"state":"intro"},
 		"calm": {},
-		"worn": {"player_hp":10.0, "flasks":0, "magazine":2, "reserve_ammo":999999, "ultra_charge":0.4, "ultra_ready":false},
+		"worn": {"player_hp":10.0, "flasks":0, "magazine":2, "spare":18, "shots_left":200, "reserve_ammo":999999, "ultra_charge":0.4, "ultra_ready":false},
 		"dry": {"player_hp":10.0, "magazine":0, "reserve_ammo":0, "reserve_empty":true},
 		"reloading": {"reloading":true, "reload_progress":0.5},
 		"far": {"staggered":true, "stagger_left":0.5, "riposte_gap":22.0},
@@ -76,6 +76,7 @@ func _fight(boss: BossHud) -> void:
 			var view := full.duplicate()
 			view.merge(states[label], true)
 			boss.show_subtitle("Narrator", long)
+			boss._gun_out = 1.0 # The plate of the gun form is one of those that must fit.
 			boss.update_view({}, 0.0)
 			boss.update_view(view, 0.0)
 			await process_frame

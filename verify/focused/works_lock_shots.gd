@@ -46,9 +46,9 @@ func _place(label: String, at: Vector3) -> void:
 func _lock_at(i: int) -> void:
 	valley.phase = "explore"
 	var site = valley.world.factories[i]
-	valley.player_pos = site.position + valley.Mill.TRUNK
+	valley.player_pos = site.position + site.trunk_at
 	valley._interact()
-	valley.player_pos = site.position + valley.Mill.CORE + Vector3(0.6, 0, 1.9)
+	valley.player_pos = site.position + site.core_at + Vector3(0.6, 0, 1.9)
 	valley._yaw = 0.3
 	valley._pitch = -0.2
 	valley._dial = -1

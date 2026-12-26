@@ -62,7 +62,7 @@ func _init() -> void:
 	_view.name = "Stage"
 	_view.own_world_3d = true
 	_view.transparent_bg = true
-	_view.msaa_3d = Viewport.MSAA_4X
+	_view.msaa_3d = Viewport.MSAA_2X
 	_view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	_view.size = Vector2i(180, 180)
 	add_child(_view)

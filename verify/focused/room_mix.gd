@@ -245,9 +245,9 @@ func _locks() -> void:
 	var v = game._active
 	for i in 4:
 		var site = v.world.factories[i]
-		v.player_pos = site.position+v.Mill.TRUNK
+		v.player_pos = site.position+site.trunk_at
 		v._interact()
-		v.player_pos = site.position+v.Mill.CORE
+		v.player_pos = site.position+site.core_at
 		v._interact()
 		var hand = preload("res://verify/focused/lock_hand.gd").new()
 		_mark("lock %d" % i)

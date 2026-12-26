@@ -28,12 +28,12 @@ func _run() -> void:
 	while v.armed < 4 and clock < 900.0:
 		var from := clock
 		var site: Valley.Mill = v._nearest()
-		_walk_to(site.position + Valley.Mill.TRUNK + Vector3(1.6, 0, 1.6), style != "rush", site)
+		_walk_to(site.position + site.trunk_at + Vector3(1.6, 0, 1.6), style != "rush", site)
 		if v._nearest() != site:
 			continue # The goal moved to a nearer workshop, and the player with it.
 		_wait(REACT)
 		_tap(KEY_E)
-		_walk_to(site.position + Valley.Mill.CORE + Vector3(0, 0, 2.4), style != "rush")
+		_walk_to(site.position + site.core_at + Vector3(0, 0, 2.4), style != "rush")
 		_wait(REACT)
 		_tap(KEY_E)
 		var lock := clock

@@ -3,6 +3,7 @@ extends "res://game/scale/field.gd"
 ## pieces, brush and footing. Only the shape of the floor is different.
 ## All places are valley metres. The terrace lies 9 m higher in its own field.
 const Layout = preload("res://game/factory/valley/layout.gd")
+const Mill = preload("res://game/factory/valley/mill.gd")
 const STAGE := 8
 ## Half the inside of a workshop, and its door.
 const ROOM := Vector2(11.3, 8.3)
@@ -15,6 +16,13 @@ const DRIFTS := [
 	[-48.0, 14.0, 4.6, 0.6], [46.0, 14.4, 5.0, 0.66], [41.0, -76.5, 4.4, 0.8], [57.0, -65.0, 3.6, 0.7],
 ]
 const CREST := 2.6
+## The thin paper from the door to the trunk and on to the core, in each mill.
+const ROUTES := [
+	[Vector2(-3.0, 3.4), Vector2(0.5, 1.5), Vector2(5, -1.4)],
+	[Vector2(3.0, 3.4), Vector2(-0.5, 1.5), Vector2(-5, -1.4)],
+	[Vector2(1.4, -3.0), Vector2(-0.4, 2.5), Vector2(-3.0, 5.4), Vector2(-5, 5.3)],
+	[Vector2(-4.4, -2.2), Vector2(0.4, 1.8), Vector2(3.4, 5.4), Vector2(5.5, 5.3)],
+]
 var _spaces: Array[Rect2] = []
 var _boxes: Array[Rect2] = []
 var _rounds: Array[Vector3] = [] # x, z, radius
@@ -116,11 +124,17 @@ func _survey(terrace: bool) -> void:
 		_spaces.append(Rect2(at - ROOM, ROOM * 2))
 		var south := -55.2 if terrace else 12.0
 		_spaces.append(Rect2(at.x - 3.05, at.y + 5.5, 6.1, south - at.y - 5.5))
-		_boxes.append(Rect2(at + Vector2(-10.9, -4.65), Vector2(7.8, 3.3))) # Roller press.
-		_rounds.append(Vector3(at.x - 5.0, at.y + 2.0, 1.5)) # Trunk.
-		_rounds.append(Vector3(at.x + 5.0, at.y - 4.0, 1.7)) # Core, and the place to work it.
-		_rounds.append(Vector3(at.x + 5.0, at.y - 1.3, 1.1))
-		_lanes.append(PackedVector2Array([Vector2(at.x, south), at + Vector2(0, 5), at + Vector2(-3.0, 3.4), at + Vector2(0.5, 1.5), at + Vector2(5, -1.0)]))
+		var press := _flat(Mill.PRESSES[i])
+		var trunk := _flat(Mill.TRUNKS[i])
+		var core := _flat(Mill.CORES[i])
+		_boxes.append(Rect2(at + press - Vector2(3.9, 1.65), Vector2(7.8, 3.3)))
+		_rounds.append(Vector3(at.x + trunk.x, at.y + trunk.y, 1.5))
+		_rounds.append(Vector3(at.x + core.x, at.y + core.y, 1.7)) # And the place to work it.
+		_rounds.append(Vector3(at.x + core.x, at.y + core.y + 2.7, 1.1))
+		var way := PackedVector2Array([Vector2(at.x, south), at + Vector2(0, 5)])
+		for step: Vector2 in ROUTES[i]:
+			way.append(at + step)
+		_lanes.append(way)
 		var half := Vector2(12, 9)
 		_wall(at - half, at + Vector2(12, -8.5))
 		for side: float in [-1.0, 1.0]:
@@ -129,6 +143,10 @@ func _survey(terrace: bool) -> void:
 			var near := at.x + side * 3.7
 			var far := at.x + side * 12.0
 			_wall(Vector2(minf(near, far), at.y + 8.5), Vector2(maxf(near, far), at.y + 9.0))
+
+
+static func _flat(p: Vector3) -> Vector2:
+	return Vector2(p.x, p.z)
 
 
 static func _lane(p: Vector2, line: PackedVector2Array) -> float:

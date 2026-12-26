@@ -83,8 +83,8 @@ var _dealt := 0.0
 ## 1 the moment the lock closes or opens, then fading.
 var _lock_change := 0.0
 var _dealt_time := 0.0
-var _gun_time := 1.5
-var _gun_out := 1.0
+var _gun_time := 0.0
+var _gun_out := 0.0
 var _canvas: HudCanvas
 var _vignette: TextureRect
 var _banner: Control
@@ -805,13 +805,14 @@ func _paint_weapon(c: Control, size: Vector2) -> void:
 		_say(c, plate, x, mid, "Out of paper" if out else "Blade hits refill", 18 if out else 16, HEALTH.lightened(0.2) if out else ThemeKit.AMBER)
 	else:
 		x += _say(c, plate, x, mid, str(mag), 30, HEALTH.lightened(0.2) if few else ThemeKit.IVORY) + 8.0
-		# Loaded, what the next reloads can use, and all the paper he brought.
+		# Loaded, what the next reloads can use, and the paper only the blade frees.
 		var spare := maxi(0, int(_view.get("spare", most)))
 		if not dry and not _view.get("paper_last", false) and spare > 0:
-			x += _say(c, plate, x, mid + 3.0, "+%d" % spare if few else "+%d spare" % spare, 16, ThemeKit.STEEL_LIGHT) + 10.0
+			x += _say(c, plate, x, mid + 3.0, "+%d" % spare, 16, ThemeKit.STEEL_LIGHT) + 10.0
 		if few and not dry and spare > 0 and not _view.get("paper_last", false):
 			_key(c, Vector2(x, mid - 12.0), "R", true)
-		var left := "Last" if _view.get("paper_last", false) else "Blade hits refill" if spare <= 0 else "%d total" % int(_view.get("shots_left", 36))
+		var locked := maxi(0, int(_view.get("shots_left", 36)) - mag - spare)
+		var left := "Last" if _view.get("paper_last", false) else "Blade hits refill" if spare <= 0 else "+%d by blade" % locked if locked > 0 else ""
 		_say(c, plate, plate.end.x - 14.0 - _wide(_bold, left, 16), mid + 3.0, left, 16,
 				ThemeKit.AMBER if spare <= 0 else ThemeKit.STEEL_LIGHT)
 	# One mark for each ticket in the magazine.

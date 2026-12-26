@@ -272,15 +272,16 @@ func _clear_mill(scene: Valley, site: Mill, ordinal: int) -> void:
 	# Stage only the approach. Walk through the gate and between both props using real key events.
 	scene.player_pos = site.position + Mill.DOOR
 	_go(scene, site.position + Vector3(0, 0, 5))
-	_go(scene, site.position + Vector3(-3.4, 0, 3.4))
+	var route: Array = preload("res://game/factory/valley/valley_field.gd").ROUTES[site.index]
+	_go(scene, site.position + Vector3(route[0].x, 0, route[0].y))
 	t.check(scene.hud.prompt.contains("Take Dynamite"), "trunk prompt %d" % ordinal)
 	_tap(scene, KEY_E)
 	t.check(scene.get_state().carrying_dynamite and site.taken and not site.star.visible,
 			"take dynamite %d" % ordinal)
 	_tap(scene, KEY_E)
 	t.check(scene.phase == "explore", "cannot plant at trunk")
-	_go(scene, site.position + Vector3(0.5, 0, 1.5))
-	_go(scene, site.position + Vector3(5, 0, -1.4))
+	for i in range(1, route.size()):
+		_go(scene, site.position + Vector3(route[i].x, 0, route[i].y))
 	t.check(scene.hud.prompt.contains("Plant"), "core prompt %d: %s" % [ordinal, scene.hud.prompt])
 	_tap(scene, KEY_E)
 	t.check(scene.get_state().arming_factory == site.index, "open timing ring %d" % ordinal)

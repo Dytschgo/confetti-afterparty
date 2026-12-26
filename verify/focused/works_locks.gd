@@ -124,14 +124,14 @@ func _goal(at: Vector3, wanted: String) -> void:
 func _arm(site: Mill, way: String, count: int) -> void:
 	if count == 1:
 		_goal(Valley.ARRIVAL, "Arm the Ribbon Roller Press   0/4")
-		_goal(v.world.factories[2].position + Mill.TRUNK, "Take the dynamite from the trunk")
-	v.player_pos = site.position + Mill.TRUNK
+		_goal(v.world.factories[2].position + v.world.factories[2].trunk_at, "Take the dynamite   0/4")
+	v.player_pos = site.position + site.trunk_at
 	v._interact()
-	v.player_pos = site.position + Mill.CORE + Vector3(0, 0, 1.8)
+	v.player_pos = site.position + site.core_at + Vector3(0, 0, 1.8)
 	v._interact()
 	t.check(v._dial == site.index and v._lock.hits == 0, "planting opens the lock of %s" % site.name)
 	v._update_hud()
-	t.check(v.hud.panel.objective_label.text == "Open the lock on the core" and v.hud.prompt == v._lock.prompt(), "one goal, and how: " + v.hud.prompt)
+	t.check(v.hud.panel.objective_label.text == "Open the lock on the core   %d/4" % (count - 1) and v.hud.prompt == v._lock.prompt(), "one goal, and how: " + v.hud.prompt)
 	var hand := Hand.new()
 	var down := false
 	var clock := 0.0
@@ -156,7 +156,9 @@ func _leaving() -> void:
 	v._update_hud()
 	t.check(v.shots() == 20 and v.hud.prompt.ends_with("Slam Master Detonator"), "the blasts alone give 20 shots: " + v.hud.prompt)
 	v._interact()
-	t.check(v.phase == "explore" and v._notice.begins_with("Fetch more paper first?"), "leaving empty is said first: " + v._notice)
+	t.check(v.phase == "explore" and v._warned, "the first press only asks")
+	v._update_hud()
+	t.check(v.hud.panel.objective_label.text.begins_with("No way back") and v.hud.prompt == "E  Fight with 20 shots", "in one place: " + v.hud.prompt)
 	v.player_pos = Valley.Layout.STAND
 	v._update_hud()
 	v.player_pos = Valley.Layout.SQUARE + Vector3(0, 0, 2.2)

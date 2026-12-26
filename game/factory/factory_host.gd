@@ -129,6 +129,8 @@ func _setting_changed(id: String, value: Variant) -> void:
 	_read_settings()
 	if id == "low_graphics":
 		_low = bool(value) # Read when the next area is built.
+		if _active is Valley:
+			_active._message("Low graphics: from the next area on")
 	elif id == "reduce_motion":
 		_reduced = bool(value)
 		_active.set_reduced_motion(_reduced)

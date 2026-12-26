@@ -164,6 +164,9 @@ func find_game(first := false) -> void:
 		_hall._message("Uncover all three seals to play")
 		return
 	_tracked = _next_game(0 if first else _tracked+1)
+	# The way to a game replaces the hint about the charge.
+	if _hall.notice == _hall.CHARGE_HINT:
+		_hall.notice_time = 0.0
 	if _prize_ready():
 		_put_off = _tracked<0
 	_hall.sound.play_ui(&"ui_focus" if _tracked>=0 else &"ui_back")
@@ -285,6 +288,9 @@ func prompt() -> String:
 		return _lock_text()
 	var action := "E  Replay " if _mask & (1<<site) else "E  Play "
 	var shortcut := "   ·   G  Station" if _shortcut_room() and (_mask & 2) else ""
+	# The goal line already names the machine and its prize.
+	if _tracked == site:
+		return action.strip_edges()+shortcut
 	# What the first win gives stands beside the key, not only in the goal line.
 	var prize := "   ·   Win "+_prize_for(site) if PRIZES.has(_room) and not _mask & (1<<site) else ""
 	return action + NAMES[_room][site] + prize + shortcut

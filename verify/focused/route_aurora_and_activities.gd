@@ -236,7 +236,7 @@ func _check_game_guide(hall: Hall, room: int) -> void:
 		hall.eye.position = Vector3(stand.x,1.64,stand.y)
 		hall.eye.look_at(area.targets[i])
 		hall._update_hud()
-		t.check(games._tracked==i and not hall.pages.arrow.visible and hall.link.prompt().begins_with("E  Play "+games.NAMES[room][i]),
+		t.check(games._tracked==i and not hall.pages.arrow.visible and hall.link.prompt().begins_with("E  Play"),
 				"facing the playable cabinet gives E priority at site "+str(i))
 		hall.link.key(KEY_J)
 	t.check(not games.guiding() and j.current==room and j.kit.cash==cash and j.kit.count==bag and games._mask==0,
@@ -372,7 +372,7 @@ func _doors(j: Journey, back: int, next: int, can_return: bool) -> void:
 		and doors.target(doors.lobby) == 0 and doors.lobby.unlocked and doors.back.unlocked == can_return,
 		"destinations and return rights in "+j.title(j.current))
 	t.check(doors.arrival(next).z < 0 and doors.arrival_yaw(next) == PI \
-		and doors.arrival(back).z > 0 and doors.arrival_yaw(back) == 0.0,
+		and doors.arrival(back).z > 0 and absf(doors.arrival_yaw(back)) < 0.5,
 		"inward landings follow itinerary")
 	t.check(doors.refresh(j.removed(),j.tour.total(),true) == j.can_travel(next),"forward lock agrees with Journey")
 	doors.free()

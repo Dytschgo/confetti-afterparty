@@ -11,6 +11,18 @@ const Assets = preload("res://ui/room_assets.gd")
 const Options = preload("res://game/options.gd")
 const Mould = preload("res://game/scale/maps/mould.gd")
 const WORKS := 11
+## The scripts of the valley and the fight. As one file with the scene they held
+## the card still for half a second, so they are read one after another.
+const SCRIPTS := [
+	"res://game/factory/boss/boss_meshes.gd", "res://game/factory/boss/boss_score.gd",
+	"res://game/factory/boss/boss_audio.gd", "res://game/factory/boss/boss_ultra_manager.gd",
+	"res://game/factory/boss/cleaner_rig.gd", "res://game/factory/boss/proprietor_rig.gd",
+	"res://game/factory/boss/boss_hud.gd", "res://game/factory/valley/workshop.gd",
+	"res://game/factory/valley/mill.gd", "res://game/factory/valley/citadel.gd",
+	"res://game/factory/valley/valley_architecture.gd", "res://game/factory/valley/valley_paper.gd",
+	"res://game/factory/valley/valley_hud.gd", "res://game/factory/valley/valley_scene.gd",
+	"res://game/factory/boss/boss_scene.gd", "res://game/factory/boss/boss_scene.tscn",
+]
 const FIGHT := 12
 const HOTEL := "res://main.tscn"
 const HALL := "res://game/scale/grand_tour.tscn"
@@ -210,6 +222,8 @@ static func prepare(tree: SceneTree, room: int) -> void:
 	_ahead.assign(Assets.LIST.get(room, []))
 	# The Works bring every script of the valley and the fight along. Read beside
 	# play they cost a frame of 90 ms, so they wait for the card.
+	if room >= WORKS and not live:
+		_ahead.assign(_ahead.filter(func(path: String) -> bool: return path.get_extension() not in ["gd","tscn"]))
 	if room < WORKS or live:
 		_ahead.append(HOTEL if room < 2 else (HALL if room < WORKS else FACTORY))
 	if not tree.process_frame.is_connected(_read_on):
@@ -324,6 +338,10 @@ func _change(path: String, room: int) -> void:
 	await _fade(1.0, 0.16)
 	marks.append(["card", Time.get_ticks_usec()])
 	prepare(tree, room)
+	if room >= WORKS:
+		var rest := _ahead.duplicate()
+		_ahead.assign(SCRIPTS)
+		_ahead.append_array(rest)
 	if path not in _ahead and path != _reading and path not in _kept:
 		_ahead.append(path)
 	var all := maxf(1.0, _ahead.size())

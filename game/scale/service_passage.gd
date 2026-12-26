@@ -163,6 +163,13 @@ func move_player(pos: Vector3, step: Vector2) -> Vector3:
 func local_point(pos: Vector3) -> Vector2:
 	return Vector2(pos.x-OFFSET.x,pos.z)
 
+## The way out is behind whoever has just come in. In a carriage of games E
+## leaves only when the player turns to the door.
+func at_exit(eye: Camera3D) -> bool:
+	if local_point(eye.global_position).length() >= 1.8:
+		return false
+	return not instruments or claimed or eye.global_basis.z.z < 0.35
+
 func completed() -> int:
 	if not instruments:
 		return live.count(0)

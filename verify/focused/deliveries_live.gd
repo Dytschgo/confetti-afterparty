@@ -70,7 +70,7 @@ func _load(hall: Hall, room: int) -> void:
 	if not t.check(hall.deliveries != null,"room %d has deliveries" % room):
 		return
 	hall.deliveries.tick(0.1)
-	t.check(hall.deliveries.active() and field.released == 1 and not hall.notice.is_empty(),"room %d announces the load" % room)
+	t.check(hall.deliveries.active() and field.released == 1 and not (hall.notice+hall.link.goal()).is_empty(),"room %d announces the load" % room)
 	# As long as this hall's own delivery lasts, with its warning.
 	var show = hall.deliveries.show_node
 	for i in ceili((show.warning(0)+show.seconds(0))*10.0)+20:

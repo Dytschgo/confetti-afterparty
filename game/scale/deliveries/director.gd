@@ -43,6 +43,8 @@ func start() -> bool:
 	clock = -maxf(0.0, show_node.warning(wave))
 	host.field.release_wave()
 	host.dirty = true
-	host._message(show_node.line(wave))
+	var words: String = show_node.line(wave)
+	if words:
+		host._message(words)
 	show_node.begin(wave)
 	return true

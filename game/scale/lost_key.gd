@@ -156,6 +156,8 @@ func _make_key(stage: int) -> void:
 # units so expand-mode ultrawide screens gain space on both sides.
 const EM := 16.0
 var _full := ""
+## While other work still gates the exit the key only gives its name.
+var modest := false
 var _short := ""
 var _full_size := Vector2.ZERO
 var _short_size := Vector2.ZERO
@@ -205,7 +207,7 @@ func _caption(eye: Camera3D, field, locator: Node2D) -> String:
 	var anchor := eye.unproject_position(at)
 	var point := (anchor-rect.position)/unit
 	var line := _full
-	if not _fits(point,_full_size,canvas,marker):
+	if modest or not _fits(point,_full_size,canvas,marker):
 		if not _fits(point,_short_size,canvas,marker):
 			return ""
 		line = _short

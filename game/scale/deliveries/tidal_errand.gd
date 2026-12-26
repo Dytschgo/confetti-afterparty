@@ -462,9 +462,9 @@ func goal() -> String:
 				return "Bottles come in from the east: $%s" % money(worth())
 			return _set_goal("Vacuum the bottles","Bottles")
 		Front.SPRING:
-			return _set_goal("Shells before the tide","Shells")
+			return _set_goal("Walk over the shells","Shells")
 		Front.EBB:
-			return "Gold trail before the tide: $%s   ·   %d%%" % [money(worth()),100*caught/total]
+			return "Follow the gold, vacuum on: $%s  ·  %d%%" % [money(worth()),100*caught/total]
 	return ""
 
 ## The count first: it is what changes while the player runs.

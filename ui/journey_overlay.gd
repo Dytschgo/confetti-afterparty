@@ -97,7 +97,8 @@ func _warm_shop() -> void:
 
 
 ## Reads a page's script beside the picture. In one go it took 0.15 s.
-func _read_script(tree: SceneTree, path: String) -> Script:
+## Static, so that a room that is left meanwhile leaves nothing to come back to.
+static func _read_script(tree: SceneTree, path: String) -> Script:
 	if ResourceLoader.has_cached(path):
 		return load(path)
 	while Skills.reading():

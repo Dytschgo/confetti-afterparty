@@ -542,7 +542,7 @@ func _nearest() -> Mill:
 
 
 func _in_reach(site: Mill) -> bool:
-	var offset := Mill.TRUNK if carrying < 0 else Mill.CORE
+	var offset := site.trunk_at if carrying < 0 else site.core_at
 	return player_pos.distance_to(site.position + offset) <= 3.05
 
 
@@ -738,7 +738,6 @@ func _interact() -> void:
 		elif shots() < FULL_SHOTS and not _warned:
 			_warned = true
 			audio.cue("latch", 0.6)
-			_message("Fetch more paper first? There is no way back", Say.URGENT)
 		else:
 			_begin_chain()
 		return
@@ -804,8 +803,8 @@ func _work_lock(dt: float) -> void:
 		# One step up to the dial, unless the player walks.
 		_stepping = 0.0 if _velocity.length() > 0.5 else _stepping - dt
 		var part := minf(1.0, dt * 11.0)
-		player_pos.x = lerpf(player_pos.x, site.position.x + Mill.CORE.x + STANCE.x, part)
-		player_pos.z = lerpf(player_pos.z, site.position.z + Mill.CORE.z + STANCE.z, part)
+		player_pos.x = lerpf(player_pos.x, site.position.x + site.core_at.x + STANCE.x, part)
+		player_pos.z = lerpf(player_pos.z, site.position.z + site.core_at.z + STANCE.z, part)
 		_yaw = lerp_angle(_yaw, 0.0, part)
 		_pitch = lerpf(_pitch, -0.075, part)
 	var missed := _lock.missed
@@ -1400,8 +1399,9 @@ func _update_hud() -> void:
 	if player_pos.distance_to(Layout.SQUARE) > PLUNGER_RANGE + 1.0:
 		_warned = false
 	hud.at_plunger = false
+	hud.last_call = false
 	if in_vehicle:
-		hud.prompt = "V  Step off"
+		hud.prompt = "V  Step off" if absf(_drive) <= 0.05 else "Space  Brake"
 	elif _unloading():
 		hud.prompt = Ledger.UNLOADING
 	elif _at_station():
@@ -1414,12 +1414,13 @@ func _update_hud() -> void:
 	elif player_pos.distance_to(Layout.SQUARE) <= PLUNGER_RANGE:
 		hud.at_plunger = true
 		# The shots stand beside the bag.
-		hud.prompt = ("E  Slam it anyway" if _warned and shots() < FULL_SHOTS else "E  Slam Master Detonator") if armed == 4 else "Master Detonator  ·  %d / 4 armed" % armed
+		hud.last_call = _warned and shots() < FULL_SHOTS
+		hud.prompt = ("E  Fight with %d shots" % shots() if hud.last_call else "E  Slam Master Detonator") if armed == 4 else "Master Detonator  ·  %d / 4 armed" % armed
 	elif site and _in_reach(site):
 		if _dial >= 0:
 			hud.lock = _lock
 			hud.prompt = _lock.prompt()
-			var middle := to_global(site.position + Mill.CORE + DIAL)
+			var middle := to_global(site.position + site.core_at + DIAL)
 			hud.dial_at = Vector2.INF if camera.is_position_behind(middle) else camera.unproject_position(middle)
 			hud.dial_radius = hud.dial_at.distance_to(camera.unproject_position(middle + camera.global_basis.x * 0.5)) if hud.dial_at.is_finite() else 0.0
 		else:
@@ -1463,7 +1464,7 @@ func _waypoint(site: Mill) -> Vector3:
 	var q := player_pos-site.position
 	if (absf(q.x) < Mill.WIDTH and absf(q.z) < Mill.DEPTH) or (absf(q.x)<2.2 and q.z>0 and q.z<12):
 		hud.destination = "Core Pedestal" if carrying >= 0 else "Smiling Sun Trunk"
-		return site.position+(Mill.CORE if carrying>=0 else Mill.TRUNK)
+		return site.position+(site.core_at if carrying>=0 else site.trunk_at)
 	hud.destination = Mill.TITLES[site.index]
 	return _approach(site.position+Mill.DOOR)
 

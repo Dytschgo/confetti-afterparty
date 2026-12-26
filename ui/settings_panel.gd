@@ -420,7 +420,7 @@ func _display(key: String, value: Variant) -> String:
 			return "" # The choice shows its own words.
 		"fov":
 			return "%d°" % roundi(value)
-		"sensitivity":
+		"sensitivity", "stick_speed":
 			return "%.2f×" % value
 	return "%d%%" % roundi(float(value) * 100)
 

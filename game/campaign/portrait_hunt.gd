@@ -31,7 +31,7 @@ var _exposed := 0
 var _last_live := -1
 var ballroom: Show
 var _seeking := 0.0
-const SEARCH_SECONDS := 20.0
+const SEARCH_SECONDS := 12.0
 # Who is in the picture, and what the hall gives for putting them back.
 const PRIZES := ["Hang the goose: open the curtains","Hang the cat: light the chandeliers","Hang the bulldog: wake the organ"]
 

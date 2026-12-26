@@ -66,10 +66,19 @@ func refresh() -> void:
 		g.press.refresh(g.field)
 	g.doors.refresh(j.tour.removed,j.tour.total(),g.hunt!=null and g.hunt.placed==7, g.hunt.hung_count() if g.hunt else 0)
 
+const ANSWER_SECONDS := 4.2
+const ANSWERS := [["Look round: the curtains open",Vector2(-13,0)],["Look round: the chandeliers light up",Vector2.ZERO],
+	["Look round: the organ wakes",Vector2(-3.7,-10.8)]]
+var _answer := 0
+var _answer_time := 0.0
+
 func placement(id: int) -> void:
 	g.voices.place(id)
-	# The stand faces the wall, and the hall answers behind the player.
-	g._message(["Behind you   ·   The curtains open","Behind you   ·   The chandeliers light up","Behind you   ·   The organ wakes"][id])
+	# The stand faces the wall, and the hall answers behind the player. For a
+	# moment the goal and its arrow lead there, before the next portrait.
+	_answer = id
+	_answer_time = ANSWER_SECONDS
+	g.notice_time = 0.0
 	g.gallery_foley.play_exhibit(id,g.volume,true)
 	if g.hunt.placed==7 and j.tour.claim_ticket.stamp(j.tour.stage,7):
 		g.gallery_bonus = g.field.live_count>0
@@ -87,6 +96,7 @@ func _searchable() -> bool:
 func tick(delta: float) -> void:
 	j.tick(delta,not (g._inside_service() or g._on_ice()),g._in_gallery(),g.ride.mounted)
 	g.scan.advance(delta)
+	_answer_time = maxf(0.0,_answer_time-delta)
 	var left: int = g.field.live_count
 	if left*NEARLY_CLEAN <= j.tour.total():
 		var next: int = j.next_room()
@@ -344,7 +354,7 @@ func interact() -> void:
 		g._unload()
 		return
 	if g._inside_service():
-		if g.service.facing_prize(g.eye) or g.service.local_point(p).length()<1.8:
+		if g.service.facing_prize(g.eye) or g.service.at_exit(g.eye):
 			g._service_action(KEY_E)
 		elif g.arcade:
 			g.arcade.try_enter()
@@ -509,14 +519,14 @@ func _context_prompt() -> String:
 	if g._inside_service():
 		if g.service.facing_prize(g.eye):
 			return "E  Take " + g.service.prize
-		if g.service.local_point(p).length()<1.8:
+		if g.service.at_exit(g.eye):
 			return "E  Return to the hall"
 		return g.arcade.prompt() if g.arcade else ""
 	if g._on_ice():
 		if g.polar.at_door(p):
 			return "E  Return inside"
 		if g.polar.at_station(p) and not g.polar.charged and g.polar.seconds<=0:
-			return "E  Collect wind at the mast"
+			return "E  Collect the wind"
 		return ""
 	var door: Door = g.doors.facing(g.eye)
 	if door:
@@ -562,7 +572,7 @@ func _context_prompt() -> String:
 	if _boarding():
 		return "E  "+g.service.title
 	if g.polar and g.polar.at_door(p):
-		return "E  Arctic Shelf"
+		return "E  Enter Arctic Shelf"
 	if g.parked_collector and g.ride.can_board(Vector2(p.x,p.z)):
 		return "V  Board Rail Collector"
 	if g._near_station():
@@ -688,8 +698,12 @@ func _job() -> Array:
 		return [g._collector_goal(),Callable(),false]
 	if g._on_ice():
 		if g.polar.charged:
-			return ["Go back inside: +50% suction",Callable(),false]
-		return ["Return to the beacon" if g.polar.seconds>0 else "Collect the polar wind: +50% suction",Callable(),false]
+			return ["Go back inside: +50% suction",_shelf_way(g.polar.HOME),false]
+		if g.polar.seconds>0:
+			return ["Return to the beacon",_shelf_way(g.polar.HOME),false]
+		return ["Wind gauge between the lamps: +50% suction",_shelf_way(g.polar.WEATHER),false]
+	if _answer_time > 0.0:
+		return [ANSWERS[_answer][0],Door.bearing.bind(g.eye,ANSWERS[_answer][1]),false]
 	# The player asked for this way with J. It stays until they are there.
 	if g.arcade and g.arcade.guiding():
 		return _to(g.arcade.guide_goal(),g.arcade.waypoint())
@@ -738,6 +752,10 @@ func _job() -> Array:
 ## An old save can have a clean Pavilion and a Foundry still full of paper.
 func _ember_first() -> bool:
 	return j.collection and j.current == Journey.Activities.ORBIT and not g.doors.forward.unlocked
+
+## The shelf is a place of its own, far from the hall's origin.
+func _shelf_way(place: Vector2) -> Callable:
+	return Door.bearing.bind(g.eye,Vector2(g.polar.ORIGIN.x,g.polar.ORIGIN.z)+place)
 
 func _to(text: String, place: Vector2) -> Array:
 	return [text,Door.bearing.bind(g.eye,place) if place.is_finite() else Callable(),true]

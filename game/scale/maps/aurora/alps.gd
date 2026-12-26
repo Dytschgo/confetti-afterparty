@@ -89,6 +89,8 @@ func _forest(parent: Node3D) -> void:
 		if i%13==2 or i%17==5:
 			# Gables face the hall in the middle of the valley.
 			var home := "ChaletLodge" if i%2 else "ChaletCabin"
+			# A house is wide, and the slope falls away under its valley side.
+			at -= Y*(1.15 if i%2 else 0.8)
 			places[home].append(Transform3D(Basis(Y,-t),at))
 			_w.glow(at+Basis(Y,-t)*Vector3(0,1.36,1.7),1.64,Color("ffc25a"))
 			continue

@@ -131,7 +131,6 @@ func _glaze(part: MeshInstance3D) -> void:
 ## and one in front of the west window.
 func hang_signs(destination: String) -> void:
 	_hang_sign(Vector3(0,4.62,1.12),1.0,destination,"EXIT BEHIND THE TANK",false)
-	_hang_sign(Vector3(-11.0,3.75,3.67),0.8,destination,"EXIT BEHIND THE TANK",true)
 
 func _hang_sign(at: Vector3, size: float, destination: String, where: String, pendant: bool) -> void:
 	var board := MARQUEE.instantiate() as Node3D

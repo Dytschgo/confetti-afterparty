@@ -57,7 +57,7 @@ func _run() -> void:
 	scene.world.advance(DT, 3.0)
 
 	var mill := scene.world.factories[1]
-	var core := mill.position + Mill.CORE
+	var core := mill.position + mill.core_at
 	mill.dial(0.68, 2)
 	await _shot("core_play", core + Vector3(0.25, 1.7, 2.9), core + Vector3(0, 1.45, 0))
 	await _shot("core_side", core + Vector3(2.2, 2.3, 2.6), core + Vector3(0, 0.9, 0))

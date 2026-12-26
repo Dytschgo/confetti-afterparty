@@ -112,8 +112,9 @@ func seconds(_which: int) -> float:
 func warning(_which: int) -> float:
 	return WARNING
 
-func line(wave: int) -> String:
-	return ["The crucible tips   ·   Pour 1 of 2","The channel runs over   ·   Hot paper flies %dx as well" % HOT_PULL][wave]
+## The goal line says it all.
+func line(_which: int) -> String:
+	return ""
 
 ## The receipt when a seal opens. The third one keeps the Night Key's own.
 func seal_line(lit: int) -> String:
@@ -554,7 +555,7 @@ func goal() -> String:
 	if _clean:
 		return ""
 	if _wave >= 0:
-		return "Watch the pour: a new load of confetti" if _wave == 0 else "Sweep the paper while it glows: %dx suction" % HOT_PULL
+		return "Pour 1 of 2: stand back, new confetti" if _wave == 0 else "Pour 2 of 2: %dx suction while it glows" % HOT_PULL
 	if host.forge and host.forge.mask != 7 and _released == 0:
 		return ["Clear a seal: light the crucible","Clear a seal: roll the crucible in",
 			"Clear the last seal: Shockwave +1 m"][host.forge.count_lit()]

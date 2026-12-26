@@ -177,7 +177,7 @@ func _floor_clue(tour: Tour) -> void:
 	# With one in hand the player knows the look: the next arrow waits.
 	t.check(hunt.restore({"gallery_found":1,"gallery_mask":1}) and hunt.reveal(2)
 		and hunt.guidance(eye)==Vector2.ZERO,"later portraits get no immediate distant arrow")
-	for tick in 1199:
+	for tick in int(hunt.SEARCH_SECONDS*60)-1:
 		hunt.advance(1.0/60,true)
 	t.check(hunt.guidance(eye)==Vector2.ZERO,"nearby guidance only while making progress")
 	hunt.advance(1.0/60,true)

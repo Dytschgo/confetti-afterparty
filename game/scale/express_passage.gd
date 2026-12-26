@@ -349,10 +349,13 @@ func hang_labels(names: Array) -> void:
 		_solid_part(self,hoop,Vector3(at.x,0.02,at.y))
 		for side: float in [0.0,PI]:
 			var words := Label3D.new()
-			words.text = str(names[i]).to_upper()
+			# A long name takes two lines, so all three read at one distance.
+			var title := str(names[i]).to_upper()
+			words.text = title.replace(" ","\n") if title.length() > 14 else title
 			words.font = preload("res://ui/ui_theme.gd").font(700,false,2)
 			words.font_size = 60
-			words.pixel_size = minf(0.0026,0.84/words.font.get_string_size(words.text,HORIZONTAL_ALIGNMENT_LEFT,-1,60).x)
+			words.pixel_size = minf(0.0026 if words.text == title else 0.0021,0.84/words.font.get_multiline_string_size(words.text,HORIZONTAL_ALIGNMENT_LEFT,-1,60).x)
+			words.line_spacing = -12.0
 			words.modulate = LETTERS
 			words.outline_size = 0
 			words.double_sided = false

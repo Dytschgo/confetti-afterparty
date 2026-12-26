@@ -109,6 +109,8 @@ var _low := false
 func unfold(scenario: RID, at: Vector3) -> void:
 	for i in floors.size():
 		var part := floors[i]
+		if _low:
+			part.view.grouping = 4
 		part.view.setup(part.field, scenario, _low)
 		part.view.place(at + Vector3.UP * (part.up + DECK))
 

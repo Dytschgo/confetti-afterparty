@@ -143,6 +143,11 @@ void fragment() {
 	vec3 pool = venue_wash(paper_position, TIME);
 	// The foot of an exposed cut receives less skylight than the crest.
 	float bounce = airborne ? 1.0 : 0.92 + 0.08*smoothstep(0.0,0.38,paper_position.y);
+	// The low morning sun leaves the troughs in blue shade, so one bank reads
+	// apart from the next.
+	if (venue == 0 && !airborne) {
+		bounce = mix(0.76, 1.05, smoothstep(0.02, 0.85, paper_position.y));
+	}
 	// Broad moving foil glints on selected folds, with distance fade to
 	// keep the distant banks from sparkling at subpixel scale.
 	vec3 glint = vec3(0.0);

@@ -444,6 +444,8 @@ func make_venue() -> void:
 	elif ledger.packed == null and ledger.bank == null:
 		club = ClubShow.new()
 		venue.add_child(club)
+		if journey:
+			club.piece_cents = journey.kit.cents_per_piece
 		club.setup(venue,ledger,_hotel_env,ledger.settings.low_graphics,_calm_effects())
 	await Card.beat("show",true)
 	bank_occluders.clear()
@@ -1412,7 +1414,7 @@ func _first_tool_help(missing: int) -> String:
 	var loads := ceili(float(missing)/slots)
 	var words := "%d more load%s by hand" % [loads,"" if loads == 1 else "s"]
 	var tip: String = lobby.waiting_tip() if is_instance_valid(lobby) else ""
-	return words if tip.is_empty() else words+"  ·  "+tip
+	return words if tip.is_empty() else tip.left(1).to_upper()+tip.substr(1)+"  ·  "+words
 
 func near_station() -> bool:
 	return flat(ledger.position).distance_to(venue.station()) < 2.05

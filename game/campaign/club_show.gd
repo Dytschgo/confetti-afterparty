@@ -68,6 +68,8 @@ var show_left := 0.0
 var _venue: Node3D
 var _field
 var _ledger
+## What one piece brings today, in cents.
+var piece_cents := Callable()
 var _world: Environment
 var _low := false
 var _still := false
@@ -424,11 +426,13 @@ func goal(blowing: bool, facing := false) -> String:
 			else "Turn to the runway: 240 pieces land there")
 	if not _ledger.ending:
 		if _ledger.fan:
-			return "Sweep the lit runway: $1 a piece  ·  %d" % _ledger.lane_left()
+			var cents: int = piece_cents.call() if piece_cents.is_valid() else 100
+			return "Sweep the lit runway: $%s a piece  ·  %d" % [
+				str(cents/100) if cents%100 == 0 else "%d.%02d" % [cents/100,cents%100],_ledger.lane_left()]
 		if _ready_to_blow():
 			return "Switch on the fan: 240 pieces in one line"
 		if not _ledger.relic:
-			return "Sweep the pile: skate, +15 bag, +10% speed"
+			return "Sweep the pile by the station: skate, +15 bag"
 		if not tiles_done:
 			return "Uncover the glass dance tiles: $%d tip" % TIP
 		if not _ledger.remote:

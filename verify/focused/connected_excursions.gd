@@ -65,8 +65,8 @@ func _ice() -> bool:
 	var terrace := basis
 	var seconds := j.pace().seconds
 	g._update_hud()
-	if not t.check(g.link.prompt()=="E  Arctic Shelf" and not p.entry_label.visible
-			and p.entry_label.get_parent_node_3d().is_visible_in_tree() and g.eye.basis.is_equal_approx(basis),"HUD replaces only the near lettering"):
+	if not t.check(g.link.prompt()=="E  Enter Arctic Shelf" and p.entry_label.visible
+			and p.entry_label.get_parent_node_3d().is_visible_in_tree() and g.eye.basis.is_equal_approx(basis),"the sign keeps its lettering beside the prompt"):
 		return false
 	g.eye.position.z = 7.5
 	g._update_hud()
@@ -74,7 +74,7 @@ func _ice() -> bool:
 		return false
 	g.eye.position.z = 8.45
 	g._update_hud()
-	if not t.check(not p.entry_label.visible,"approach hides lettering again"):
+	if not t.check(p.entry_label.visible,"and on the next approach"):
 		return false
 	await _tap(KEY_E)
 	if not t.check(p.outside and g.eye.basis.is_equal_approx(Basis()),"shelf entry faces the wind mast"):
@@ -86,7 +86,7 @@ func _ice() -> bool:
 	if not t.check(g.link.prompt().is_empty() and p.outside and not p.charged,"no remote action away from mast"):
 		return false
 	g.eye.position = p.ORIGIN + Vector3(p.WEATHER.x,1.64,p.WEATHER.y+1.9)
-	if not t.check("Collect wind" in g.link.prompt(),"at mast"):
+	if not t.check("Collect the wind" in g.link.prompt(),"at mast"):
 		return false
 	await _tap(KEY_E)
 	if not t.check(p.charged and g.link.prompt().is_empty() and "inside" in g.link.goal(),"wind stored once"):

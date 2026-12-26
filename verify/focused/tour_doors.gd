@@ -215,7 +215,7 @@ func _room(stage: int, low: bool, f: Field, count: int) -> void:
 			t.check(absf(at.x-Polar.ENTRY.x)>Polar.RANGE+1.25 or at.y<0,context+" Arctic arch")
 		eye.position = spawn + Vector3.UP*1.64
 		eye.rotation = Vector3(0,doors.arrival_yaw(target),0)
-		t.check(doors.facing(eye)==null and eye.basis.z.dot(d.basis.z)<-0.99, context+" inward arrival")
+		t.check(doors.facing(eye)==null and eye.basis.z.dot(d.basis.z)<-0.9, context+" inward arrival")
 		eye.position = Vector3(at.x,1.64,at.y)
 		t.check(doors.facing(eye)==null,context+" back turned")
 		eye.look_at(d.to_global(Vector3(1.4,1.8,0.155)))

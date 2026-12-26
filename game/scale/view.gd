@@ -34,6 +34,8 @@ const BURST_RESERVE := 64
 # Logical chunks are 0.8 m. Two on a side stay inside one frustum test
 # without pulling a whole neighbourhood across a detail boundary.
 var grouping := 2
+# The largest floors would send a thousand small groups at once.
+const BROAD := 250000
 # Distances where the dropped rim is about one pixel at 720p and 77°.
 # Hold past the line so a slow walk does not rebuild the same group twice.
 const DETAIL_NEAR := 8.0
@@ -46,6 +48,11 @@ const DETAIL_FAR := 10.0
 const DETAIL_HAZE := 16.0
 const HAZE_SLOTS := [0,1,2,3,6,9,11]
 const HAZE_WIDER := 1.1
+# Only on Low: from here a scrap is under three pixels, and four wide ones cover
+# what seven did.
+const DETAIL_HORIZON := 17.0
+const HORIZON_SLOTS := [0,2,6,11]
+const HORIZON_WIDER := 1.42
 # Halls run on for up to 60 m, so they draw their nearer lines closer in too.
 const DETAIL_HALL := 0.78
 # Low graphics: every line at this share of its distance, and no finest rim.
@@ -98,6 +105,7 @@ var _near_edge := DETAIL_NEAR
 var _mid_edge := DETAIL_MID
 var _far_edge := DETAIL_FAR
 var _haze_edge := DETAIL_HAZE
+var _horizon_edge := INF
 var _detail_eye := Vector2.INF
 var _detail_queue := PackedInt32Array()
 # Chunk indices belong to a particular floor. Wide terminals can exceed
@@ -182,6 +190,11 @@ func setup(model: Field, scenario: RID, low_graphics := false) -> void:
 		for mesh: ArrayMesh in [_packet_mesh(4,true),_packet_mesh(4,true,HAZE_SLOTS,HAZE_WIDER)]:
 			mesh.surface_set_material(0,ground_material)
 			_lod_mesh.append(mesh)
+		if low:
+			var last := _packet_mesh(4,true,HORIZON_SLOTS,HORIZON_WIDER)
+			last.surface_set_material(0,ground_material)
+			_lod_mesh.append(last)
+			_horizon_edge = DETAIL_HORIZON
 		var share := DETAIL_LOW if low else 1.0
 		_near_edge *= DETAIL_HALL*share
 		_mid_edge *= DETAIL_HALL*share
@@ -217,6 +230,8 @@ func setup(model: Field, scenario: RID, low_graphics := false) -> void:
 	_chunk_data.resize(total)
 	_managed.resize(total)
 	if low:
+		grouping = maxi(3,grouping)
+	elif _far and field.cols*field.rows > BROAD:
 		grouping = 3
 	_gnx = ceili(float(_nx)/float(grouping))
 	_gnz = ceili(float(_nz)/float(grouping))
@@ -521,10 +536,10 @@ func _choose_lod(dist: float, prev: int) -> int:
 	elif dist < _mid_edge:
 		want = 1
 	elif _far and dist > _far_edge:
-		want = 4 if dist > _haze_edge else 3
+		want = 5 if dist > _horizon_edge else 4 if dist > _haze_edge else 3
 	if want <= prev:
 		return want
-	var edge := _near_edge if prev <= 0 else _mid_edge if prev == 1 else _far_edge if prev == 2 else _haze_edge
+	var edge := _near_edge if prev <= 0 else _mid_edge if prev == 1 else _far_edge if prev == 2 else _haze_edge if prev == 3 else _horizon_edge
 	return prev if dist < edge+DETAIL_HOLD else want
 
 ## Walking crosses a ring of groups at once. Queue them and switch a few per
