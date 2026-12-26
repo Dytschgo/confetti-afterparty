@@ -50,18 +50,18 @@ const HAZE_SLOTS := [0,1,2,3,6,9,11]
 const HAZE_WIDER := 1.1
 # Only on Low: from here a scrap is under three pixels, and four wide ones cover
 # what seven did.
-const DETAIL_HORIZON := 17.0
+const DETAIL_HORIZON := 13.0
 const HORIZON_SLOTS := [0,2,6,11]
 const HORIZON_WIDER := 1.42
-# Only on Low, and only the valley sees this far: a scrap is a pixel or so, and
+# Only on Low, at the far end of a long hall and in the valley: a scrap is a pixel or two, and
 # two wide ones cover what four did.
-const DETAIL_SKYLINE := 30.0
+const DETAIL_SKYLINE := 21.0
 const SKYLINE_SLOTS := [0,6]
 const SKYLINE_WIDER := 2.0
 # Halls run on for up to 60 m, so they draw their nearer lines closer in too.
 const DETAIL_HALL := 0.78
 # Low graphics: every line at this share of its distance, and no finest rim.
-const DETAIL_LOW := 0.6
+const DETAIL_LOW := 0.5
 const DETAIL_STEP := 0.25
 const DETAIL_SWAPS := 3
 # Original six halls, then Foundry, Tidal and Express. Indices refer to the same
@@ -69,6 +69,8 @@ const DETAIL_SWAPS := 3
 const ACCENTS := [[1,6,0],[4,2,1],[5,2,6],[3,0,2],[5,1,3],[2,3,5],[6,1,0],[2,5,4],[1,3,5]]
 ## The arena's crowd threw stage colours. Violet, cyan and hot pink stand in for
 ## the yellow, green and orange of the halls before it.
+## The foundry burns its paper: copper and ember red.
+const EMBER_DYES := {6: Color("#ff7424"), 0: Color("#c9402c")}
 const STAGE_DYES := {1: Color("#a765ff"), 4: Color("#35cfff"), 6: Color("#ff45a4")}
 var field: Field
 var low := false
@@ -289,6 +291,8 @@ func _material(flight: bool) -> ShaderMaterial:
 	for c in Paper.COLORS:
 		if venue == 3 and STAGE_DYES.has(palette.size()):
 			c = STAGE_DYES[palette.size()]
+		elif venue == 6 and EMBER_DYES.has(palette.size()):
+			c = EMBER_DYES[palette.size()]
 		palette.append(Vector4(c.r,c.g,c.b,1.0))
 	var regions := PackedVector4Array()
 	var size := Vector2(Paper.PAPER_ATLAS.get_size())

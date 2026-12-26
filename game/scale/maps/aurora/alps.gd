@@ -12,6 +12,7 @@ var _w: W
 var _light := ShaderMaterial.new()
 var _sectors: int
 var _snow: ShaderMaterial # The paint of the near ridge.
+var _ground: TriangleMesh # Its surface, for everything that stands on it.
 
 func build(parent: Node3D,works: W) -> void:
 	_w = works
@@ -71,9 +72,17 @@ func _ranges(parent: Node3D) -> void:
 		ridge.owner = null
 		ridge.material_override = paint
 		_snow = paint
+		_ground = ridge.mesh.generate_triangle_mesh()
 		ridge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(ridge)
 	model.free()
+
+# The rendered snow at this place. Working the slope out again here would leave
+# things hanging over it.
+func _seat(sector: float, row: float) -> Dictionary:
+	var a := _slope(TAU*sector/_sectors,floori(row),false)
+	var at := a.lerp(_slope(TAU*sector/_sectors,floori(row)+1,false),row-floorf(row))
+	return _ground.intersect_ray(Vector3(at.x,60.0,at.z),Vector3.DOWN)
 
 # Sculpted chalets and snow-laden spruces, planted on the near ridge.
 func _forest(parent: Node3D) -> void:
@@ -81,26 +90,46 @@ func _forest(parent: Node3D) -> void:
 	var places := {"ChaletLodge": [], "ChaletCabin": [], "SnowPineTall": [], "SnowPine": [], "SnowPineYoung": []}
 	for i in count:
 		var t := TAU*i/count
-		# Plant on the actual edge between two rendered ridge vertices.
-		# Re-evaluating the unsampled high-frequency terrain here could
-		# leave a cabin floating above a low-detail slope.
 		var pos := float(i)*_sectors/count
-		var sector := floori(pos)
-		var a := _slope(TAU*sector/_sectors,4+i%2,false)
-		var b := _slope(TAU*(sector+1)/_sectors,4+i%2,false)
-		var at := a.lerp(b,pos-sector)-Y*0.86
 		if i%13==2 or i%17==5:
+			# A house looks for the gentlest ground near its place.
+			var spot := {}
+			for shift in 5:
+				for up in 5:
+					var here := _seat(pos+(shift-2)*0.6,3.6+up*0.5)
+					if here and (spot.is_empty() or here.normal.y > spot.normal.y):
+						spot = here
+			if spot.is_empty():
+				continue
+			var at: Vector3 = spot.position
+			t = atan2(at.x,-at.z)
 			# Gables face the hall in the middle of the valley.
 			var home := "ChaletLodge" if i%2 else "ChaletCabin"
 			# A house is wide, and the slope falls away under its valley side.
-			at -= Y*(1.15 if i%2 else 0.8)
+			at -= Y*(0.35 if i%2 else 0.25)
 			places[home].append(Transform3D(Basis(Y,-t),at))
 			_w.glow(at+Basis(Y,-t)*Vector3(0,1.36,1.7),1.64,Color("ffc25a"))
 			continue
 		var h := clampf(2.42+1.267*sin(i*2.81)+0.78*cos(i*3.715),1.3,4.5)
+		var ground := _seat(pos,4+i%2)
+		if ground.is_empty():
+			continue
+		# The steeper the slope, the deeper the trunk stands in its snow.
+		var steep := sqrt(maxf(0.0,1.0-ground.normal.y*ground.normal.y))
+		var at: Vector3 = ground.position-Y*h*(0.05+0.20*steep)
 		var kind := "SnowPineTall" if h>3.3 else ("SnowPine" if h>2.2 else "SnowPineYoung")
 		var tall: float = {"SnowPineTall":4.0,"SnowPine":3.0,"SnowPineYoung":2.0}[kind]
 		places[kind].append(Transform3D(Basis(Y,i*2.4)*Basis.from_scale(Vector3.ONE*(h/tall)),at))
+	# No tree half buried in the snow a house stands on.
+	for pine: String in ["SnowPineTall","SnowPine","SnowPineYoung"]:
+		places[pine] = places[pine].filter(func(tree: Transform3D) -> bool:
+			for home: String in ["ChaletLodge","ChaletCabin"]:
+				for house: Transform3D in places[home]:
+					var gap: Vector3 = house.origin-tree.origin
+					var wide := (2.5 if home=="ChaletLodge" else 2.05)*(1.0+1.6*clampf(gap.y/8.0,0.0,1.0))
+					if gap.y < 9.0 and gap.y > -4.0 and Vector2(gap.x,gap.z).length() < wide+0.6:
+						return false
+			return true)
 	var kit := _meshes(HAMLET)
 	for title: String in places:
 		_repeat(parent,"Alpine"+title,kit[title],places[title])
@@ -109,7 +138,7 @@ func _forest(parent: Node3D) -> void:
 	for home: String in ["ChaletLodge","ChaletCabin"]:
 		var shelf := CylinderMesh.new()
 		shelf.top_radius = 2.5 if home=="ChaletLodge" else 2.05
-		shelf.bottom_radius = shelf.top_radius*1.5
+		shelf.bottom_radius = shelf.top_radius*2.6
 		shelf.height = 8.0
 		shelf.radial_segments = 14
 		shelf.rings = 1

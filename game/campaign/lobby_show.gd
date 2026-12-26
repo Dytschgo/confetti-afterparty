@@ -169,9 +169,12 @@ func waiting_tip() -> String:
 	return ""
 
 
-func goal() -> String:
+## Without a vacuum, the cart's own is the better half of the offer.
+func goal(by_hand := false) -> String:
 	for id: StringName in FINDS:
 		if not done[id]:
+			if by_hand and id == CART:
+				return "Clear the bell cart: $%d and a vacuum to try" % TIP
 			return GOALS[id] % TIP
 	return ""
 

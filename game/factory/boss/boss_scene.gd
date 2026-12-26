@@ -298,6 +298,8 @@ var losses := 0
 var _paper_won := 0
 ## Shows for a moment what the paper left is too little for.
 var _short_time := 0.0
+## Runs after an [X] that came before the charge was full.
+var _early_time := 0.0
 ## Help bought in the Works, `boss_help` in the campaign's kit:
 ## {"tonic": bool, "second_try": bool}. Missing means none.
 var help := {}
@@ -1271,6 +1273,7 @@ func step(delta: float) -> void:
 	_switching = maxf(0.0, _switching - delta)
 	_form_lost = maxf(0.0, _form_lost - delta)
 	_short_time = maxf(0.0, _short_time - delta)
+	_early_time = maxf(0.0, _early_time - delta)
 	_shoved = maxf(0.0, _shoved - delta)
 	_since_roll += delta
 	_update_player(delta)
@@ -1888,6 +1891,7 @@ func _hud_view() -> Dictionary:
 	view["paper_last"] = _reserve / TICKET_PIECES <= _magazine
 	view["paper_out"] = _reserve < TICKET_PIECES
 	view["paper_short"] = _short_time > 0.0
+	view["ultra_early"] = _early_time > 0.0
 	view["aiming"] = _ads
 	var u_id := _ultra_list[_ultra_index] if not _ultra_list.is_empty() else "annihilator"
 	var u_cfg := UltraMgr.spec(_ultras.active_id if (_ultras != null and _ultras.active) else u_id)
@@ -2611,6 +2615,7 @@ func cast_ultra(id := "") -> bool:
 	if not _is_live() or _state != FIGHT or _ultras == null or _ultras.active:
 		return false
 	if id.is_empty() and _ultra_charge < 100.0:
+		_early_time = 2.2
 		return false
 	var chosen := id if not id.is_empty() else (_ultra_list[_ultra_index] if not _ultra_list.is_empty() else "annihilator")
 	if UltraMgr.spec(chosen).is_empty():

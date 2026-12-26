@@ -307,13 +307,19 @@ func prompt() -> String:
 	var action := "E  Replay " if _mask & (1<<site) else "E  Play "
 	var shortcut := "   ·   G  Station" if _shortcut_room() and (_mask & 2) else ""
 	# The goal line already names the machine and its prize.
-	if _tracked == site:
+	if _tracked == site or _next_aboard() == site:
 		return action.strip_edges()+shortcut
 	# What the first win gives stands beside the key, not only in the goal line.
 	var prize := ""
 	if not _mask & (1<<site):
 		prize = "   ·   %s %s" % ["Win" if PRIZES.has(_room) else "3 games for",_prize_for(site)]
 	return action + NAMES[_room][site] + prize + shortcut
+
+## The game the carriage's goal line names.
+func _next_aboard() -> int:
+	if not _hall._inside_service():
+		return -1
+	return _hall.service.next_site(_hall.service.local_point(_hall.eye.position))
 
 func passage_goal() -> String:
 	var service = _hall.service
@@ -485,8 +491,10 @@ func try_enter() -> bool:
 	elif _room == Record.EMBER and _site == 0:
 		_hall.pages.subtitles.set_activity(true,96,0,190.0)
 	else:
+		# The drums' goal is wide and reaches over the lane at 16:9: captions begin below it.
+		var top := 122.0 if _room == Record.NEON and _site == 0 else 96.0
 		# Larger letters make the game's name plate taller.
-		_hall.pages.subtitles.set_activity(true,roundi(96.0+120.0*(preload("res://game/options.gd").text-1.0)))
+		_hall.pages.subtitles.set_activity(true,roundi(top+120.0*(preload("res://game/options.gd").text-1.0)))
 	_hall.music.set_ducked(_hall._audio.speaking())
 	_hall.notice_time = 0.0
 	_pause_room = _room == Record.EMBER and _site == 1 and _mapped() and _hall.room.is_processing()
@@ -663,7 +671,7 @@ func leave() -> void:
 	_hall._finish_inspection()
 	if _hall.save_failed:
 		_hall._message("Unsaved   ·   Esc to retry")
-	elif not _result.is_empty():
+	elif not _result.is_empty() and not _hall._inside_service():
 		# Back in the hall: the way there needs no more words.
 		var back := _result.trim_prefix("Return to the hall: ")
 		_hall._message(back.left(1).to_upper()+back.substr(1))

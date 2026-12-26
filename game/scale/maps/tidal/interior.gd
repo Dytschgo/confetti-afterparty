@@ -177,7 +177,9 @@ func _perimeter(path: PackedVector2Array) -> void:
 		if absf(b.x)>11.1:
 			var inner := -X*signf(b.x)
 			_wall_globe(b+Y*3.07+inner*0.108,inner,0.15)
-		_sconce(b+Y*5.35,Vector3(-b.x,0,-b.z).normalized())
+		# The arches of the window bays pass the piers beside them at this height.
+		if absf(b.x) < 11.0 or absf(b.z) > 7.6:
+			_sconce(b+Y*5.35,Vector3(-b.x,0,-b.z).normalized())
 
 func _gallery_glass(a: Vector3, b: Vector3) -> void:
 	var stops: Array[float] = [0.0,1.0]
@@ -287,7 +289,8 @@ func _bay(side: int) -> void:
 		_steel.beam(foundation-Y*0.90,foundation-X*side*0.72-Y*0.90,0.39,0.42,OIL)
 		_steel.post(foundation-Y,foundation+Y*1.037,0.19,BLUE,10,0.19,true)
 		_gold.post(foundation+Y*0.95,foundation+Y*1.045,0.215,BRASS,14,0.2,true)
-		_globe(foundation+Y*1.297,0.16)
+		# On an arm of its own, clear of the arch that springs from this foot.
+		_wall_globe(foundation+Y*0.62-X*side*0.42,-X*side,0.15)
 
 func _end_wall(side: int) -> void:
 	var z := 10.99*side

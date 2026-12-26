@@ -184,8 +184,8 @@ func _build_details() -> void:
 	_note = _label(_shell,"Note","MutedDark",Rect2(36,482,520,24),15,HORIZONTAL_ALIGNMENT_LEFT)
 	_receipt = _label(_shell,"Receipt","HudBody",Rect2(36,522,520,26),16,HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in 3:
-		var key := _chip(_shell,"Equip"+SOCKETS[i],Rect2(36+i*58,554,50,50))
-		key.size = Vector2(50,50)
+		var key := _chip(_shell,"Equip"+SOCKETS[i],Rect2(36+i*65,554,60,50))
+		key.size = Vector2(60,50)
 		key.pressed.connect(func(): _bind(i,_picked))
 		_equip.append(key)
 	_bind_note = _label(_shell,"BindNote","MutedDark",Rect2(36,528,170,22),14,HORIZONTAL_ALIGNMENT_LEFT)
@@ -203,7 +203,9 @@ func _name_keys() -> void:
 	_bind_note.text = "Put on a button" if Controls.pad_active else "Put on a key"
 	for i in _equip.size():
 		_equip[i].text = Controls.label(Kit.Belt.SOCKET_KEYS[i])
-		_equip[i].add_theme_font_size_override("font_size",20 if _equip[i].text.length()<3 else 13)
+		var long: int = _equip[i].text.length()
+		_equip[i].add_theme_font_size_override("font_size",20 if long<3 else 13 if long<6 else 11)
+		_equip[i].size = Vector2(60,50)
 
 
 func controls_changed() -> void:
@@ -422,6 +424,15 @@ func _row(id: String) -> void:
 			_pointer = false
 			return
 		_ask(id,b))
+
+
+## The shoulder buttons turn the pages here as they do in Settings.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not is_visible_in_tree() or _closing or not _journey or not event.is_pressed() or event.is_echo():
+		return
+	if event.keycode in [KEY_PAGEUP,KEY_PAGEDOWN]:
+		_switch(not _abilities)
+		get_viewport().set_input_as_handled()
 
 
 static func _key_box() -> StyleBoxFlat:
@@ -781,6 +792,12 @@ func _fill(id: String) -> void:
 	var key := b.get_node("Key") as Label
 	key.text = item.key
 	key.visible = not key.text.is_empty()
+	# Other keys and buttons have longer names than Q, C and X.
+	key.size.x = 26.0 if key.text.length()<3 else 72.0
+	key.position.x = 356.0-key.size.x
+	_fit(key,15)
+	b.get_node("Name").size.x = minf(250.0,key.position.x-74.0) if key.visible else 250.0
+	_fit(b.get_node("Name"),20)
 	b.accessibility_name = item.spoken
 	b.accessibility_description = ("Bound to %s. "%item.key if item.key else "Not bound. ")+"Press 1, 2 or 3 to bind to %s, %s or %s." % [Controls.label(KEY_Q),Controls.label(KEY_C),Controls.label(KEY_X)] \
 			if _swappable(id) and item.level>0 else ""
@@ -1028,7 +1045,7 @@ func _read(id: String, k: Kit) -> Dictionary:
 					item.note = "Becomes the "+v.title()
 	if id=="find":
 		item.key = Controls.label(KEY_F) if level else ""
-		item.note = "Marks every scrap left for %d s, free each use"%FIND_SECONDS
+		item.note = "Press %s to mark every scrap that is left"%Controls.label(KEY_F)
 	elif _swappable(id) and level:
 		var slot := k.belt.slot_for(id)
 		item.key = Controls.label(Kit.Belt.SOCKET_KEYS[slot]) if slot>=0 else ""

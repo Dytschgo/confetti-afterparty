@@ -857,7 +857,11 @@ func _paint_ultra(c: Control, size: Vector2) -> void:
 	# Almost full must not pass for full: the last strip only fills when it is.
 	if not ready and not active:
 		level *= 0.82
-	c.draw_rect(Rect2(room.position.x, room.end.y - room.size.y * level, room.size.x, room.size.y * level), Color(accent, 0.48 if ready or active else 0.24))
+	c.draw_rect(Rect2(room.position.x, room.end.y - room.size.y * level, room.size.x, room.size.y * level), Color(accent, 0.48 if ready or active else 0.36))
+	if level > 0.0 and not ready:
+		# A bright edge shows how far it is.
+		var top := maxf(room.position.y, room.end.y - room.size.y * level - 1.0)
+		c.draw_rect(Rect2(room.position.x, top, room.size.x, 3.0), accent.lightened(0.35))
 	_icon(c, Rect2(well.position + Vector2(33, 7), Vector2(46, 46)), id, 1.0 if ready or active else 0.6)
 	_key(c, well.position + Vector2(8, 18), "X", ready)
 	var list: Array = _view.get("ultra_list", [])
@@ -873,9 +877,11 @@ func _paint_ultra(c: Control, size: Vector2) -> void:
 		var plate := Rect2(EDGE, EDGE + 52.0, width, 32.0)
 		_plate(c, "title", plate)
 		_say(c, plate, plate.position.x + 12.0, plate.get_center().y, title, 18, accent.lightened(0.35))
-	elif _name_time > 0.0:
-		# The name shows for a moment after a switch.
+	elif _name_time > 0.0 or bool(_view.get("ultra_early", false)):
+		# The name shows for a moment after a switch, the charge after an early X.
 		var words := str(_view.get("ultra_name", "")).capitalize()
+		if bool(_view.get("ultra_early", false)):
+			words = "%d%%  ·  Your hits charge it" % floori(100.0 * float(_view.get("ultra_charge", 0.0)))
 		var width := _wide(_bold, words, 16) + 24.0
 		var plate := Rect2(well.position.x, well.position.y - 34.0, width, 28.0)
 		_plate(c, "name", plate)

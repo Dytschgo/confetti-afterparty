@@ -19,10 +19,13 @@ void fragment() {
 	vec2 soft = 0.45 / vec2(textureSize(seen, 0));
 	vec3 room = 0.25 * (textureLod(seen, where + soft, 0.0).rgb + textureLod(seen, where - soft, 0.0).rgb
 			+ textureLod(seen, where + vec2(soft.x, -soft.y), 0.0).rgb + textureLod(seen, where + vec2(-soft.x, soft.y), 0.0).rgb);
-	// Clouded silver: warm above, where the lamps are, and dim below.
+	// Clouded silver: bright above, where the lamps are, and dim below.
 	float height = at.y + 0.5;
 	float cloud = 0.5 + 0.5 * sin(at.x * 5.0 + 2.2 * sin(at.y * 3.1)) * sin(at.y * 4.3 + 1.7);
-	vec3 clouded = mix(vec3(0.20, 0.17, 0.13), vec3(0.50, 0.42, 0.31), smoothstep(0.0, 1.0, height + 0.12 * cloud)) * light;
+	vec3 clouded = mix(vec3(0.13, 0.15, 0.17), vec3(0.38, 0.42, 0.44), smoothstep(0.0, 1.0, height + 0.12 * cloud)) * light;
+	// Two slanted gleams, so that it still reads as glass.
+	float slant = at.x + 0.42 * at.y;
+	clouded += vec3(0.13, 0.16, 0.18) * light * (smoothstep(0.10, 0.0, abs(slant + 0.10)) + 0.6 * smoothstep(0.035, 0.0, abs(slant - 0.10)));
 	// The silver has gone at the very edge.
 	vec2 rim = 0.5 - abs(at);
 	float worn = 1.0 - smoothstep(0.0, 0.055, min(rim.x * glass.x, rim.y * glass.y));

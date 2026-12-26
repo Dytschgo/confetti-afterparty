@@ -142,7 +142,8 @@ func _supports() -> void:
 				beam(top-Y*0.52,deck+X*s*1.06-Y*0.429,0.34,SLATE)
 				beam(top-Y*0.53-Z*0.173*z_side,deck+X*s*1.06-Y*0.54-Z*0.176*z_side,0.055,GILT)
 		var post_top := Vector3(-12.81,3.627,-0.50+z_side*3.53)
-		var support := _nearest_road(Vector3(-10.4,0,-0.5+z_side*4.9))
+		# Back along the bend: across the gate it would cross out the garage's name.
+		var support := _nearest_road(Vector3(-14.2,0,-0.5+z_side*4.9))
 		beam(post_top,support-Y*0.45,0.211,GOLD)
 	for side: float in [-1.0,1.0]:
 		beam(TOWER+Vector3(-0.841,3.768,side*0.426),_course(PI+side*0.38)-Y*0.448,0.215,SLATE)

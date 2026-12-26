@@ -232,6 +232,9 @@ func _draw_burst() -> void:
 		var reach := 137 + 48 * fmod(i * 0.732, 1.0)
 		var pos := CENTER + dir * (26 + reach * (1 - pow(1.0 - phase, 3))) + Vector2.DOWN * (64 * phase * phase)
 		var tint := Color(PALETTE[i % 4], minf(1.0, 2.2 * (1.0 - phase)))
+		# The line of advice under the dial stays free. The clam's card has none.
+		if turn_hint:
+			tint.a *= 1.0 - smoothstep(turn_hint.position.y - 34.0, turn_hint.position.y - 10.0, pos.y)
 		var half := dir.rotated(phase * 8) * (2.5 + absf(cos(phase * 9 + i)) * 5)
 		sparks.draw_line(pos - half, pos + half, tint, 3, true)
 

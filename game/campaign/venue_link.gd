@@ -703,6 +703,10 @@ func _job() -> Array:
 	if answer >= 0 and not g.hunt.at_frame(g.eye):
 		if answer == Show.BULLDOG and show.organ_hidden():
 			return ["Step to the opening: the organ wakes",Door.bearing.bind(g.eye,show.organ_spot()),false]
+		# Whoever looks into the hall sees two of the chandeliers. An arrow to the
+		# middle would only point into the pier between them.
+		if answer == 1 and -g.eye.global_basis.z.x < -0.7:
+			return [ANSWERS[answer][0],Callable(),false]
 		return [ANSWERS[answer][0],Door.bearing.bind(g.eye,ANSWERS[answer][1]),false]
 	# The player asked for this way with J. It stays until they are there.
 	if g.arcade and g.arcade.guiding():
@@ -843,16 +847,21 @@ func _floor_job() -> Array:
 func _next_title() -> String:
 	return "Confetti Works" if j.next_room()==Journey.Identity.END else j.title(j.next_room())
 
+const GAMES_HINT := "J  Way to the games"
 const WAY_HINT := "J  Show the way"
 var _way_goal := ""
 var _way_until := 0
 
 ## While the goal is a game, tell a new player once how to be led there.
 func way_hint(goal_text: String) -> String:
-	if not g.playing or not g.arcade or g.arcade.guiding() or goal_text!=g.arcade.game_goal() \
+	var beside := goal_text.begins_with("Clear the last")
+	if not g.playing or not g.arcade or g.arcade.guiding() or not (beside or goal_text==g.arcade.game_goal()) \
 			or goal_text.is_empty() or Options.learned(j.hotel.settings,"games"):
 		return ""
+	if beside:
+		# The number in it counts down. The hint keeps its ten seconds.
+		goal_text = "Clear the last"
 	if goal_text!=_way_goal:
 		_way_goal = goal_text
 		_way_until = Time.get_ticks_msec()+10000
-	return WAY_HINT if Time.get_ticks_msec()<_way_until else ""
+	return GAMES_HINT if beside and Time.get_ticks_msec()<_way_until else WAY_HINT if Time.get_ticks_msec()<_way_until else ""

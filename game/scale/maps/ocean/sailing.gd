@@ -193,8 +193,11 @@ func fraction() -> float:
 
 ## One line for the hall, once its games are won.
 func goal() -> String:
-	if rank() == OneTask.Rank.EVENT:
+	if _leaving():
 		return "Look out to sea: your liner sails"
+	# The belt, the crane and the tide work somewhere behind the player.
+	if gift.active():
+		return "Look: "+Gift.LINES[gift.site].left(1).to_lower()+Gift.LINES[gift.site].substr(1)
 	return "" if away or _after >= 0.0 else "Clean up: the liner sails when full"
 
 
@@ -207,11 +210,18 @@ func reporting() -> bool:
 ## Her departure has the word until she is out of sight. Then the exit has it.
 func rank() -> int:
 	# A gift on its way delays her by a moment. She has the word from the last piece.
-	return OneTask.Rank.EVENT if not away and _host.field.live_count == 0 else OneTask.Rank.JOB
+	return OneTask.Rank.EVENT if not away and (_host.field.live_count == 0 or gift.active()) else OneTask.Rank.JOB
+
+
+func _leaving() -> bool:
+	return not away and _host.field.live_count == 0
 
 
 func waypoint() -> Vector2:
-	return Vector2(_ship.global_position.x,_ship.global_position.z) if rank() == OneTask.Rank.EVENT and not _in_view() else Vector2.INF
+	if rank() != OneTask.Rank.EVENT:
+		return Vector2.INF
+	var at := _ship.global_position if _leaving() else gift_place(gift.site)
+	return Vector2.INF if _sees(at) else Vector2(at.x,at.z)
 
 
 func _rig() -> void:
@@ -533,9 +543,13 @@ func _depart(delta: float) -> void:
 
 
 func _in_view() -> bool:
+	return _sees(_ship.global_position)
+
+
+func _sees(place: Vector3) -> bool:
 	var eye: Node3D = _host.eye
 	var ahead := -eye.global_basis.z
-	var way := _ship.global_position-eye.global_position
+	var way := place-eye.global_position
 	return Vector2(ahead.x,ahead.z).normalized().dot(Vector2(way.x,way.z).normalized()) > VIEW
 
 

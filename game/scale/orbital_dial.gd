@@ -34,7 +34,7 @@ void fragment() {
 	// XII is lit last, by a clean floor.
 	float due = hour < 0.5 ? 12.0 : hour;
 	float lit = step(due/12.0,progress+0.0005);
-	vec3 c = mix(vec3(0.66,0.62,0.55),vec3(1.0,0.90,0.55),lit);
+	vec3 c = mix(vec3(0.86,0.83,0.76),vec3(1.0,0.86,0.42),lit);
 	ALBEDO = OUTPUT_IS_SRGB ? c : pow(c,vec3(2.2));
 }
 """
@@ -77,6 +77,15 @@ func setup(done: float, awake: bool, low: bool) -> void:
 	_marker = _put(face,part.DialStrike)
 	_big = _put(face,part.DialHand)
 	_big.position.z = 0.17
+	# It stands in front of a black sun, so its metal carries light of its own.
+	var hand := _big as MeshInstance3D
+	for i in hand.mesh.get_surface_count():
+		var metal := hand.mesh.surface_get_material(i).duplicate() as StandardMaterial3D
+		if not metal.emission_enabled or metal.emission_energy_multiplier < 1.0:
+			metal.emission_enabled = true
+			metal.emission = metal.albedo_color
+			metal.emission_energy_multiplier = 0.55
+		hand.set_surface_override_material(i,metal)
 	var flat := Node3D.new()
 	flat.rotation.x = -PI/2
 	add_child(flat)

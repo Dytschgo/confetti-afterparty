@@ -17,7 +17,7 @@ const ARRIVAL := Vector2(-8.76,9.3)
 const DOOR := Vector2(1.6,-10.5)
 ## Share of the hall still lying when the clock strikes: IIII at a third
 ## cleaned, VIII at two thirds. verify/focused/orbital_strikes.gd checks both.
-const TRIGGERS := [0.1047,0.0452]
+const TRIGGERS := [0.0924,0.0395]
 
 func count() -> int:
 	return 2
@@ -54,7 +54,8 @@ func _drift(p: Vector2, r: float) -> float:
 	bank *= lerpf(0.06,1.0,open)*lerpf(1.0,0.25,smoothstep(4.5,8.0,p.y)*smoothstep(11.0,8.0,absf(p.x)))
 	bank *= 1.0+0.12*smoothstep(6.5,12.0,absf(p.x))
 	var ripple := 0.05*sin(2.3*p.x+1.1*p.y)+0.04*cos(2.9*p.y-0.8*p.x)
-	return 0.24+ripple+1.4*bank
+	# The dial and its hands lie open: the floor is a clock from the first look.
+	return (0.24+ripple)*smoothstep(2.5,3.6,r)+1.4*bank
 
 func _strike(wave: int, p: Vector2, r: float) -> float:
 	var ring := ring_at(p)

@@ -47,6 +47,7 @@ class Item:
 	var glow: MeshInstance3D
 	var state := 0      # 0 waits, 1 flies to the nozzle, 2 gone
 	var grip := 0.0
+	var ring: MeshInstance3D
 	var size := 0.6
 	var age := 0.0
 	var from := Vector3.ZERO
@@ -123,7 +124,7 @@ func rehearse(on: bool) -> void:
 	if on:
 		position.y = -40.0
 		_ring(_put(_shell))
-		_put(_bottle)
+		_hold_ring(_put(_bottle))
 		_lay([Vector2(-1,5),Vector2(1,5)],true)
 		for i in items.size():
 			items[i].node.position = Vector3(i-0.5,0.3,5)
@@ -157,7 +158,7 @@ func begin(number: int) -> void:
 	match wave:
 		Front.EAST_TIDE:
 			for i in LANES.size():
-				_put(_bottle)
+				_hold_ring(_put(_bottle))
 			total = LANES.size()
 		Front.SPRING:
 			for p: Vector2 in SHELLS:
@@ -197,6 +198,42 @@ func _put(mesh: Mesh) -> Item:
 	add_child(item.node)
 	items.append(item)
 	return item
+
+const HOLD_RING := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_test_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+uniform float held = 0.0;
+
+void vertex() {
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+}
+
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	float r = length(p);
+	float line = smoothstep(0.76, 0.79, r) * (1.0 - smoothstep(0.95, 0.98, r));
+	float turn = fract(atan(p.x, -p.y) / TAU + 1.0);
+	ALBEDO = turn < held ? vec3(1.0, 0.72, 0.16) : vec3(0.03, 0.09, 0.13);
+	ALPHA = line * (turn < held ? 1.0 : 0.6);
+}
+"""
+static var _hold_shader: Shader
+
+## Fills while a bottle is held, so the short hold can be seen.
+func _hold_ring(item: Item) -> void:
+	if not _hold_shader:
+		_hold_shader = Shader.new()
+		_hold_shader.code = HOLD_RING
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE*0.85
+	item.ring = MeshInstance3D.new()
+	item.ring.mesh = quad
+	item.ring.material_override = ShaderMaterial.new()
+	item.ring.material_override.shader = _hold_shader
+	item.ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	item.ring.position.y = 0.04
+	item.ring.hide()
+	item.node.add_child(item.ring)
 
 ## The ring on the floor that takes a shell when it is walked through.
 func _ring(item: Item) -> void:
@@ -329,6 +366,9 @@ func _move(i: int, delta: float) -> void:
 	else:
 		item.grip = maxf(0.0,item.grip-delta*2.0)
 	var need := HOLD if wave == Front.EAST_TIDE else 0.05
+	if item.ring:
+		item.ring.visible = item.grip > 0.0
+		item.ring.material_override.set_shader_parameter("held",clampf(item.grip/need,0.0,1.0))
 	# It tugs before it lets go.
 	item.size = move_toward(item.size,1.0 if turn_now else 0.8,delta*2.5)
 	item.node.scale = Vector3.ONE*size*item.size*(1.0+0.22*clampf(item.grip/need,0.0,1.0))

@@ -498,10 +498,12 @@ func _cast_socket(id: String) -> void:
 	hud.refresh_belt(in_vehicle)
 
 
+const BRAKE_FIRST := "Brake to step off"
+
 func _vehicle() -> void:
 	if in_vehicle:
 		if absf(_drive) > 0.05:
-			_message("Brake to step off")
+			_message(BRAKE_FIRST)
 			return
 		in_vehicle = false
 		audio.collector_stop()
@@ -527,6 +529,10 @@ func _vehicle() -> void:
 	_look()
 
 
+## The goal's mill. Another one must be clearly nearer to take its place.
+var _target: Mill
+const SWITCH := 6.0
+
 func _nearest() -> Mill:
 	if carrying >= 0:
 		return world.factories[carrying]
@@ -539,6 +545,10 @@ func _nearest() -> Mill:
 		if d < distance:
 			best = site
 			distance = d
+	if _target and is_instance_valid(_target) and not _target.destroyed and not _target.armed and best:
+		if player_pos.distance_to(_target.threshold() + _target.outward()*2) < sqrt(distance) + SWITCH:
+			return _target
+	_target = best
 	return best
 
 
@@ -871,6 +881,9 @@ func _move(dt: float) -> void:
 		_drive = move_toward(_drive, 0.0 if braking else target, dt * (Ride.BRAKING if braking else Ride.ACCEL if target else 4.25))
 		_yaw -= steer * dt * 1.6 * clampf(_drive / 3.0, -1.0, 1.0)
 		_velocity = Vector3.FORWARD.rotated(Vector3.UP, _yaw) * _drive
+		# The advice is taken: the key line below says the rest.
+		if absf(_drive) <= 0.05 and _notice == BRAKE_FIRST:
+			_notice_end = minf(_notice_end, _clock)
 		world.brush.rotation.x -= dt * _drive * (0.2 if _reduced else 1.4)
 		audio.collector(dt, _drive / Ride.TOP_SPEED, throttle, _suction or _alt)
 	else:

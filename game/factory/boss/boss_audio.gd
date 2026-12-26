@@ -42,6 +42,8 @@ const CLEAR_DB := 3.5
 ## Nick's own weapon steps back further: bursts, hits and the beats of a reload
 ## are what covers the first moment of a warning.
 const WEAPON_CLEAR_DB := 9.0
+## And the band leaves a small gap, too short to hear as a dip.
+const MUSIC_CLEAR_DB := 2.5
 const WEAPON := [&"blast", &"burst", &"rift", &"hit_confirm", &"boss_hit", &"crit", &"bite", &"swing",
 	&"reload_latch", &"reload_eject", &"reload_slam", &"reload_rack", &"click"]
 ## A warning during held fire lifts itself over the gun as well: the shots are
@@ -186,8 +188,8 @@ func _mix_music() -> void:
 	var trim := -6.0 if _music.stream is AudioStreamWAV else -4.5
 	if _home >= 0.0:
 		trim = HOME_DB + linear_to_db(maxf(0.001, _home))
-	_music.volume_db = linear_to_db(maxf(_music_level, 0.00001)) + trim - _duck
-	_stinger.volume_db = linear_to_db(maxf(_music_level, 0.00001)) - 0.6 * _duck
+	_music.volume_db = linear_to_db(maxf(_music_level, 0.00001)) + trim - _duck - MUSIC_CLEAR_DB * _clear_mix
+	_stinger.volume_db = linear_to_db(maxf(_music_level, 0.00001)) - 0.6 * _duck - MUSIC_CLEAR_DB * _clear_mix
 
 ## A single trigger can layer Curtain Call, blast, hit and crit over an Ultra.
 ## Ride those tails together, including sounds already playing when a line starts.

@@ -174,7 +174,7 @@ func _whole_ladder() -> void:
 	shop.refresh()
 	t.check(shop._note.text=="Your bag has room for 7 of it","a nearly full bag limits the shot: "+shop._note.text)
 	k.donate(k.count)
-	t.check(_price("find")=="$45" and shop.fact("find").note.contains("8 s, free each use"),"Find costs $45 once and is free each use")
+	t.check(_price("find")=="$45" and shop.fact("find").note.contains("mark every scrap"),"Find costs $45 once and says how it is used")
 	for id: String in Kit.ABILITIES+Kit.SUPPLIES.slice(1):
 		if id=="motor":
 			_press("SuppliesTab")

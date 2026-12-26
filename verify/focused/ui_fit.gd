@@ -366,7 +366,7 @@ func _planted() -> void:
 	t.check("ShopBack crosses the header strip" in "\n".join(Fit.faults(shop, shop._shell, Shop.STRIP)), "a close button below its strip is caught")
 	shop._back.position.y -= 6
 	for key: Button in shop._equip:
-		key.size.x = 64
+		key.size.x = 72
 	t.check("EquipQ overlaps EquipC" in "\n".join(Fit.faults(shop, shop._shell, Shop.STRIP)), "overlapping key buttons are caught")
 	for key: Button in shop._equip:
 		key.size.x = 50

@@ -102,7 +102,7 @@ func _refresh() -> void:
 # A spent Q can have both a short inter-shot lockout and missing pulls.
 # Show the pulls while any are missing, since waiting alone won't charge it.
 static func readout(s: Dictionary) -> String:
-	if s.pulls_needed and s.seconds <= 1.0:
+	if s.pulls_needed:
 		return str(s.pulls_needed)
 	if s.active or s.seconds > 0:
 		var remaining: float = s.active_seconds if s.active else s.seconds
@@ -110,16 +110,16 @@ static func readout(s: Dictionary) -> String:
 	return "×2" if s.charges > 1 else ""
 
 ## The text setting counts here too, as far as a word fits its well.
-func _px(value: String, font_size: int) -> int:
+func _px(value: String, font_size: int, room := 44.0) -> int:
 	var font := get_theme_font("font","HudKey")
 	var px := roundi(font_size*Options.text)
-	while px > font_size and font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x > 44.0:
+	while px > font_size and font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x > room:
 		px -= 1
 	return px
 
-func _text(center: Vector2, value: String, font_size: int, color: Color) -> void:
+func _text(center: Vector2, value: String, font_size: int, color: Color, room := 44.0) -> void:
 	var font := get_theme_font("font","HudKey")
-	font_size = _px(value,font_size)
+	font_size = _px(value,font_size,room)
 	var w := font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
 	var baseline := (font.get_ascent(font_size)-font.get_descent(font_size))*0.5
 	var at := (center+Vector2(-w*0.5,baseline)).round()
@@ -206,7 +206,8 @@ func _draw() -> void:
 			_icon(i,center+Vector2(0,-5),Color(White,0.2))
 			_text(center+Vector2(0,-4),text,14,Color("d3dede"))
 			var pulls := "pull" if s.pulls_needed==1 else "pulls"
-			_text(center+Vector2(0,9),"%d %s" % [s.pulls_needed,pulls] if s.seconds > 1.0 else pulls,10,Color("b9cccc"))
+			# The ring is narrow this far down: one short word has room.
+			_text(center+Vector2(0,9),pulls,10,Color("b9cccc"),30.0)
 		else:
 			# Built like the running skill beside it: symbol above, seconds
 			# below, and a ring that fills until it is ready again.

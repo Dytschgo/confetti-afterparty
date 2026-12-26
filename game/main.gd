@@ -1478,11 +1478,12 @@ func _hotel_bearing() -> Vector2:
 			return PassageDoor.bearing(camera,Vector2(0.0,-2.6))
 	if fan_time > 0.0 or (journey and journey.kit.trying()) or ledger.unload_elapsed >= 0.0 or not finds.pending.is_empty() or near_door():
 		return Vector2.ZERO
-	if ledger.bag_full():
+	# A clean room leads out, as in every hall. The bag comes along.
+	if ledger.fields[ledger.room].left == 0:
+		return PassageDoor.bearing(camera, venue.door())
+	elif ledger.bag_full():
 		if not near_station():
 			return PassageDoor.bearing(camera, venue.station())
-	elif ledger.fields[ledger.room].left == 0:
-		return PassageDoor.bearing(camera, venue.door())
 	elif ledger.room == 0 and not ledger.level("vacuum") and ledger.cash >= Ledger.FIRST_TOOL_COST:
 		# The goal says to buy the vacuum, and B works anywhere.
 		return Vector2.ZERO
@@ -2002,7 +2003,7 @@ func objective_text() -> String:
 			return "B  ·  Buy the Lobby Vac"
 		if room_id == 0 and not ledger.level("vacuum"):
 			if lobby and not ledger.bag_full() and ledger.unload_elapsed < 0.0 and not lobby.goal().is_empty():
-				return lobby.goal()
+				return lobby.goal(true)
 			if ledger.bag_full() and ledger.cash == 0:
 				return "Sell it at the teal Cleanup Station"
 			return "Sell paper: the Lobby Vac  ·  $%d / $%d" % [ledger.cash, Ledger.FIRST_TOOL_COST]
@@ -2126,8 +2127,8 @@ func context_text() -> String:
 	if club and club.aiming() and fan_time <= 0.0:
 		return club.prompt()
 	if ledger.bag_full():
-		# The first time the goal line says it, with the way.
-		return "" if journey and _unsold() and ledger.room == 0 else SkillCast.BAG_FULL
+		# The first time the goal line says it, with the way. In a clean room the door is the goal.
+		return "" if journey and (ledger.fields[ledger.room].left == 0 or _unsold() and ledger.room == 0) else SkillCast.BAG_FULL
 	if journey and _dry_seconds >= 2.0 and ledger.fields[ledger.room].left > 0:
 		return "Aim closer to your feet" if _aim_missed else "Move to fresh paper"
 	if journey and (ledger.room>0 or journey.removed()>0):

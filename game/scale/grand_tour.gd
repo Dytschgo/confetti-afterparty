@@ -1529,11 +1529,21 @@ func _can_draw_paper() -> bool:
 		return false
 	return (journey != null and _inside_service()) or (tour.bin < tour.capacity() and not _unloading())
 
+## No skill works in the carriage. Its sockets would look ready there.
+func _stow_skills() -> void:
+	if _inside_service() and service.instruments:
+		pages.hud.relic_panel.hide()
+
 func _inside_service() -> bool:
 	return service != null and service.inside
 
 func _service_dock() -> bool:
 	var reach := 3.2 if tour != null and tour.stage == 8 else 2.3
+	# The Express has its sign beside the counter. E is written on it, so E works there.
+	if tour != null and tour.stage == 8 and not annex_retired and service_beacon and service_beacon.facing(eye):
+		var sign: Vector3 = service_beacon.aim_point()
+		if Vector2(eye.position.x-sign.x,eye.position.z-sign.z).length() < 3.2:
+			return true
 	return not annex_retired and Vector2(eye.position.x,eye.position.z-8.0).length() < reach
 
 ## Retired annexes hand over the relic once the third in-room game is won.
@@ -1700,7 +1710,9 @@ func _cross_service() -> void:
 		service.enter(eye,low)
 		# The greeting belongs to the hall. It does not follow into the carriage.
 		_audio.leave_hall()
-		_message(service.title+"   ·   "+_service_hint())
+		# In the carriage the goal line and the bar say it, and a notice would cover the signs.
+		if not (journey and service.instruments):
+			_message(service.title+"   ·   "+_service_hint())
 	_audio.board(service.inside and tour.stage == 8)
 	# Inside, the carriage says where to look. On the way out the platform is as he left it.
 	if journey:
@@ -2971,8 +2983,8 @@ func _stow_tool(delta: float) -> void:
 	# Move the entire rig so the hand and nozzle stay attached.
 	var lowered := _in_gallery() or _on_ice() or (_inside_service() and service.instruments)
 	var reading := false
-	# The bar's name stands behind the hand while its press is worked.
-	var pressing: bool = press != null and press.works != null and press.works.pressing >= 0 and not press.prompt(eye.position).is_empty()
+	# The bar's name stands behind the hand while its press is ready or worked.
+	var pressing: bool = press != null and press.works != null and not press.works.prompt(eye.position).is_empty()
 	if journey and not lowered and not _inside_service() and not ride.mounted and not _suction_down():
 		# Idle glass and plaque views get the same clearance as real
 		# interactions. Keep the pip full strength over reachable paper.
@@ -3251,6 +3263,7 @@ func _update_hud() -> void:
 	if link:
 		_sync_stowed()
 		pages.update_strip(playing,scan.visible,local_job,prize_in_view)
+		_stow_skills()
 		# The gold stars lie where captions usually stand.
 		pages.subtitles.set_aside(orbital_clock != null and not orbital_clock.awake)
 		_audio.caption_voices(pages.subtitles, playing)
@@ -3486,6 +3499,7 @@ func _update_hud() -> void:
 		hud.lane_panel.hide()
 		hud.relic_hint.hide()
 		pages.update_strip(playing,scan.visible,local_job,prize_in_view)
+		_stow_skills()
 		return
 	meters[0].value = streak * 25
 	meters[1].value = 100.0 * charge / (cost * (2 if tour.elite[2]>=2 else 1))

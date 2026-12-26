@@ -234,6 +234,11 @@ func tick(delta: float) -> void:
 		_waited += delta
 		if not _looks() and _waited < PATIENCE and not host.automated:
 			delta = 0.0
+	# The next hall waits a moment for whoever turned away or sells the last bag.
+	elif _rung > 0 and _rung < SIGNS.size() and age+delta > _rung*BEAT and not host.automated \
+			and (not _looks() or host._unloading()) and _waited < PATIENCE:
+		_waited += delta
+		delta = 0.0
 	# Close to the door the crown is hidden. The halls wait until it can be seen.
 	if _rung < SIGNS.size() and _apart() < 0.5 and not host.automated:
 		delta = 0.0
@@ -248,6 +253,7 @@ func tick(delta: float) -> void:
 		_draw(i,age-i*BEAT,settle)
 		if i >= _rung and age-i*BEAT > 0.0:
 			_rung = i+1
+			_waited = 0.0
 			if host.sound:
 				host.sound._play_world(&"hall_sign",CHIME,0.26,CHORD[i])
 	_paint_ice(settle)
