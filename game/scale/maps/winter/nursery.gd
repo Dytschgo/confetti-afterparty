@@ -3,6 +3,7 @@ extends RefCounted
 ## conservatory. All placements are fixed in room space, including the
 ## tilted blossoms under the tree. Nothing rotates towards the camera.
 const Craft = preload("res://game/scale/maps/winter/craft.gd")
+const Pour = preload("res://game/scale/maps/pour.gd")
 const PINES := preload("res://assets/props/rebuild/winter_pine_kit.glb")
 # Blooms, leaf clumps, ivy, lamps and stones (scripts/blender/polish_winter.py).
 # Every mesh has a Low twin and wears the shared vertex-colour finish.
@@ -109,6 +110,15 @@ func _pines(parent: Node3D, poses: Array) -> void:
 	grove.name = NAMES[FIR]
 	firs = grove
 	parent.add_child(grove)
+	var kit := PINES.instantiate()
+	# Leave the whole kit for melt_models. The grove shares its prepared meshes.
+	if parent.has_meta(Pour.PLAIN_BUILD):
+		parent.add_child(kit)
+		return
+	if _simple:
+		for tree in kit.find_children("Pine*","MeshInstance3D",true,false):
+			tree.free()
+	Pour.over(kit)
 	var near_poses: Array[Transform3D] = []
 	var distant_poses: Array[Transform3D] = []
 	for pose: Transform3D in poses:
@@ -116,21 +126,22 @@ func _pines(parent: Node3D, poses: Array) -> void:
 			distant_poses.append(pose)
 		else:
 			near_poses.append(pose)
-	_pine_batch(grove,near_poses,"Pine")
-	_pine_batch(grove,distant_poses,"DistantPine")
+	_pine_batch(grove,kit,near_poses,"Pine")
+	_pine_batch(grove,kit,distant_poses,"DistantPine")
+	kit.free()
 
 
-func _pine_batch(grove: Node3D, poses: Array[Transform3D], prefix: String) -> void:
+func _pine_batch(grove: Node3D, kit: Node, poses: Array[Transform3D], prefix: String) -> void:
 	if poses.is_empty():
 		return
-	var meshes := Craft.kit_meshes(PINES,prefix,HEIGHTS.size())
-	for variant in mini(meshes.size(),poses.size()):
+	for variant in mini(HEIGHTS.size(),poses.size()):
+		var tree := kit.find_child(prefix+str(variant),true,false) as MeshInstance3D
 		var instances := MultiMesh.new()
 		instances.transform_format = MultiMesh.TRANSFORM_3D
-		instances.mesh = meshes[variant]
-		instances.instance_count = ceili(float(poses.size()-variant)/meshes.size())
+		instances.mesh = tree.mesh
+		instances.instance_count = ceili(float(poses.size()-variant)/HEIGHTS.size())
 		var index := 0
-		for j in range(variant,poses.size(),meshes.size()):
+		for j in range(variant,poses.size(),HEIGHTS.size()):
 			var pose := poses[j]
 			pose.basis = pose.basis.scaled(Vector3.ONE/float(HEIGHTS[variant]))
 			instances.set_instance_transform(index,pose)

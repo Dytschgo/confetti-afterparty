@@ -2,7 +2,8 @@ extends Node3D
 ## Three pressure seals and a molten hotel key. The caller owns the mask,
 ## rewards and clock. Every effect freezes while the player inspects a find.
 
-const KEY_AT := Vector3(0,5.06,-9.25)
+const KEY_AT := Vector3(-0.13,5.0,-9.25)
+const KEY_SCALE := 0.64
 const BRASS := Color("ec9539")
 const EDGE := Color("ffe392")
 const STEEL := Color("39293d")
@@ -215,6 +216,7 @@ var _key: MeshInstance3D
 # The chains start on the key's shackles and end at the sheaves of the arch.
 const CHAIN_FOOT := 0.24
 const CHAIN_LENGTH := 2.0
+const EXTRA_CHAIN := 1.75
 var _chains: MeshInstance3D
 var _cast: Array[ShaderMaterial] = []
 var _metal := Shader.new()
@@ -417,10 +419,10 @@ func step(delta: float, _eye := Vector3.INF) -> void:
 		var drop := clampf((age-0.78)/0.30,0.0,1.0)
 		var impact := maxf(0.0,age-1.08)
 		var decay := exp(-5.8*impact)
-		_key.position.y = KEY_AT.y+0.47*(1.0-drop*drop)+0.12*absf(sin(16.0*impact))*decay
+		_key.position.y = 0.47*(1.0-drop*drop)+0.12*absf(sin(16.0*impact))*decay
 		_key.rotation.x = 0.0 if _low else -0.4*sin(13.0*impact)*decay
 		_chains.position.y = _key.position.y+CHAIN_FOOT
-		_chains.scale.y = (KEY_AT.y+CHAIN_FOOT+CHAIN_LENGTH-_chains.position.y)/CHAIN_LENGTH
+		_chains.scale.y = (CHAIN_LENGTH+EXTRA_CHAIN-_key.position.y)/CHAIN_LENGTH
 
 func _tick(i: int, paints: Array, delta: float) -> void:
 	var age: float = minf(4.0,_ages[i]+delta)
@@ -444,17 +446,24 @@ func _tick(i: int, paints: Array, delta: float) -> void:
 			(flash.material_override as ShaderMaterial).set_shader_parameter("age",age)
 
 func _casting() -> MeshInstance3D:
+	# Keep the drop and the chain lengths in the casting's own metres.
+	var hanger := Node3D.new()
+	hanger.position = KEY_AT
+	hanger.scale = Vector3.ONE*KEY_SCALE
+	add_child(hanger)
 	var model := CASTING.instantiate()
 	var node := model.find_child("NightKey",true,false) as MeshInstance3D
 	node.owner = null
-	node.reparent(self,false)
+	node.reparent(hanger,false)
 	var brackets := model.find_child("KeyBrackets",true,false) as MeshInstance3D
 	_chains = model.find_child("KeyChains",true,false)
 	for part: MeshInstance3D in [brackets,_chains]:
 		part.owner = null
-		part.reparent(self,false)
-		part.position = KEY_AT
+		part.reparent(hanger,false)
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# The bracket feet still reach back to the north arch.
+	brackets.position.y = EXTRA_CHAIN
+	brackets.scale.z = 1.0/KEY_SCALE
 	model.free()
 	var shader := Shader.new()
 	shader.code = MOLTEN
@@ -469,7 +478,6 @@ func _casting() -> MeshInstance3D:
 		paint.set_shader_parameter("glow",source.emission_energy_multiplier)
 		node.set_surface_override_material(i,paint)
 		_cast.append(paint)
-	node.position = KEY_AT
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return node
 
@@ -490,7 +498,7 @@ func _piece(mesh: Mesh, p: Vector3, key := false, glow := false) -> MeshInstance
 
 func _flash(p: Vector3, key: bool) -> void:
 	var quad := QuadMesh.new()
-	quad.size = Vector2(8.4,3.9) if key else Vector2.ONE*2.3
+	quad.size = Vector2(8.4,3.9)*KEY_SCALE if key else Vector2.ONE*2.3
 	var flare := _piece(quad,p,key,true)
 	flare.visible = false
 	if not key:

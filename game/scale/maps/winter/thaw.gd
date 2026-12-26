@@ -121,7 +121,7 @@ var winter := false
 var _low := false
 var _still := false
 var _paints: Array[ShaderMaterial] = []
-var _valley: Array[ShaderMaterial] = []
+var _valley := ShaderMaterial.new()
 var _crown: Array[ShaderMaterial] = []
 var _cascade: ShaderMaterial
 var _jets: Node3D
@@ -178,24 +178,13 @@ func adopt_tree(tree: Node3D) -> void:
 				_crown.append(paint)
 			part.set_surface_override_material(i,shared[own.resource_name])
 
-## Firs share one mesh per height. A copy keeps the imported one untouched.
+## Only the season belongs to the hall. The firs can share their meshes.
 func adopt_firs(grove: Node3D) -> void:
-	var shared := {}
+	_valley.shader = MEADOW
+	_valley.set_shader_parameter(&"sunlit",Color("3f7a4e"))
+	_valley.set_shader_parameter(&"shaded",Color("28594a"))
 	for trees: MultiMeshInstance3D in grove.get_children():
-		var mesh := trees.multimesh.mesh.duplicate() as Mesh
-		for i in mesh.get_surface_count():
-			var own := mesh.surface_get_material(i) as BaseMaterial3D
-			if not own or not own.resource_name in ["Fresh snow highlights","Blue shadow snow"]:
-				continue
-			if not shared.has(own.resource_name):
-				var paint := ShaderMaterial.new()
-				paint.shader = MEADOW
-				paint.set_shader_parameter(&"snow",own.albedo_color)
-				paint.set_shader_parameter(&"green",Color("3f7a4e") if own.resource_name.begins_with("Fresh") else Color("28594a"))
-				shared[own.resource_name] = paint
-				_valley.append(paint)
-			mesh.surface_set_material(i,shared[own.resource_name])
-		trees.multimesh.mesh = mesh
+		trees.material_override = _valley
 
 ## Models with their own materials get the snow as a second coat.
 func adopt(parts: Array) -> void:
@@ -334,8 +323,7 @@ func _write() -> void:
 			continue
 		paint.set_shader_parameter(&"warm",fronts)
 		paint.set_shader_parameter(&"season",season)
-	for paint in _valley:
-		paint.set_shader_parameter(&"season",season)
+	_valley.set_shader_parameter(&"season",season)
 	for paint in _crown:
 		paint.set_shader_parameter(&"bloom",maxf(crown,bud))
 	if _cascade:

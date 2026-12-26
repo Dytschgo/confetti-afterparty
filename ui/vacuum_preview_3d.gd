@@ -76,6 +76,12 @@ func _set_hover(on: bool) -> void:
 	queue_redraw()
 
 
+## Fill the viewport before the rest of the page gets its first picture.
+func warm() -> void:
+	if not is_visible_in_tree():
+		_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
 ## False when the model could not load; the host keeps its flat icon then.
 func available() -> bool:
 	return _ok

@@ -23,6 +23,7 @@ const DECK := 7.63
 const HIGH := 0.60
 const DEEP := -0.30
 const SAG := 1.7
+const REPORT := 4.5
 const QUARTERS := ["The liner is a quarter full","The liner is half full","The liner is nearly full"]
 
 # Seconds after the last scrap.
@@ -135,7 +136,7 @@ var _pause := 0.0
 var _clock := 0.0
 var _puff := 0.0
 var _quarter := 0
-var _report := 5.0
+var _report := REPORT
 var _told := 0
 var _done := 0
 var _dress := 0.0
@@ -324,7 +325,7 @@ func tick(delta: float) -> void:
 		_report = maxf(0.0,_report-delta)
 	if int(fraction()*4.0) > _told:
 		_told = int(fraction()*4.0)
-		_report = 4.5
+		_report = REPORT
 	_puff = maxf(0.0,_puff-delta*0.35)
 	load_shown = move_toward(load_shown,fraction(),delta*0.05+absf(fraction()-load_shown)*delta*0.6)
 	if _after < 0.0:
@@ -342,11 +343,20 @@ func tick(delta: float) -> void:
 	_smoke.set_shader_parameter("strength",clampf(0.12+0.40*load_shown+_puff+(0.35 if _after >= CAST_OFF else 0.0),0.0,1.0))
 
 
+# The half and three-quarter horns call the crane and tide. Winning a
+# game sends that load early. Only the baggage game runs the belt.
+static func calls(quarter: int) -> int:
+	return 0b110 if quarter >= 3 else 0b010 if quarter >= 2 else 0
+
+
 # A game counts from the moment the player is back on the floor.
 func _games() -> void:
 	if not _host.arcade or _host.arcade.active() or gift.active():
 		return
 	var mask: int = _host.arcade._mask
+	# Let the horn's report and any station sale finish before loading.
+	if _host.playing and not reporting() and not _host._unloading():
+		mask |= calls(_quarter)
 	for site in 3:
 		if mask & ~_done & (1<<site):
 			_done |= 1<<site

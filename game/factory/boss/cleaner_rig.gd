@@ -118,6 +118,7 @@ var _gun_size := 0.0
 var fold := 0.0
 
 var _built := false
+var _shadows_ready := false
 var _from_glb := false
 var _body: Node3D
 var _avatar: Node3D
@@ -303,6 +304,10 @@ func reset_pose() -> void:
 func step(delta: float) -> void:
 	if not _built:
 		return
+	if not _shadows_ready and not low_graphics:
+		_shadows_ready = true
+		# The host has chosen which of the large parts cast.
+		Meshes.shadows(_body)
 	_time += delta
 	if _action != IDLE:
 		_action_time += delta

@@ -61,6 +61,7 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, started:
 	_water.mesh = plane
 	_water.material_override = _ink(WATER,masks,rect)
 	(_water.material_override as ShaderMaterial).set_shader_parameter("simple",low)
+	await Card.beat("water")
 	_paper = MultiMeshInstance3D.new()
 	_paper.name = "TidePaper"
 	_paper.multimesh = _scraps(500 if low else 3200)
@@ -69,6 +70,7 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, started:
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		part.custom_aabb = AABB(Vector3(-13.2,-0.1,-11.2),Vector3(26.4,1.8,22.4))
 		add_child(part)
+	await Card.beat("tide paper")
 	for side: int in [-1,1]:
 		_spills.append(_sill(field.floor_area.outline,side))
 	if not low:
@@ -80,6 +82,7 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, started:
 		_lamp.light_energy = 0.0
 		_lamp.hide()
 		add_child(_lamp)
+	await Card.beat("spills")
 	add_child(errand)
 	errand.setup(host,low,calm)
 	errand.rehearse(true)

@@ -2,6 +2,7 @@ extends "res://game/scale/maps/neon/fabrication.gd"
 ## The roof is an open lattice. The skyline, elevated railway and seating
 ## are real parallax layers seen between the ribs, including on the returns.
 const GLASS = preload("res://game/scale/maps/neon/rail_glass.gdshader")
+const Pour = preload("res://game/scale/maps/pour.gd")
 const TOWERS := preload("res://assets/props/rebuild/neon_skyline_kit.glb")
 const SEATS := preload("res://assets/props/rebuild/neon_seats.glb")
 const Track = preload("res://game/scale/activities/neon/circuit_track.gd")
@@ -32,6 +33,12 @@ func assemble(parent: Node3D,simple: bool,rim: PackedVector2Array,box_seats: Pac
 		glow(parent,Vector3(14,3.8,-8.4),Color("71dcff"),6.4,1.45)
 
 func _city(skyline: MeshInstance3D) -> void:
+	var kit := TOWERS.instantiate()
+	# Show the sources to melt_models. At play time keep their distance levels.
+	if skyline.get_parent().has_meta(Pour.PLAIN_BUILD):
+		skyline.add_child(kit)
+		return
+	Pour.over(kit)
 	var count := 24 if low else 36
 	var track := Track.shared()
 	for tower in 7:
@@ -45,7 +52,20 @@ func _city(skyline: MeshInstance3D) -> void:
 			var at := Vector3(sin(a)*distance,-8.4,cos(a)*distance)
 			var size := 1.04+0.18*sin(i*7.5)+0.12*cos(i*2.44)
 			poses.append(Transform3D(Basis(Y,a+PI).scaled(Vector3.ONE*size),at))
-		mount_batch(skyline,TOWERS,poses,"Tower%d" % tower)
+		var part := kit.find_child("Tower%d" % tower,true,false) as MeshInstance3D
+		# Opposite towers in one box would always draw at full detail.
+		for start in range(0,poses.size(),2):
+			var row := MultiMesh.new()
+			row.transform_format = MultiMesh.TRANSFORM_3D
+			row.mesh = part.mesh
+			row.instance_count = mini(2,poses.size()-start)
+			for j in row.instance_count:
+				row.set_instance_transform(j,poses[start+j]*kit.transform*part.transform)
+			var buildings := MultiMeshInstance3D.new()
+			buildings.multimesh = row
+			buildings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			skyline.add_child(buildings)
+	kit.free()
 
 func _viaduct() -> void:
 	var count := 36

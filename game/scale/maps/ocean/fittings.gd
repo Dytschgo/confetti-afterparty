@@ -104,11 +104,17 @@ static func append_art(mesh: ArrayMesh, art: PackedScene, pose: Transform3D, var
 
 static func art_instance(host: Node3D, art: PackedScene, title: String, pose: Transform3D,
 		variant := "", layers := 1) -> MeshInstance3D:
-	var mesh := ArrayMesh.new()
-	append_art(mesh,art,pose,variant)
-	var part := MeshInstance3D.new()
+	# A free-standing prop keeps its imported distance levels and prepared paint.
+	var model := art.instantiate() as Node3D
+	var part := model as MeshInstance3D
+	if not part:
+		part = (model.find_child(variant,true,false) if variant else
+			model.find_children("*","MeshInstance3D",true,false)[0]) as MeshInstance3D
+		pose *= model.transform
+		part.get_parent().remove_child(part)
+		model.free()
 	part.name = title
-	part.mesh = mesh
+	part.transform = pose*part.transform
 	part.layers = layers
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	host.add_child(part)

@@ -198,9 +198,10 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, started:
 	_map_rings(started)
 	_build_rain()
 	_build_lights()
+	await Card.beat("orbit lights")
 	_build_motes()
 	if not _still:
-		_build_train()
+		await _build_train()
 	_sky = started*SKY_TURN if not _still else 0.0
 	_sky_goal = _sky
 	if _hall and _hall.has_method("turn_sky"):
@@ -345,6 +346,7 @@ func _build_train() -> void:
 	_train.name = "PlanetTrain"
 	var rows := [[Worlds.ICE,6.4,0.0,46.0],[Worlds.MOON,2.5,0.40,48.0],[Worlds.SUN,3.4,0.70,50.0]]
 	for row: Array in rows:
+		await Card.beat("planet")
 		var body: Node3D = _bodies.make(row[0],row[1],low or row[0] != Worlds.ICE)
 		var spoke := Node3D.new()
 		spoke.rotation.x = row[2]

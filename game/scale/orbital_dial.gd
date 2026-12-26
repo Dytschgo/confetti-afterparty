@@ -3,7 +3,7 @@ extends Node3D
 ## clock in the middle of the floor. One turn of the gold hand is the whole
 ## hall, so it reads as "how clean". The blue ring marks the next strike.
 const PARTS = preload("res://assets/props/rebuild/orbital_strike_clock.glb")
-const HUB := Vector3(4.34,5.24,-12.93)
+const Eclipse = preload("res://game/scale/maps/orbital/eclipse.gd")
 const TRACK := """
 shader_type spatial;
 render_mode unshaded, fog_disabled;
@@ -59,7 +59,8 @@ func setup(done: float, awake: bool, low: bool) -> void:
 		part[String(node.name)] = (node as MeshInstance3D).mesh
 	model.free()
 	var face := Node3D.new()
-	face.position = HUB
+	face.position = Eclipse.DIAL+Vector3.BACK*0.45*Eclipse.DIAL_SCALE
+	face.scale = Vector3.ONE*Eclipse.DIAL_SCALE
 	add_child(face)
 	_put(face,part.DialMedals)
 	var figures := _put(face,part.DialFigures)

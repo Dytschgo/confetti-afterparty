@@ -31,7 +31,12 @@ func build(host: Node3D, tunnel: Vector2, feet: Array, controls: Vector2) -> voi
 	var gantry := commit(host,"FreightGantry").mesh as ArrayMesh
 	append_art(gantry,GANTRY,Transform3D(Basis.IDENTITY,(left+right)*0.5),"Gantry")
 	_rail_origin = Vector3(controls.x,0,feet[0].y)
-	_travel = art_instance(host,GANTRY,"TravellingSpreader",Transform3D.IDENTITY,"TravellingGear")
+	_travel = MeshInstance3D.new()
+	_travel.name = "TravellingSpreader"
+	_travel.mesh = ArrayMesh.new()
+	_travel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	host.add_child(_travel)
+	append_art(_travel.mesh,GANTRY,Transform3D.IDENTITY,"TravellingGear")
 	_container(_travel.mesh as ArrayMesh,Y*4.51,Vector3(4.22,1.69,1.841),"Ochre")
 
 

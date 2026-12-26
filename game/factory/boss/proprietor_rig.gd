@@ -9,6 +9,7 @@ extends Node3D
 ## arms, so they float and gesture independently; the sleeves stretch only so
 ## far before the hand drifts free.
 
+const RigPaint = preload("res://game/factory/boss/rig_paint.gd")
 const Meshes = preload("res://game/factory/boss/boss_meshes.gd")
 const HEAD_SCENE := preload("res://game/factory/boss/assets/proprietor_head.glb")
 const BODY_SCENE := preload("res://game/factory/boss/assets/proprietor_body.glb")
@@ -75,6 +76,7 @@ var claw_charge := 0.0
 var claw_side := RIGHT
 
 var _built := false
+var _shadows_ready := false
 var _pose: StringName = &"idle"
 var _time := 0.0
 var _flash := 0.0
@@ -146,6 +148,7 @@ var _mat_knot: StandardMaterial3D
 var _mat_signet: StandardMaterial3D
 ## Blender material name (PR_*) -> the fight material that replaces it.
 var _glb_mats := {}
+var _paint: ShaderMaterial
 
 var _face_mesh: Node3D
 var _crown: Node3D
@@ -176,6 +179,7 @@ func build() -> void:
 	_built = true
 	_rng.seed = 5150
 	_make_materials()
+	_paint = RigPaint.make(_glb_mats, low_graphics)
 	_body = Node3D.new()
 	_body.name = "Body"
 	add_child(_body)
@@ -193,8 +197,6 @@ func build() -> void:
 	_build_flock()
 	_build_arcs()
 	_build_claw_lightning()
-	if not low_graphics:
-		_merge_shadows()
 	_finale_burst = _make_burst(180 if low_graphics else 700)
 	add_child(_finale_burst)
 	_build_key_lights()
@@ -384,6 +386,11 @@ func shatter_progress() -> float:
 func step(delta: float) -> void:
 	if not _built or not is_inside_tree():
 		return
+	if not _shadows_ready and not low_graphics:
+		_shadows_ready = true
+		# Wait for the host to turn off small casters. Turning off a
+		# shadows-only child would make the plain shape visible.
+		Meshes.shadows(self, _mat_shadow)
 	_time += delta
 	_flash = maxf(0.0, _flash - delta * 4.0)
 	_crit_flash = maxf(0.0, _crit_flash - delta * 2.5)
@@ -647,8 +654,9 @@ func _step_flecks(_delta: float) -> void:
 
 func _step_materials(_delta: float) -> void:
 	var phase_tint := 1.0 if _phase_two else 0.0
+	_paint.set_shader_parameter("flash", _flash)
 	_mat_mask.emission_energy_multiplier = 0.095 + _flash * 0.29
-	_mat_gold.emission_energy_multiplier = GOLD_GLOW + _flash * 1.6
+	_mat_gold.emission_energy_multiplier = GOLD_GLOW + _flash * RigPaint.GOLD_HIT
 	_mat_coat.emission_energy_multiplier = _flash * 0.28
 	var eye_color := Color(1.0, 0.62, 0.18).lerp(Color(0.85, 0.5, 1.0), phase_tint * 0.6).lerp(Color(1, 1, 0.95), eye_flare * 0.5)
 	_mat_eye.emission = eye_color
@@ -834,6 +842,8 @@ func _skin(node: Node) -> void:
 	var mi := node as MeshInstance3D
 	if mi == null or mi.mesh == null:
 		return
+	if mi.has_meta(&"rig_paint"):
+		mi.set_surface_override_material(0, _paint)
 	for i in mi.mesh.get_surface_count():
 		var src := mi.mesh.surface_get_material(i)
 		var key := src.resource_name.get_slice(".", 0) if src != null else ""
@@ -841,54 +851,6 @@ func _skin(node: Node) -> void:
 			mi.set_surface_override_material(i, _glb_mats[key])
 	if low_graphics:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-## A finger joint has five materials and was drawn five times for its shadow.
-## Its shadow now comes from one plain shape. The shape is an internal child, so
-## it moves, hides and shatters with its part and no search finds it.
-func _merge_shadows() -> void:
-	var shapes := {}
-	for node in _collect_meshes(self):
-		var part := node as MeshInstance3D
-		if part == null or part.mesh == null or part.mesh.get_surface_count() < 2 \
-				or part.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
-			continue
-		if not shapes.has(part.mesh):
-			shapes[part.mesh] = _shadow_shape(part)
-		var shade := MeshInstance3D.new()
-		shade.name = "Shade"
-		shade.mesh = shapes[part.mesh]
-		shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-		part.add_child(shade, false, Node.INTERNAL_MODE_BACK)
-		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-func _shadow_shape(part: MeshInstance3D) -> ArrayMesh:
-	var points := PackedVector3Array()
-	var order := PackedInt32Array()
-	var thin := false
-	for i in part.mesh.get_surface_count():
-		var surface := part.mesh.surface_get_arrays(i)
-		var corners: PackedVector3Array = surface[Mesh.ARRAY_VERTEX]
-		var first := points.size()
-		points.append_array(corners)
-		if surface[Mesh.ARRAY_INDEX] == null:
-			for k in corners.size():
-				order.append(first + k)
-		else:
-			for k: int in surface[Mesh.ARRAY_INDEX]:
-				order.append(first + k)
-		var paint := part.get_active_material(i) as BaseMaterial3D
-		thin = thin or (paint != null and paint.cull_mode == BaseMaterial3D.CULL_DISABLED)
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = points
-	arrays[Mesh.ARRAY_INDEX] = order
-	var shape := ArrayMesh.new()
-	shape.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var paint := StandardMaterial3D.new()
-	if thin:
-		paint.cull_mode = BaseMaterial3D.CULL_DISABLED
-	shape.surface_set_material(0, paint)
-	return shape
 
 func _part(root: Node, part: String) -> Node3D:
 	return root.find_child(part, true, false) as Node3D

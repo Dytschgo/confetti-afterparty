@@ -16,6 +16,19 @@ const FESTIVAL := [
 	Color(1.0, 0.52, 0.16), Color(0.66, 0.36, 1.0)
 ]
 
+## An internal shadow moves, hides and shatters with its part. One draw per
+## casting joint, however many paints it wears.
+static func shadows(model: Node3D, paint: Material = null) -> void:
+	for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		if not part.has_meta(&"rig_shadow") or part.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+			continue
+		var shade := MeshInstance3D.new()
+		shade.mesh = part.get_meta(&"rig_shadow")
+		shade.material_override = paint
+		shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		part.add_child(shade, false, Node.INTERNAL_MODE_BACK)
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
 static func lit(color: Color, metallic := 0.0, roughness := 0.6) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color

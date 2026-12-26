@@ -59,7 +59,8 @@ var _shot_context := {}
 var _shell := Panel.new()
 var _cash: Label
 var _pending: Label
-var _back := CloseButton.new()
+var build_in_steps := false
+var _back: CloseButton
 var _tabs: Array[Button] = []
 var _rows := {}
 var _facts := {}
@@ -81,7 +82,7 @@ var _icon: Control
 var _badge: Label
 var _peek: Button
 var _name: Label
-var _pips := Control.new()
+var _pips: Control
 var _stats: Array[RichTextLabel] = []
 var _captions: Array[Label] = []
 var _note: Label
@@ -115,7 +116,31 @@ func _ready() -> void:
 	_cash = _label(_shell,"ShopCash","InkHeading",STRIP,20,HORIZONTAL_ALIGNMENT_RIGHT)
 	_pending = _label(_shell,"Pending","InkDetail",STRIP,14,HORIZONTAL_ALIGNMENT_RIGHT)
 	_build_stage()
-	for id: String in ["service","vacuum"]+COLLECTION_ROWS+Array(Skills.plugin_ids())+["shock","overdrive","magnet","find","temper","riptide"]:
+	if not build_in_steps:
+		finish_page()
+
+
+## The equipment and skill rows load different sets of icons.
+func equipment_rows() -> void:
+	if _rows.is_empty():
+		if DisplayServer.get_name() != "headless":
+			var frame := _shell.get_node("Stage") as Control
+			_stage = SkillStage.new()
+			_place(frame,_stage,"SkillPreview",Rect2(Vector2.ONE*2,STAGE.size-Vector2.ONE*4))
+			frame.move_child(_stage,1 if _turntable else 0)
+			_stage.hide()
+		for id: String in ["service","vacuum"]+COLLECTION_ROWS:
+			_row(id)
+
+
+## An early visit finishes the page at once.
+func finish_page() -> void:
+	if _back:
+		return
+	_back = CloseButton.new()
+	_pips = Control.new()
+	equipment_rows()
+	for id: String in Array(Skills.plugin_ids())+["shock","overdrive","magnet","find","temper","riptide"]:
 		_row(id)
 	_build_details()
 	_place(_shell,_back,"ShopBack",Rect2(STRIP.end.x-34,STRIP.get_center().y-17,42,34))
@@ -137,9 +162,6 @@ func _build_stage() -> void:
 			_turntable = machine
 		else:
 			machine.free()
-		_stage = SkillStage.new()
-		_place(frame,_stage,"SkillPreview",inside)
-		_stage.hide()
 	_badge = _label(frame,"Badge","HudValue",Rect2(12,12,120,28),15)
 	_badge.add_theme_stylebox_override("normal",Quiet.chip_box(Color(P.GRAPHITE_DEEP,0.86),Color(P.STEEL,0.5)))
 	_peek = _chip(frame,"NextStage",Rect2(330,STAGE.size.y-46,178,34))
@@ -479,16 +501,23 @@ func warm_machine(journey: Journey) -> void:
 	if _turntable:
 		var kit := journey.kit
 		_turntable.show_machine(kit.machine(),mini(4,kit.level("motor")),journey.tour.skills,journey.has_star_finish())
+		_turntable.warm()
 
 
 ## Fills the page once and puts it away, before anybody asks for it.
-func rehearse(journey: Journey) -> void:
+func rehearse(journey: Journey, covered := false) -> void:
 	if visible:
 		return
 	var focus := get_viewport().gui_get_focus_owner()
 	set_block_signals(true)
+	var tint := modulate
+	if not covered:
+		modulate.a = 0.0
 	open_shop(journey)
+	# Let the labels draw and the preview fill its viewport once.
+	await RenderingServer.frame_post_draw
 	close_shop()
+	modulate = tint
 	set_block_signals(false)
 	if focus and focus.is_inside_tree():
 		focus.grab_focus()

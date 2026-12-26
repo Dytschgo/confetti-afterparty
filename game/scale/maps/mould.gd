@@ -7,6 +7,7 @@ extends Mesh
 ## builds the hall, and the card answers a thread only between two pictures.
 ## Pass of(mesh) to append_from: it gives exactly the same result.
 static var _kept := {}
+static var _partial := {} # Only the main thread reads a model in steps.
 static var _lock := Mutex.new()
 static var _held := false
 ## While the main thread serves (ui/room_card.gd), a building thread asks it
@@ -23,7 +24,7 @@ var _coarse: Array[Dictionary] = []
 var _distant := false
 
 ## `distant` also fetches the coarser versions an imported model shows far away.
-static func of(mesh: Mesh, distant := false) -> Mesh:
+static func of(mesh: Mesh, distant := false, until := 0) -> Mesh:
 	# Primitives are computed, not fetched.
 	if not mesh is ArrayMesh:
 		return mesh
@@ -53,11 +54,21 @@ static func of(mesh: Mesh, distant := false) -> Mesh:
 				return mould
 			OS.delay_usec(100)
 	# Never wait for the card with the lock held: the main thread may want it.
-	mould = new()
-	if distant:
-		mould._fetch_all(mesh)
+	if until and not distant:
+		# A court bay has nineteen surfaces. Share it only once all are in.
+		mould = _partial.get(mesh)
+		if not mould:
+			mould = new()
+		if not mould._fetch(mesh,until):
+			_partial[mesh] = mould
+			return null
+		_partial.erase(mesh)
 	else:
-		mould._fetch(mesh)
+		mould = new()
+		if distant:
+			mould._fetch_all(mesh)
+		else:
+			mould._fetch(mesh)
 	if log_models:
 		asked[[mesh.resource_path.get_slice("::",0),mesh.resource_name]] = true
 	_lock.lock()
@@ -89,13 +100,13 @@ static func note(mesh: ArrayMesh, surface: Array, paint: Material) -> void:
 	_lock.unlock()
 
 ## Main thread: fetches the model a building thread waits for, if any.
-static func serve() -> bool:
+static func serve(until := 0) -> bool:
 	_lock.lock()
 	var mesh: Mesh = _asked_for.pop_front()
 	var distant: bool = _afar.has(mesh)
 	_lock.unlock()
 	if mesh:
-		of(mesh,distant)
+		of(mesh,distant,until)
 	return mesh != null
 
 ## Between hold() and let_go() the models stay, over as many frames as it takes.
@@ -124,14 +135,18 @@ static func empty() -> void:
 	_lock.lock()
 	if not _held:
 		_kept.clear()
+		_partial.clear()
 		_asked_for.clear()
 		_afar.clear()
 	_lock.unlock()
 
-func _fetch(mesh: ArrayMesh) -> void:
-	for i in mesh.get_surface_count():
+func _fetch(mesh: ArrayMesh, until := 0) -> bool:
+	for i in range(_arrays.size(),mesh.get_surface_count()):
+		if until and Time.get_ticks_usec() >= until:
+			return false
 		_arrays.append(mesh.surface_get_arrays(i))
 		_kinds.append(mesh.surface_get_primitive_type(i))
+	return true
 
 ## One look at the card for the corners and the coarser versions together.
 func _fetch_all(mesh: ArrayMesh) -> void:

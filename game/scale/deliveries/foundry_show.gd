@@ -70,7 +70,9 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, started:
 	_steps = 3 if started > 0 or not host.forge else host.forge.count_lit()
 	_clean = host.field.live_count == 0
 	_build_crucible()
+	await Card.beat("pot")
 	_build_channel()
+	await Card.beat("crucible")
 	_build_fall()
 	_build_sun()
 	foley = Foley.new()

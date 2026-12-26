@@ -21,6 +21,7 @@ func build(host: Node3D, clock: Vector2, scales: Vector2, sorter: Vector2, backs
 	_lantern_roof()
 	commit(host,"EllipticalSkylight")
 	_gallery(host)
+	commit(host,"DeparturesBalcony")
 	for back: Vector2 in backs:
 		# The luggage wing gets the sculpted bell desk and cart inside the
 		# same solid 0.92 x 2.44 m footprint. The east pair stay upholstered.
@@ -28,7 +29,6 @@ func build(host: Node3D, clock: Vector2, scales: Vector2, sorter: Vector2, backs
 			_bell_desk(host,back)
 		else:
 			_booth_back(back)
-	commit(host,"DeparturesBalcony")
 	_quayside(host)
 	commit(host,"HarbourArches")
 	art_instance(host,PORTERS_SCALE,"PortersScale",Transform3D(Basis.IDENTITY,xyz(scales)))
@@ -205,6 +205,7 @@ func _gallery(host: Node3D) -> void:
 	_balcony(-10.62,10.65)
 	label(host,"BAGGAGE CLAIM",Vector3(-8.0,2.62,-0.143),1.40,EDGE,Basis.IDENTITY,0.20)
 	_mount(host,CAROUSEL,"BaggageCarousel",Transform3D(Basis.IDENTITY,Vector3(-13.50,0,8.00)))
+	commit(host,"LuggageGallery")
 	# The return and hotel doors are mounted at z=10.60. Leave the full
 	# casing and both fanlights bare in front of this continuous back wall.
 	frame = Transform3D(Basis(Y,PI),Vector3(0,0,11.01))
@@ -326,13 +327,16 @@ func _quayside(host: Node3D) -> void:
 	frame = Transform3D(Basis(Y,PI),Vector3(0,0,-11.76))
 	box(Y*2.04,Vector3(3.10,2.77,0.06),BRASS)
 	box(Y*2.04+Z*0.05,Vector3(2.98,2.65,0.06),INK)
-	label(host,"OCEAN TERMINAL",Vector3(0,3.00,0.099),2.62,WHITE)
+	var board := Node3D.new()
+	board.name = "TideBoard"
+	host.add_child(board)
+	label(board,"OCEAN TERMINAL",Vector3(0,3.00,0.099),2.62,WHITE)
 	for i in 4:
 		var h := 2.52-i*0.47
 		box(Vector3(0,h-0.21,0.09),Vector3(2.76,0.013,0.02),BRASS)
-		label(host,["PORT MAIL","BAGGAGE","EXPRESS","ISLAND"][i],
+		label(board,["PORT MAIL","BAGGAGE","EXPRESS","ISLAND"][i],
 			Vector3(-0.48,h,0.10),1.39,IVORY,Basis.IDENTITY,0.164)
-		label(host,["10.15","10.25","10.40","11.05"][i],
+		label(board,["10.15","10.25","10.40","11.05"][i],
 			Vector3(0.86,h,0.10),0.64,LAMP,Basis.IDENTITY,0.164)
 	frame = Transform3D.IDENTITY
 

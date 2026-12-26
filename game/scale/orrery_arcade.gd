@@ -21,9 +21,10 @@ func setup(site: int, replay: bool, low: bool, reduced: bool, room: Node3D = nul
 	add_child(_view)
 	_view.setup(game,low,reduced)
 	_view.position = Vector3.ZERO
-	if is_instance_valid(room) and site == Trials.Lab.ICE:
-		# Use the flight stage's own planet, stars and camera. The pavilion's
-		# arch and a live paper drift otherwise cover the entire left lane.
+	if is_instance_valid(room) and site != Trials.Lab.TWINS:
+		# Use the stage's own sky and camera. The pavilion's arch and a live
+		# paper drift otherwise cover the left lane of the flight, and the
+		# hall's own dark moon stands beside the one the player moves.
 		_view.position = Vector3.UP * 640.0
 	elif is_instance_valid(room):
 		_bind_room(room)
@@ -42,22 +43,18 @@ func setup(site: int, replay: bool, low: bool, reduced: bool, room: Node3D = nul
 
 
 func _bind_room(room: Node3D) -> void:
-	const ORIGINS := [Vector3(-8.9,3.4,-1.1),Vector3(4.34,5.24,-7.86),Vector3(18.5,4.55,-7.2)]
-	const YAW := [1.01,0.0,-PI/2]
-	const ZOOM := [0.51,0.43,0.48]
-	_view.transform = Transform3D(Basis(Vector3.UP,YAW[game.site]).scaled(Vector3.ONE*ZOOM[game.site]),ORIGINS[game.site])
+	_view.transform = Transform3D(Basis(Vector3.UP,-PI/2).scaled(Vector3.ONE*0.48),Vector3(18.5,4.55,-7.2))
 	for child in _view.get_children():
 		if child is MeshInstance3D and child.material_override == _view._sky:
 			child.hide()
 	# Keep the 3D lectern nameplate from overlapping the bottom-center TWINS HUD prompt.
-	if game.site == Trials.Lab.TWINS:
-		for child in room.get_children():
-			if child is Label3D and (child as Label3D).text == "TWINS" and child.visible:
-				child.hide()
-				tree_exiting.connect(func() -> void:
-					if is_instance_valid(child):
-						child.show()
-				, CONNECT_ONE_SHOT)
+	for child in room.get_children():
+		if child is Label3D and (child as Label3D).text == "TWINS" and child.visible:
+			child.hide()
+			tree_exiting.connect(func() -> void:
+				if is_instance_valid(child):
+					child.show()
+			, CONNECT_ONE_SHOT)
 
 func set_record_path(path: String) -> void:
 	if game.site != Trials.Lab.ICE or path.is_empty():

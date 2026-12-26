@@ -72,28 +72,55 @@ func _warm_shop() -> void:
 	var tree := get_tree()
 	await tree.process_frame
 	var script := await _read_script(tree, "res://ui/campaign_shop.gd")
-	if not is_inside_tree():
+	if not is_inside_tree() or Card.leaving(self,script):
 		return
 	await Card.turn(tree)
+	if not is_inside_tree() or Card.leaving(self,script):
+		return
 	_ensure_shop(script)
 	await Card.turn(tree)
-	if not shop.visible:
+	if _gone():
+		return
+	shop.equipment_rows()
+	await Card.turn(tree)
+	if _gone():
+		return
+	# The first set of skill icons can take longer than the whole page.
+	var since := Time.get_ticks_usec()
+	for id: String in Skills.plugin_ids():
+		Skills.icon_texture(id)
+		if Time.get_ticks_usec()-since > Card.SLICE_USEC:
+			await Card.turn(tree)
+			since = Time.get_ticks_usec()
+	if _gone():
+		return
+	shop.finish_page()
+	await Card.turn(tree)
+	if not _gone() and not shop.visible:
 		shop.warm_machine(game)
 		await Card.turn(tree)
-		if is_inside_tree() and mode.is_empty():
-			shop.rehearse(game)
-	if not is_inside_tree():
+		if not _gone() and mode.is_empty():
+			await shop.rehearse(game,Card.covered())
+			# Let that draw finish before the hall reads meshes back.
+			await Card.turn(tree)
+	if _gone():
 		return
 	_prefetch_affordable()
 	# The first Esc took a tenth of a second for the same reason.
 	script = await _read_script(tree, "res://ui/campaign_menus.gd")
-	if not is_inside_tree():
+	if _gone():
 		return
 	await Card.turn(tree)
+	if _gone():
+		return
 	_ensure_menus(script)
 	await Card.turn(tree)
-	if is_inside_tree() and mode.is_empty():
+	if not _gone() and mode.is_empty():
 		menus.rehearse(game)
+
+
+func _gone() -> bool:
+	return not is_inside_tree() or Card.leaving(self)
 
 
 ## Reads a page's script beside the picture. In one go it took 0.15 s.
@@ -123,10 +150,13 @@ func _ensure_menus(script: Script = null) -> void:
 
 func _ensure_shop(script: Script = null) -> void:
 	if shop != null:
+		shop.finish_page()
 		return
+	var warming := script != null
 	if not script:
 		script = load("res://ui/campaign_shop.gd")
 	shop = script.new()
+	shop.build_in_steps = warming
 	shop.first_tool_help = first_tool_help
 	shop.theme = controls.theme
 	controls.add_child(shop)

@@ -1,6 +1,7 @@
 extends Node3D
 ## What the player sees and hears of a delivery. The base version is a plain
 ## shower of paper. Each hall extends it with its own machine or weather.
+const Card = preload("res://ui/room_card.gd")
 const HALLS := {
 	3: preload("res://game/scale/deliveries/neon_show.gd"),
 	4: preload("res://game/scale/deliveries/orbital_show.gd"),

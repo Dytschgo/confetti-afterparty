@@ -35,6 +35,7 @@ const RIM := [
 	Vector2(13.10,0.15), Vector2(13.10,10.28),
 ]
 
+var _board: Node3D
 var _hall: Departures
 var _yard: Freight
 var _island: Island
@@ -120,6 +121,7 @@ func build(low: bool, reduced: bool) -> void:
 	Harbour.new(low).build(self,plan.outline,plan.islands,CLOCK,Departures.EAST_POSTS,_still)
 	_hall = Departures.new(low)
 	_hall.build(self,CLOCK,SCALE,SORTER,BACKS)
+	_board = get_node("TideBoard")
 	_yard = Freight.new(low)
 	_yard.build(self,TUNNEL,FEET,CRANE)
 	_island = Island.new(low)
@@ -144,6 +146,12 @@ func _pool(at: Vector3, tint: Color, reach: float, power: float) -> void:
 	lamp.omni_attenuation = 0.92
 	add_child(lamp)
 
+
+# The nine single-sided labels all face the quay.
+func _process(_delta: float) -> void:
+	var eye := get_viewport().get_camera_3d()
+	if eye and _board:
+		_board.visible = to_local(eye.global_position).z < -11.76
 
 func advance(seconds: float) -> void:
 	if _still and seconds!=0.0:

@@ -3,6 +3,7 @@ extends "res://verify/focused/orbital_pace.gd"
 ## of orbital_pace.gd. A model, not a playtest: compare runs.
 ##   godot --headless --audio-driver Dummy --path . --script res://verify/focused/ocean_pace.gd -- [--gifts] [--hand=0.62] [--seed=7]
 ## --gifts plays each harbour game after a few bags and lets it clear its stretch.
+const Sailing := preload("res://game/scale/maps/ocean/sailing.gd")
 const Gift := preload("res://game/scale/maps/ocean/harbour_gift.gd")
 const Layout := preload("res://game/scale/maps/ocean/layout.gd")
 ## Where the player leaves the floor for each game, as a share cleared.
@@ -42,20 +43,34 @@ func _play() -> void:
 	var dt := 0.05
 	var dry := 0
 	var won := 0
+	var loaded := 0
+	var quarter := 0
+	var report_until := 0.0
 	while field.live_count and t < 900.0:
 		t += dt
-		if gifts and won < 3 and field.live_count <= field.total*(1.0-PLAYED[won]):
+		var aboard := int((1.0-float(field.live_count)/field.total)*4.0)
+		if aboard > quarter:
+			quarter = aboard
+			report_until = t+Sailing.REPORT
+		var due := Sailing.calls(quarter) if t >= report_until else 0
+		var play: bool = gifts and won < 3 and field.live_count <= field.total*(1.0-PLAYED[won])
+		if play:
 			var stand: Vector2 = Layout.landmarks()["site_%d" % won]
 			_skip(p.distance_to(stand)*1.25/kit.sprint_mps()+1.5)
 			p = stand
+			due |= 1 << won
+			won += 1
+		for site in 3:
+			if not (due & ~loaded & (1 << site)):
+				continue
+			loaded |= 1 << site
 			var columns := PackedInt32Array()
 			for c in field.cell_count:
-				if Gift.turn(won,field.centers[c]) >= 0.0:
+				if Gift.turn(site,field.centers[c]) >= 0.0:
 					columns.append(c)
 			var pieces := field.lift(columns)
 			kit.sell_direct(pieces)
-			marks.append("game%d=%.2f(%dk)" % [won+1,t/60.0,pieces/1000])
-			won += 1
+			marks.append("%s%d=%.2f(%dk)" % ["game" if play else "horn",site+1,t/60.0,pieces/1000])
 			target = Vector2.INF
 		if kit.count >= kit.capacity():
 			_skip(maxf(0.0,p.distance_to(Vector2(0,8.6))-Station.RANGE)/kit.sprint_mps()+kit.unload_seconds()+0.8)

@@ -8,7 +8,8 @@ const DOME = preload("res://assets/props/rebuild/orbital_dome.glb")
 const LIBRARY = preload("res://assets/props/rebuild/orbital_library.glb")
 const CRANK = preload("res://assets/props/rebuild/orbital_crank.glb")
 const RAILING = preload("res://assets/props/rebuild/orbital_balustrade.glb")
-const DIAL := Vector3(4.34,5.24,-13.38)
+const DIAL := Vector3(7.26,5.68,-13.38)
+const DIAL_SCALE := 0.64
 const AXES := Basis(Vector3.RIGHT,Vector3.BACK,Vector3.DOWN)
 const WOOD := Color("592f3022")
 const CEDAR := Color("92514722")
@@ -38,12 +39,18 @@ func build(kit: Metal, low: bool) -> void:
 	_kit = kit
 	_low = low
 	_rotunda()
-	_ephemeris()
+	_gear(Vector3(7.20,1.24,-12),0.64,18)
+	_gear(Vector3(8.37,2.20,-12),0.86,24)
+	_gear(Vector3(8.45,0.84,-12),0.50,14)
+	# The moon's crank stands on a fluted extension above the shelf.
+	var foot := DIAL+Vector3(-1.90,-5.24,2.23)*DIAL_SCALE
+	_kit.post(Vector3(foot.x,0,foot.z),foot.y,0.17,Metal.ENAMEL)
 	_kit.attach(self,&"CopperRotunda")
+	_ephemeris()
 	_model(DOME)
 	_model(LIBRARY)
 	_planets()
-	_kit.accent(self,Vector3(4.6,5.35,-10.2),Color("ff9240"),6.8,2.4)
+	_kit.accent(self,DIAL+Vector3.BACK*2.2,Color("ff9240"),6.8,2.4)
 	_kit = null
 
 func advance(seconds: float) -> void:
@@ -91,17 +98,21 @@ func _rotunda() -> void:
 	_kit.box(Vector3(0,1.961,-11.681),Vector3(3.82,3.952,.17),WOOD)
 
 func _ephemeris() -> void:
+	var dial := Node3D.new()
+	dial.position = DIAL
+	dial.scale = Vector3.ONE*DIAL_SCALE
+	add_child(dial)
 	# The lacquer disc, inset constellations and an external tooth ring
 	# are all modelled in front of the vault, behind the eclipse sphere.
-	_kit.turn(DIAL,[Vector2(0,-0.39),Vector2(4.54,-0.39),Vector2(4.54,0.02),
+	_kit.turn(Vector3.ZERO,[Vector2(0,-0.39),Vector2(4.54,-0.39),Vector2(4.54,0.02),
 		Vector2(4.44,0.12),Vector2(0,0.12)],[Metal.INK,Metal.COPPER,Metal.BRASS,Metal.NIGHT],80,AXES)
 	for mark: Vector2 in [Vector2(4.38,0.14),Vector2(4.08,0.055),Vector2(3.62,0.054),
 			Vector2(3.00,0.026),Vector2(2.18,0.042)]:
-		_kit.ring(DIAL+Vector3.BACK*0.16,mark.x,mark.y,0.135,Metal.BRASS,AXES,80)
+		_kit.ring(Vector3.BACK*0.16,mark.x,mark.y,0.135,Metal.BRASS,AXES,80)
 	for i in 72:
 		var frame := AXES*Basis(Vector3.UP,TAU*i/72)
-		var face := DIAL+Vector3.BACK*0.136
-		_kit.box(DIAL+frame.x*4.60,Vector3(0.29,0.36,0.211),Metal.BRASS,frame)
+		var face := Vector3.BACK*0.136
+		_kit.box(frame.x*4.60,Vector3(0.29,0.36,0.211),Metal.BRASS,frame)
 		_kit.panel(face+frame.x*4.20,frame.x*0.068,-frame.z*0.019,Metal.EDGE)
 		if i%3 == 0:
 			_kit.panel(face+frame.x*2.84,frame.x*0.78,-frame.z*0.013,Metal.BRASS)
@@ -122,17 +133,15 @@ func _ephemeris() -> void:
 	annulus.mesh = plate
 	annulus.material_override = material
 	annulus.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	annulus.position = DIAL+Vector3(0.11,0.055,0.302)
-	add_child(annulus)
+	annulus.position = Vector3(0.11,0.055,0.302)
+	dial.add_child(annulus)
 	var moon := Worlds.new().make(Worlds.MOON,1.637,_low)
 	moon.name = "EclipsingMoon"
-	moon.position = DIAL+Vector3(-0.14,-0.083,0.54)
-	add_child(moon)
-	var crank := DIAL+Vector3(-0.14,-0.42,2.23)
-	_kit.cast(self,"EclipseCrank",Metal.meshes(CRANK)["EclipseCrank"],Transform3D(Basis.IDENTITY,crank))
-	_gear(Vector3(7.02,1.69,-12),0.76,18)
-	_gear(Vector3(8.41,2.83,-12),1.02,24)
-	_gear(Vector3(8.51,1.21,-12),0.59,14)
+	moon.position = Vector3(-0.14,-0.083,0.54)
+	dial.add_child(moon)
+	var crank := Vector3(-0.14,-0.42,2.23)
+	_kit.cast(dial,"EclipseCrank",Metal.meshes(CRANK)["EclipseCrank"],Transform3D(Basis.IDENTITY,crank))
+	_kit.attach(dial,&"EclipsePlate")
 
 func _gear(hub: Vector3, radius: float, teeth: int) -> void:
 	_kit.ring(hub,radius*0.88,radius*0.157,0.146,Metal.BRASS,AXES,teeth*2)

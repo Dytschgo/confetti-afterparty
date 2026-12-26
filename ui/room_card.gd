@@ -58,6 +58,8 @@ static var _meshes: Array[Mesh] = []
 
 var _face: Control
 var _held: Node
+var _leaving: Node
+var _page: Script
 var _since := 0
 var _taken := -1 # This picture belongs to a step from elsewhere.
 var _progress := 0.0
@@ -118,9 +120,22 @@ static func beat(label: String, now := false) -> void:
 ## ready behind the card. The building of the room skips that picture: both in
 ## one made the card stand still for a tenth of a second.
 static func turn(tree: SceneTree) -> void:
-	if live:
+	if live and not is_instance_valid(live._leaving):
 		live._taken = Engine.get_process_frames() + 1
 	await tree.process_frame
+
+
+## Pass the script on without building another page in the departing room.
+static func leaving(page: Node, script: Script = null) -> bool:
+	if live and is_instance_valid(live._leaving) and live._leaving.is_ancestor_of(page):
+		if script:
+			live._page = script
+		return true
+	return false
+
+
+static func covered() -> bool:
+	return live and live._face.modulate.a == 1.0
 
 
 ## The room builds itself in steps from here. Nothing in it runs until then.
@@ -142,8 +157,8 @@ static func busy() -> bool:
 	return live != null
 
 
-## Runs pure calculation beside the picture. Without a card it simply runs.
-static func aside(work: Callable) -> void:
+## Builds off the tree beside the picture. Without a card it simply runs.
+static func aside(work: Callable, draw_between := false) -> void:
 	if live == null:
 		work.call()
 		return
@@ -155,8 +170,13 @@ static func aside(work: Callable) -> void:
 	while not WorkerThreadPool.is_task_completed(task):
 		# The renderer answers a building thread only between frames. Give it
 		# most of each frame, or a hall with many meshes waits for hundreds.
-		if Time.get_ticks_usec() - live._since < SLICE_USEC:
-			if not Mould.serve() and not _fetch_next():
+		# A few expensive shaders do better with a draw between requests.
+		if draw_between:
+			Mould.serve()
+			await live._draw_once()
+		elif Time.get_ticks_usec() - live._since < SLICE_USEC:
+			var until: int = live._since + 2 * SLICE_USEC
+			if not Mould.serve(until) and not _fetch_next(until):
 				RenderingServer.force_sync()
 				OS.delay_usec(60)
 		else:
@@ -176,7 +196,7 @@ static func models(room: int) -> void:
 
 
 ## Fetches one listed model. False when there is nothing left to fetch.
-static func _fetch_next() -> bool:
+static func _fetch_next(until: int) -> bool:
 	if _meshes.is_empty():
 		if _files.is_empty():
 			return false
@@ -190,7 +210,8 @@ static func _fetch_next() -> bool:
 				if mesh and mesh.resource_name in _wanted[path]:
 					_meshes.append(mesh)
 		return true
-	Mould.of(_meshes.pop_front())
+	if Mould.of(_meshes.front(),false,until):
+		_meshes.pop_front()
 	return true
 
 
@@ -284,7 +305,8 @@ func _ready() -> void:
 
 func _draw_once() -> void:
 	await get_tree().process_frame
-	while Engine.get_process_frames() == _taken:
+	# A page can already have booked the following picture too.
+	while Engine.get_process_frames() <= _taken:
 		await get_tree().process_frame
 	_since = Time.get_ticks_usec()
 
@@ -333,6 +355,7 @@ func _change(path: String, room: int) -> void:
 	var tree := get_tree()
 	_show(room)
 	var old := tree.current_scene
+	_leaving = old
 	if old:
 		old.process_mode = Node.PROCESS_MODE_DISABLED
 	await _fade(1.0, 0.16)

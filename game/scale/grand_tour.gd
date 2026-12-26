@@ -553,11 +553,11 @@ func _load_stage(clear_platform := false) -> void:
 				room.add_child(sailing)
 				sailing.setup(self,low,_calm_effects())
 				ship.paper_burst.connect(sailing.greet)
-	await Card.beat("doors")
+	await Card.beat("doors",tour.stage in [4,6])
 	if tour.stage == 4:
 		orbital_clock = OrbitalClock.new()
+		await Card.aside(orbital_clock.setup.bind(field,low),true)
 		room.add_child(orbital_clock)
-		orbital_clock.setup(field,low)
 		if service:
 			orbital_clock.link(field,service.claimed)
 	elif tour.stage == 5:
@@ -567,6 +567,12 @@ func _load_stage(clear_platform := false) -> void:
 		if field.towers:
 			aurora_show.curtain.position.y = 2.5
 		if journey and journey.collection:
+			if Card.live:
+				# The first use of each of the finale's four shaders takes a turn.
+				const Finale = AuroraShow.Farewell
+				for shader: Shader in [Finale.LIGHT,Finale.HAZE,Finale.WASH,Finale.WAY]:
+					await Card.beat("curtain")
+					shader.get_rid()
 			aurora_show.prepare_finale(self,_calm_effects())
 		polar = Polar.new()
 		room.add_child(polar)
@@ -577,8 +583,9 @@ func _load_stage(clear_platform := false) -> void:
 		if plates.available_mask == 7:
 			forge = plates
 			forge_show = ForgeShow.new()
+			# Finish all three seals before the pins start following the camera.
+			await Card.aside(forge_show.setup.bind(field,Forge.SITES,forge.mask,low,forge),true)
 			room.add_child(forge_show)
-			forge_show.setup(field,Forge.SITES,forge.mask,low,forge)
 			# Only the separate earned playtest has this marker. The mask is
 			# recovered from the saved field, including during a shutter lift.
 			if not origin_path.is_empty() and FileAccess.file_exists(origin_path.path_join("foundry-bays.opt-in")):
@@ -619,7 +626,7 @@ func _load_stage(clear_platform := false) -> void:
 			await Card.aside(func() -> void: pile.set_meta(&"survey",show_script.survey(pile)))
 		deliveries = Deliveries.new()
 		room.add_child(deliveries)
-		deliveries.setup(self,low,_calm_effects() if journey else low)
+		await deliveries.setup(self,low,_calm_effects() if journey else low)
 	if annex_retired and tour.stage == 7:
 		await Card.beat("tide",true)
 		tidal_crossing = TidalCrossing.new()
@@ -650,19 +657,12 @@ func _load_stage(clear_platform := false) -> void:
 			press.tick(0,eye.position)
 	eye.current = true
 	await Card.beat("entry",true)
-	if Card.live:
-		# The first look at a thing brings it to the graphics card. Look round once
-		# behind the room card, or the player's first turn waits for all of it.
-		var ahead := eye.rotation
-		for quarter in [1,2,3]:
-			eye.rotation = Vector3(0.0,ahead.y+quarter*PI*0.5,0.0)
-			await Card.beat("look",true)
-		eye.rotation = ahead
+	# The card looks round all six ways once the collector is in place.
 	if _collector_hall():
 		var heading := PI*0.5 if tour.stage == Plan.AURORA else 0.0
 		if ride.setup(Plan.park(tour.stage),heading,_ride_space) or ride.setup(Vector2(0,8),0,_ride_space):
-			_sync_parked()
-	await Card.beat("ride",true)
+			await _sync_parked()
+	await Card.beat("ride")
 	_audio.enter_room(tour, int(arcade._mask) if arcade else 0, express_playtest)
 	await Card.beat("voice",true)
 	ready_to_save = true
@@ -2640,8 +2640,8 @@ func _sync_parked() -> void:
 		if not _collector_hall():
 			return
 		parked_collector = ParkedCollector.new()
+		await Card.aside(parked_collector.setup.bind(low))
 		room.add_child(parked_collector)
-		parked_collector.setup(low)
 	parked_collector.sync(ride.pos,ride.yaw,field.footing(ride.pos),ride.mounted,eye.position,field)
 
 func _toggle_ride() -> void:

@@ -12,7 +12,7 @@ func setup(tour_host: Node3D, low: bool, calm: bool) -> void:
 	host = tour_host
 	show_node = Show.of(host.tour.stage)
 	add_child(show_node)
-	show_node.setup(host, low, calm, host.field.released)
+	await show_node.setup(host, low, calm, host.field.released)
 
 func active() -> bool:
 	return wave >= 0
