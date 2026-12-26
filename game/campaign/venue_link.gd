@@ -189,7 +189,8 @@ func action(id: String, value: Variant = null) -> void:
 				var settings: Dictionary = j.hotel.settings
 				get_tree().set_meta("factory_launch", {
 					"mode": "valley",
-					"low": g.low,
+					# Changed in this hall's settings, it counts from the next place on.
+					"low": bool(settings.get("low_graphics", g.low)),
 					"reduced": bool(settings.get("reduce_motion", false)),
 					"volume": float(settings.get("volume", 0.75)),
 					"sensitivity": float(settings.get("sensitivity", 1.0)),
@@ -823,7 +824,7 @@ func _floor_job() -> Array:
 	elif g.aurora_show and g.aurora_show.tier<g.aurora_show.STEPS.size():
 		text = g.aurora_show.goal(g.field.waves > 0)
 	elif g.forge and g.forge.mask != 7:
-		text = "Clear the diamonds: Shockwave +1 m   ·   %d/3" % g.forge.count_lit()
+		text = "Clear the diamonds: aimed skills +1 m   ·   %d/3" % g.forge.count_lit()
 	elif g.sailing and g.sailing.reporting() and g.sailing.goal():
 		text = g.sailing.goal()
 	elif g.arcade and g.arcade.forge_goal():

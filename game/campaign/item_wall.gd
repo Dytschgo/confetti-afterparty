@@ -10,7 +10,7 @@ const CROWN := "proprietor_crown"
 const CROWN_AT := Vector3(0,3.79,0.055)
 const CROWN_MODEL := "res://game/factory/boss/assets/proprietor_head.glb"
 const PARTS := [4,7,8]
-const BENEFITS := ["10% faster on foot, +15 bag","Stage fan unlocked","Shockwave +1 m",
+const BENEFITS := ["10% faster on foot, +15 bag","Stage fan unlocked","Aimed skills +1 m",
 	"Sweep +0.8 m","Piston every 0.5 s on Void Vacuum"]
 const DETAILS := [
 	"Found in The After Hours. Take 15 more pieces on every trip.",

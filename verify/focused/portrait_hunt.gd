@@ -219,7 +219,7 @@ func _gallery_cue(live: bool) -> void:
 			and hunt.objective(eye).begins_with("Back to the Ballroom floor: ")
 			and not hunt.interact(eye) and before==eye.transform,"turn from far pier without false E or camera changes")
 		eye.position.x = 11.45
-		var floor_text := "Find 3 portraits: they open Winter Garden" if live else "Pick up a portrait · 0/3 found"
+		var floor_text := "Find 3 buried portraits: open Winter Garden" if live else "Pick up a portrait · 0/3 found"
 		t.check(hunt.objective(eye)==floor_text,"Ballroom threshold distinguishes hidden and uncovered portraits")
 	for mask in [1,5,7]:
 		var hung: int = mask & (mask-1)

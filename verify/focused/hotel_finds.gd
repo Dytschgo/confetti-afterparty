@@ -85,7 +85,7 @@ func _lobby() -> void:
 	_take(cart.slice(0, Show.PIECES - Show.LEAVE - 1))
 	t.check(l.cash == 0 and not show.done[Show.CART], "no tip before the ring is clear")
 	t.check("bell cart" in _goal("second goal"), "then the bell cart")
-	t.check("3 more loads" in game._first_tool_help(54) and "Bell cart: $27 tip" in game._first_tool_help(54), "Supplies says how far the vacuum is: '%s'" % game._first_tool_help(54))
+	t.check("Bell cart: $27 tip and a vacuum to try" == game._first_tool_help(54), "Supplies says how far the vacuum is: '%s'" % game._first_tool_help(54))
 	_take(cart.slice(Show.PIECES - Show.LEAVE - 1, Show.PIECES - Show.LEAVE))
 	t.check(l.cash == Show.TIP and show.done[Show.CART], "the bell cart pays $%d" % Show.TIP)
 	t.check(game._unsold(), "a tip does not count as the first sale")
@@ -157,6 +157,22 @@ func _lobby() -> void:
 	t.check("tag" in _goal("older save"), "and goes on with the tag")
 	# Nobody can run dry: without a single tip the floor holds the price nearly five times.
 	t.check(520 - 2 * Show.PIECES >= 4 * game.ledger.FIRST_TOOL_COST, "the rest of the floor alone buys the vacuum")
+
+	# The last pieces of a room come to a held vacuum. Nobody hunts for them.
+	await _open("scraps", func(journey) -> void:
+		journey.kit.levels.vacuum = 1
+		journey.hotel.fields[0].remove(PackedInt32Array(range(515)), 515))
+	l = game.ledger
+	var bare := Vector2(0, 4)
+	for id in range(515, 520):
+		if l.fields[0].points[id].distance_to(bare) < 2.0:
+			bare = Vector2(0, -4)
+	game._dry_seconds = 0.1
+	t.check(l.fields[0].left == 5 and game._take_loose(bare, Vector3.INF).is_empty(), "a short miss takes nothing")
+	for i in 5:
+		game._dry_seconds = 0.5
+		t.check(game._take_loose(bare, Vector3.INF).size() == 1, "held a little longer, the nearest piece comes: %d left" % l.fields[0].left)
+	t.check(l.fields[0].left == 0 and l.bag == 5, "until the floor is clean and all five are in the bag")
 
 
 ## The routine save writes on the side while the sweeping goes on.

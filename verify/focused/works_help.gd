@@ -148,6 +148,10 @@ func _buying(j: Journey) -> void:
 	_tap(KEY_E)
 	_tap(KEY_ESCAPE)
 	t.check(not v.shopping and not v._paused, "Esc closes it without the pause menu")
+	_tap(KEY_B)
+	t.check(v.shopping and not v._at_station(), "B opens Supplies away from the station, as in the halls")
+	_tap(KEY_ESCAPE)
+	t.check(not v.shopping, "and Esc closes them")
 	_tap(KEY_E)
 	kit.cash = 60_000_000
 	# A save that fails: nothing is paid, nothing handed over.
@@ -172,6 +176,7 @@ func _buying(j: Journey) -> void:
 	kit.boss_help = {}
 	v.hud.open_help(kit.cash, Valley.HELP, {})
 	t.check(_button("Buy_tonic").disabled and _button("Buy_tonic").text == "$10,000,000 short", "too poor: " + _button("Buy_tonic").text)
+	t.check(v.hud._shop_panel.find_children("*", "Label", true, false).any(func(l): return "pays for it" in l.text), "the card says where the money comes from")
 	v._buy_help("tonic")
 	t.check(kit.cash == 5_000_000 and kit.boss_help.is_empty(), "too poor buys nothing")
 	v._resume()

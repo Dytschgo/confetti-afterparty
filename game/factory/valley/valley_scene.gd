@@ -444,7 +444,8 @@ func _input(event: InputEvent) -> void:
 				KEY_E:
 					_interact()
 				KEY_B:
-					if phase == "explore" and not in_vehicle and _at_station():
+					if phase == "explore" and not in_vehicle and (_journey or _at_station()):
+						# As in the halls, Supplies opens wherever the player stands.
 						_open_shop()
 	elif not shopping and not _paused and phase == "explore":
 		if event is InputEventMouseMotion:
@@ -660,7 +661,7 @@ func _skill_swapped(_socket: int, _id: String) -> void:
 
 
 func _buy_upgrade(id: String) -> void:
-	if not shopping or in_vehicle or not _at_station():
+	if not shopping or in_vehicle or not (_journey or _at_station()):
 		return
 	var equipped := _vacuum_owned()
 	var accepted := false

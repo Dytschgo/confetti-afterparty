@@ -59,6 +59,7 @@ var items: Array[Item] = []
 ## 1 lit, 0 swept or washed away, for each piece of the ribbon.
 var lit := PackedFloat32Array()
 var caught := 0
+var missed := 0
 var total := 0
 ## How far along the trail the visitor or the water has come.
 var last := -1
@@ -149,6 +150,7 @@ func begin(number: int) -> void:
 	clear()
 	wave = number
 	caught = 0
+	missed = 0
 	total = 0
 	last = -1
 	_head = -1.2
@@ -313,6 +315,7 @@ func _move(i: int, delta: float) -> void:
 		gone = Front.reach(Front.SPRING,p) < _head-0.25
 	if gone:
 		_drop(item)
+		_miss()
 		if wave == Front.SPRING:
 			_douse(i)
 		return
@@ -355,6 +358,14 @@ func _douse(i: int) -> void:
 func _drop(item: Item) -> void:
 	item.state = 2
 	item.node.hide()
+
+## One got away. Said for the first, and again only to somebody who collects them.
+func _miss() -> void:
+	missed += 1
+	if missed == 1 or caught > 0:
+		var left := total-caught-missed
+		host._message(("The water took a shell" if wave == Front.SPRING else "A bottle drifted off")
+				+("   ·   %d left" % left if left > 0 else ""))
 
 func _score(at: Vector3) -> void:
 	caught += 1
@@ -471,6 +482,9 @@ func goal() -> String:
 
 ## The count first: it is what changes while the player runs.
 func _set_goal(job: String, what: String) -> String:
+	if missed > 0:
+		# Half rate for a part of the set: say what can still be had.
+		return "%s %d/%d   ·   up to $%s" % [what,caught,total,money(snappedi(worth()/2*(total-missed)/total,1000))]
 	if caught == 0:
 		return "%s: $%s   ·   0/%d" % [job,money(worth()),total]
 	return "%s %d/%d   ·   all pay $%s" % [what,caught,total,money(worth())]

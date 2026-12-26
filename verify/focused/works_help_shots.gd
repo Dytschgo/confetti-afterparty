@@ -20,6 +20,8 @@ func _run() -> void:
 			await _shot("help_buy_" + at, 0.15)
 			valley.hud.open_help(21500000, valley.HELP, {"tonic": true}, "Could not save. Nothing was paid.")
 			await _shot("help_short_" + at, 0.1)
+			valley.hud.open_help(2319061, valley.HELP, {})
+			await _shot("help_poor_" + at, 0.1)
 			valley.hud.open_help(1250, valley.HELP, both)
 			await _shot("help_both_" + at, 0.1)
 	quit()

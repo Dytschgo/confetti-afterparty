@@ -144,7 +144,7 @@ func _collection(wall: Wall,camera: Camera3D) -> void:
 		and wall.prompt("skate")=="E  Disco Skate","inspect the actual key after earning it")
 	wall.refresh(flags)
 	t.check(wall.inspect("skate").benefit=="10% faster on foot, +15 bag" and wall.inspect("remote").benefit=="Stage fan unlocked"
-		and wall.inspect("lens").benefit=="Shockwave +1 m" and wall.inspect("impeller").benefit=="Sweep +0.8 m"
+		and wall.inspect("lens").benefit=="Aimed skills +1 m" and wall.inspect("impeller").benefit=="Sweep +0.8 m"
 		and wall.inspect("cam").benefit=="Piston every 0.5 s on Void Vacuum","permanent benefit labels")
 	camera.position = Vector3(2.15,1.64,7.55)
 	for id: String in Wall.IDS:

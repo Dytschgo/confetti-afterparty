@@ -399,6 +399,8 @@ func open_help(cash: int, prices: Dictionary, help: Dictionary, trouble := "") -
 	done.text = "Back"
 	done.custom_minimum_size.y = 48
 	done.pressed.connect(help_closed.emit)
+	if trouble.is_empty() and prices.keys().any(func(id): return not help.get(id, false) and cash < prices[id]):
+		trouble = "Paper you unload in the valley pays for it."
 	if not trouble.is_empty():
 		var line := _word(rows, trouble, "Body")
 		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -495,7 +497,7 @@ func refresh(state: Dictionary, held: bool) -> void:
 	elif held:
 		objective = "Carry the dynamite to the core   %d/4" % armed
 	elif armed == 4 and destination != "station":
-		objective = "Step away for more shots: coming back resets the locks" if last_call else "Blow it all up" if at_plunger else "Go to the detonator on the square"
+		objective = "Fight now, or fetch more paper first: the locks stay open" if last_call else "Blow it all up" if at_plunger else "Go to the detonator on the square"
 	if state.timed_unload:
 		objective = ""
 	state.merge({"room": "Confetti Works", "room_index": 11, "objective": objective, "prompt": prompt})

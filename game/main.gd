@@ -1070,7 +1070,33 @@ func _can_lift(point: Vector2, eye: Vector3) -> bool:
 	return ledger._pickup_limit() > 0 and ledger.fields[ledger.room].has_exposed(
 			point, ledger.radius() + extra, ledger.room == 1 and not ledger.fan, ledger.loose_exclusion(), eye)
 
+## Pieces left in a hotel room that no longer need an aim, as in the halls.
+const LAST_SCRAPS := [6, 14]
+## Held this long over bare floor before they come.
+const SCRAPS_AFTER := 0.35
+var _scraps_called := -1
+
 func _take_loose(point: Vector2, eye: Vector3) -> PackedInt32Array:
+	var aimed := _take_aimed(point, eye)
+	if not aimed.is_empty() or not journey or not journey.kit.level("vacuum") or fan_time > 0.0 or _dry_seconds < SCRAPS_AFTER:
+		return aimed
+	var field = ledger.fields[ledger.room]
+	if field.left > LAST_SCRAPS[ledger.room] or ledger._pickup_limit() <= 0:
+		return aimed
+	var id: int = field.nearest(flat(ledger.position), ledger.room == 1 and not ledger.fan, ledger.loose_exclusion())
+	if id < 0:
+		return aimed
+	if _scraps_called != ledger.room:
+		_scraps_called = ledger.room
+		message("Last scraps   ·   They come to you")
+	var ids := ledger._commit_pickup(PackedInt32Array([id]))
+	# The next one follows at the pace of the tool, not after another wait.
+	_scrap_run = true
+	return ids
+
+var _scrap_run := false
+
+func _take_aimed(point: Vector2, eye: Vector3) -> PackedInt32Array:
 	var extra := _sweep_bonus()
 	if extra <= 0.0:
 		return ledger.take(point, eye)
@@ -1419,6 +1445,9 @@ func _first_tool_help(missing: int) -> String:
 	var loads := ceili(float(missing)/slots)
 	var words := "%d more load%s by hand" % [loads,"" if loads == 1 else "s"]
 	var tip: String = lobby.waiting_tip() if is_instance_valid(lobby) else ""
+	if tip.begins_with("bell"):
+		# By far the shortest way, so it stands alone.
+		return "Bell cart: $%d tip and a vacuum to try" % LobbyShow.TIP
 	return words if tip.is_empty() else tip.left(1).to_upper()+tip.substr(1)+"  ·  "+words
 
 func near_station() -> bool:
@@ -1489,7 +1518,8 @@ func collect(aimed: Vector2, bank_face: CampaignBank.Hit = null, packed_face: Pa
 			if hit.id in ids and not impacts.has(hit.id):
 				impacts[hit.id] = hit.position
 	if journey and not ids.is_empty():
-		_dry_seconds = 0.0
+		_dry_seconds = SCRAPS_AFTER if _scrap_run else 0.0
+		_scrap_run = false
 		journey.commit_main_pickup()
 	if ledger.room == 1 and not ledger.remote and bank_face == null and packed_face == null \
 			and aimed.distance_to(Field.REMOTE) < 0.36 and ledger.unload_elapsed < 0.0:
@@ -2078,7 +2108,8 @@ func context_text() -> String:
 	if club and club.aiming() and fan_time <= 0.0:
 		return club.prompt()
 	if ledger.bag_full():
-		return SkillCast.BAG_FULL
+		# The first time the goal line says it, with the way.
+		return "" if journey and _unsold() and ledger.room == 0 else SkillCast.BAG_FULL
 	if journey and _dry_seconds >= 2.0 and ledger.fields[ledger.room].left > 0:
 		return "Move to fresh paper"
 	if journey and (ledger.room>0 or journey.removed()>0):

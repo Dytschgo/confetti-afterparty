@@ -129,7 +129,7 @@ func refresh() -> void:
 				_accent = CYAN
 	if g.feedback_left > 0.0 and not g.feedback.is_empty():
 		reading = g.feedback
-		if g.feedback.begins_with("Off-beat") or g.feedback.begins_with("Time") or g.feedback.begins_with("All 3"):
+		if g.feedback.begins_with("Wrong drum") or g.feedback.begins_with("Time") or g.feedback.begins_with("All 3"):
 			_accent = AMBER
 	if g.failed:
 		_accent = AMBER

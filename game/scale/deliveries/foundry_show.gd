@@ -557,10 +557,10 @@ func goal() -> String:
 	if _clean:
 		return ""
 	if _wave >= 0:
-		return "Pour 1 of 2: stand back, new confetti" if _wave == 0 else "Pour 2 of 2: %dx suction while it glows" % HOT_PULL
+		return "Pour 1 of 2: watch the crucible" if _wave == 0 else "Pour 2 of 2: %dx suction while it glows" % HOT_PULL
 	if host.forge and host.forge.mask != 7 and _released == 0:
 		return ["Clear a seal: light the crucible","Clear a seal: roll the crucible in",
-			"Clear the last seal: Shockwave +1 m"][host.forge.count_lit()]
+			"Clear the last seal: aimed skills +1 m"][host.forge.count_lit()]
 	if _call > 0.0:
 		return host.arcade._goal_for(_call_site)
 	var left := _left()

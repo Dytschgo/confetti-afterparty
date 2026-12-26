@@ -189,7 +189,6 @@ func _build_details() -> void:
 		key.pressed.connect(func(): _bind(i,_picked))
 		_equip.append(key)
 	_bind_note = _label(_shell,"BindNote","MutedDark",Rect2(36,528,170,22),14,HORIZONTAL_ALIGNMENT_LEFT)
-	_bind_note.text = "Put on a key"
 	_name_keys()
 	add_to_group(Controls.PROMPTS)
 	_buy = _button(_shell,"BuyButton","Button",Rect2(236,552,320,54))
@@ -201,6 +200,7 @@ func _build_details() -> void:
 
 ## The three places carry the player's own keys, or the buttons of a controller.
 func _name_keys() -> void:
+	_bind_note.text = "Put on a button" if Controls.pad_active else "Put on a key"
 	for i in _equip.size():
 		_equip[i].text = Controls.label(Kit.Belt.SOCKET_KEYS[i])
 		_equip[i].add_theme_font_size_override("font_size",20 if _equip[i].text.length()<3 else 13)

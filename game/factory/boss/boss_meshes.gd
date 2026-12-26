@@ -81,6 +81,48 @@ static func cache_get(key: StringName) -> Variant:
 static func cache_put(key: StringName, value: Variant) -> void:
 	_cache[key] = value
 
+## With the lens inside a wing or a train, dozens of folds can cover a pixel.
+## When the surface is already a ghost, leave the shadow samples to the
+## solid scene behind it. Keep the original rim passes,
+## emission, opacity and shadow casters. Never edit a shared imported material.
+class FadedSurfaces:
+	var _copies := {}
+	var _surfaces := {}
+	var _faded := {}
+
+	func prepare(root: Node3D, vertex_light := false) -> void:
+		for part: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+			if not part.mesh or part.material_override:
+				continue
+			var surfaces := {}
+			for i in part.mesh.get_surface_count():
+				var paint := part.get_active_material(i) as BaseMaterial3D
+				if not paint or paint.shading_mode != BaseMaterial3D.SHADING_MODE_PER_PIXEL:
+					continue
+				if not _copies.has(paint):
+					var thin := paint.duplicate() as BaseMaterial3D
+					# Textured relics need per-pixel highlights. The broad,
+					# plain paper panels of the wings can use vertex light.
+					if vertex_light:
+						thin.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+					thin.disable_receive_shadows = true
+					_copies[paint] = thin
+				surfaces[i] = [part.get_surface_override_material(i), _copies[paint]]
+			if not surfaces.is_empty():
+				_surfaces[part] = surfaces
+
+	func update(part: GeometryInstance3D) -> void:
+		var thin := part.transparency >= 0.8
+		if not _surfaces.has(part) or thin == _faded.has(part):
+			return
+		if thin:
+			_faded[part] = true
+		else:
+			_faded.erase(part)
+		var surfaces: Dictionary = _surfaces[part]
+		for i: int in surfaces:
+			(part as MeshInstance3D).set_surface_override_material(i, surfaces[i][int(thin)])
+
 static func rim_pass(color: Color, power := 3.0, strength := 0.6) -> ShaderMaterial:
 	if _rim_shader == null:
 		_rim_shader = Shader.new()

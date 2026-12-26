@@ -109,7 +109,7 @@ func _plates(label: String, boss: BossHud, shape: Vector2) -> PackedStringArray:
 const GOALS := ["Load the Mail Ship: it sails at 500k   ·   499.9k", "Take the Conductor’s Cam: Piston every 0.5 s",
 	"Clocktower Junction: 3 games for Suction +50%   ·   0/3",
 	"Velvet Limited: 3 games, +50% suction   2/3", "Follow the curtain: sweep what it drops",
-	"Face the boarding sign: Conductor’s Cam", "Play Clocktower Junction: Piston every 0.5 s", "Clear the diamonds: Shockwave +1 m   ·   2/3",
+	"Face the boarding sign: Conductor’s Cam", "Play Clocktower Junction: Piston every 0.5 s", "Clear the diamonds: aimed skills +1 m   ·   2/3",
 	"Fruit tonic   ·   +60% speed & pull   ·   12/12 pulls", "Uncover a juice: wider suction"]
 const PROMPTS := ["E  Press Leaf tonic   ·   +0.8 m reach & wider sweep   ·   12 pulls", "V  Call Collector    B  Supplies",
 	"E  Replay The Sunken Grand    G  Station", "V  Step off   ·   Opens after Clocktower Junction",

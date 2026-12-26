@@ -125,7 +125,7 @@ void fragment() {
 const REFRACTION := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never;
-uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
 uniform vec4 tint : source_color;
 uniform float distortion_strength = 0.055;
 uniform float rim_intensity = 2.6;

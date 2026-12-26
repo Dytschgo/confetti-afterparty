@@ -6,6 +6,8 @@ extends Node3D
 
 signal climax_impact(id: String, accent: Color, strength: float)
 
+const Meshes = preload("res://game/factory/boss/boss_meshes.gd")
+
 const IMPACT_DURATION := 0.42
 const IMPACT_SHADER := """
 shader_type canvas_item;
@@ -31,10 +33,12 @@ void fragment() {
 	float line = 1.0 - smoothstep(0.0, 0.03 + 0.22 * reach, abs(fract(sector) - 0.5));
 	float streak = line * reach * (0.54 + 0.46 * seed);
 	float ring = 1.0 - smoothstep(0.0, 0.115, abs(r - (0.28 + 3.9 * u_time)));
-	vec2 split_uv = centered * (0.009 * ring * power);
 	vec3 scene = textureLod(screen_tex, SCREEN_UV, 0.0).rgb;
-	scene.r = textureLod(screen_tex, SCREEN_UV + split_uv, 0.0).r;
-	scene.b = textureLod(screen_tex, SCREEN_UV - split_uv, 0.0).b;
+	if (ring > 0.0) {
+		vec2 split_uv = centered * (0.009 * ring * power);
+		scene.r = textureLod(screen_tex, SCREEN_UV + split_uv, 0.0).r;
+		scene.b = textureLod(screen_tex, SCREEN_UV - split_uv, 0.0).b;
+	}
 	float vignette = smoothstep(0.48, 1.34, length(centered));
 	vec3 warm = mix(u_accent.rgb, vec3(1.0, 0.62, 0.29), 0.26);
 	vec3 edge = mix(scene, warm, 0.22 * vignette);
@@ -177,6 +181,7 @@ var duration := 0.0
 var active_vfx: Node3D = null
 ## Built once and kept: the first cast must not stop the fight.
 var _pool := {}
+var _paint := Meshes.FadedSurfaces.new()
 var protect_floor := false
 ## He is winding up or swinging: nothing of the Ultra may stand in front of that.
 var threat := false
@@ -282,18 +287,30 @@ func prepare(id: String, reduced_motion := false) -> bool:
 	spawned.set("auto_free", false)
 	spawned.set_process(false)
 	spawned.hide()
+	_paint.prepare(spawned)
 	_pool[id] = spawned
 	return true
 
 
 ## Shows everything built so far at one point of its run, wherever the camera
 ## looks, so that it is drawn once behind the loading card. Below 0 puts it away.
-func rehearse(share: float) -> void:
+func rehearse(share: float, fade := 0.0) -> void:
+	# The HUD stays hidden during staging. Draw its zero-impulse shader on
+	# one pixel of the world canvas so the first impact doesn't compile it.
+	if share >= 0.0 and fade == 0.0 and _impact_overlay and DisplayServer.get_name() != "headless":
+		var sample := ColorRect.new()
+		sample.size = Vector2.ONE
+		sample.material = _impact_overlay.material
+		sample.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(sample)
+		RenderingServer.frame_post_draw.connect(sample.queue_free, CONNECT_ONE_SHOT)
 	for id: String in _pool:
 		var vfx: Node3D = _pool[id]
 		vfx.call("step_visual", maxf(0.0, share) * float(spec(id).duration))
 		vfx.visible = share >= 0.0
 		for part: GeometryInstance3D in vfx.find_children("*", "GeometryInstance3D", true, false):
+			part.transparency = maxf(0.0, fade)
+			_paint.update(part)
 			if share < 0.0:
 				part.extra_cull_margin = part.get_meta(&"margin", 0.0)
 			elif not part.has_meta(&"margin"):
@@ -396,6 +413,7 @@ func _fade_foreground(delta: float) -> void:
 		var bounds := part.global_transform * part.get_aabb()
 		var distance := eye.distance_to(eye.clamp(bounds.position, bounds.end))
 		part.transparency = lerpf(near, far, smoothstep(14.0, 26.0, distance))
+		_paint.update(part)
 		part.set_instance_shader_parameter(&"seen", maxf(1.0 - part.transparency, lerpf(0.14, 0.07, _threat)))
 		if part in _glare:
 			# Additive light shines through any fade: between the two of them it
@@ -448,8 +466,11 @@ func cancel() -> void:
 	for part: Node in _geometry:
 		if is_instance_valid(part):
 			part.transparency = 0.0
+			_paint.update(part)
 			part.set_instance_shader_parameter(&"seen", 1.0)
-			RenderingServer.instance_set_visible(part.get_instance(), true)
+			# step_visual can already have hidden the root. Forcing its children
+			# on here would leave them drawing until this Ultra was cast again.
+			RenderingServer.instance_set_visible(part.get_instance(), false)
 	_geometry.clear()
 	_glare.clear()
 	_lights.clear()

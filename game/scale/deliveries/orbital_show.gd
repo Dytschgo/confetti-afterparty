@@ -639,7 +639,7 @@ func _midnight() -> void:
 ## One action and what it gives. Empty once the strikes are over.
 func goal() -> String:
 	if _wave >= 0 and not _falling:
-		return "Look up: two curtains fall on the last bell" if _wave else "Look up: a ring of paper falls on the last bell"
+		return "Look up: two curtains gather over the rim" if _wave else "Look up: a ring of paper gathers"
 	if _wave >= 0 and not _sweeping():
 		return "Look up: two curtains close round the rim" if _wave else "Look up: paper is falling in a ring"
 	var ring := _current()
@@ -650,7 +650,8 @@ func goal() -> String:
 	# but only for the first tenth.
 	if started < HOURS.size() and (started > 0 or host.tour.removed*10 > host.field.total \
 			or _clock.awake and (_cue > 0.0 or host.service.claimed)):
-		return "Clean to %d%%: the clock strikes %s" % [[33,67][started],HOUR_NAME[started]]
+		var left := maxi(1,host.field.floor_left()-int(host.field.total*host.field.recipe.trigger(started)))
+		return "Clear %s: the clock strikes %s" % ["%dM" % ceili(left/1e6) if left >= 1000000 else host.short_count(left).replace(".0k","k"),HOUR_NAME[started]]
 	return ""
 
 ## The first orbit of this strike is down and can be swept while the next one falls.

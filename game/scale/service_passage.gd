@@ -43,7 +43,7 @@ func setup(index: int, save: Dictionary, collection := false) -> void:
 	title = ROOMS[index].TITLE
 	clue = ROOMS[index].CLUE
 	prize = ROOMS[index].REWARD_NAME
-	reward = {4:"Shockwave +1 m",7:"Sweep +0.8 m",8:"Suction +50%"}[index]
+	reward = {4:"Aimed skills +1 m",7:"Sweep +0.8 m",8:"Suction +50%"}[index]
 	if save.has("service"):
 		var state: Array = save.service
 		for i in 3:

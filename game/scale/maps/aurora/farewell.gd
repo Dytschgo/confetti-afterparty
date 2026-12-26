@@ -43,7 +43,6 @@ const BEAT := 1.9
 const HOLD := 5.5
 ## The first sign waits this long for the player to turn to the door.
 const PATIENCE := 9.0
-const VIEW := 0.80
 ## Middle of the crown over the ground, before the crystals of the Works.
 const STAGE := Vector3(0,8.8,-12.0)
 const FAR := 8.5
@@ -179,7 +178,7 @@ func words() -> String:
 	if _apart() < 0.5:
 		return "Step back: your halls return above"
 	if _rung == 0:
-		return "Turn to the Works: your halls return"
+		return "Look above the Works: your halls return"
 	return "Watch your halls return   ·   %d/%d" % [_rung,SIGNS.size()]
 
 ## A spot on the ground below the crown, for the arrow.
@@ -200,11 +199,12 @@ func skip() -> bool:
 func _apart() -> float:
 	return smoothstep(5.0,7.5,Vector2(host.eye.position.x,host.eye.position.z).distance_to(DOOR))
 
+## In the picture, not merely in that direction: he may be looking at the floor.
 func _looks() -> bool:
-	var eye: Camera3D = host.eye
-	var ahead := -eye.global_basis.z
-	var to := below()-Vector2(eye.global_position.x,eye.global_position.z)
-	return Vector2(ahead.x,ahead.z).normalized().dot(to.normalized()) > VIEW
+	if _apart() < 0.5:
+		return false
+	_follow()
+	return host.eye.is_position_in_frustum(_crown.global_position)
 
 # The crown hangs over the door as seen from here, but never so high or so low
 # that it leaves the picture of somebody who looks straight ahead.
@@ -229,7 +229,8 @@ static func _seat(i: int) -> Vector2:
 func tick(delta: float) -> void:
 	if not playing:
 		return
-	if _rung == 0 and age >= 0.0:
+	# Asked before the first sign is due: a step past zero would already light it.
+	if _rung == 0 and age+delta > 0.0:
 		_waited += delta
 		if not _looks() and _waited < PATIENCE and not host.automated:
 			delta = 0.0

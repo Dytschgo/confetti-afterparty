@@ -11,10 +11,12 @@ const Y := Vector3.UP
 var _w: W
 var _light := ShaderMaterial.new()
 var _sectors: int
+var _snow: ShaderMaterial # The paint of the near ridge.
 
 func build(parent: Node3D,works: W) -> void:
 	_w = works
-	_sectors = 116 if _w.low else 232
+	# As many as the ridge model has, so that nothing stands beside the slope.
+	_sectors = 464
 	# Beyond both complete mountain rings, well short of the Arctic Shelf.
 	var shell := SphereMesh.new()
 	shell.radius = 128.0
@@ -68,6 +70,7 @@ func _ranges(parent: Node3D) -> void:
 		ridge.get_parent().remove_child(ridge)
 		ridge.owner = null
 		ridge.material_override = paint
+		_snow = paint
 		ridge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(ridge)
 	model.free()
@@ -101,6 +104,17 @@ func _forest(parent: Node3D) -> void:
 	var kit := _meshes(HAMLET)
 	for title: String in places:
 		_repeat(parent,"Alpine"+title,kit[title],places[title])
+	# The slope falls away under the valley side of a house. It stands on a
+	# shelf of the same snow, which runs into the slope below.
+	for home: String in ["ChaletLodge","ChaletCabin"]:
+		var shelf := CylinderMesh.new()
+		shelf.top_radius = 2.5 if home=="ChaletLodge" else 2.05
+		shelf.bottom_radius = shelf.top_radius*1.5
+		shelf.height = 8.0
+		shelf.radial_segments = 14
+		shelf.rings = 1
+		shelf.material = _snow
+		_repeat(parent,"Alpine"+home+"Shelf",shelf,places[home].map(func(at: Transform3D): return at.translated_local(Vector3(0,-3.85,0))))
 
 static func _meshes(scene: PackedScene) -> Dictionary:
 	var model := scene.instantiate()

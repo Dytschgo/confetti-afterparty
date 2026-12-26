@@ -242,8 +242,12 @@ func advance(wave: int, t: float, delta: float) -> void:
 		_surged = true
 		_play(SURGE,Vector3([-12.5,12.5,0.0,0.0][wave],1.0,0),0.5)
 	if not _rained and t > 0.12:
-		_rained = true
-		_play(RAIN,_crest_at(0.0),0.5)
+		# Heard where it comes down beside the player, not at the far wall.
+		var here: Vector3 = host.eye.position
+		var crest := _crest_at(clampf(here.z,-9.0,9.0))
+		if Vector2(crest.x-here.x,crest.z-here.z).length() < 5.0 or t > 0.7:
+			_rained = true
+			_play(RAIN,crest,0.9)
 	_draw(delta)
 
 func finish(_wave_id: int) -> void:

@@ -245,8 +245,8 @@ func _test_relay_binding() -> void:
 	for slot in [1,2,0]:
 		var key: String = ["Q","C","X"][slot]
 		t.check(kit.belt.equip(slot,"shock") and hall._shock_key() == [KEY_Q,KEY_C,KEY_X][slot]
-				and (key+" repeats") in hall._relay_hint() and (key+" reaches") in hall._key_notice(),
-				"relay and Night Key use the current "+key+" binding")
+				and (key+" repeats") in hall._relay_hint() and "Aimed skills reach" in hall._key_notice(),
+				"relay uses the current "+key+" binding, the Night Key names every aimed skill")
 		var up := InputEventKey.new()
 		up.keycode = KEY_Q if slot != 0 else KEY_X
 		hall.afterglow_age = 0.4

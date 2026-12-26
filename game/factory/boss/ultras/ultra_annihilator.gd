@@ -22,6 +22,8 @@ void fragment(){
 	vec2 p=UV*2.0-1.0;
 	float a=atan(p.y,p.x+0.000001);
 	float r=length(p);
+	float head=sweep*1.08-fract(a/6.283185+0.5);
+	if (r>=1.0 || head<=0.0) { discard; }
 	float rings=max(stripe(abs(r-0.927)-0.05,0.005),stripe(abs(r-0.462)-0.05,0.004));
 	rings=max(rings,max(stripe(r-0.846,0.0025),stripe(r-0.275,0.007)));
 	float chars=max(glyph(p,72.0,0.927,phase),glyph(p,32.0,0.462,-phase));
@@ -31,7 +33,6 @@ void fragment(){
 		star=max(star,stripe(r*cos(b)-0.414,0.004));
 	}
 	float sparks=stripe(r*sin(12.0*a),0.008)*smoothstep(0.58,0.82,r)*(1.0-smoothstep(0.84,0.86,r));
-	float head=sweep*1.08-fract(a/6.283185+0.5);
 	float comet=exp(-36.0*abs(head));
 	ALBEDO=mix(vec3(1.52,0.68,0.045),vec3(1.37,0.045,0.42),star*0.72)+vec3(0.46,0.38,0.09)*(chars+comet);
 	ALPHA=gain*smoothstep(0.0,0.018,head)*clamp(max(max(star,rings),max(sparks,chars))+comet*0.65,0.0,1.0)*(1.0-smoothstep(0.98,1.0,r));
@@ -182,6 +183,8 @@ func step_visual(t: float) -> void:
 		ring.rotation.y = turn * (1 if i % 2 == 0 else -1) + release * speed
 		Fx.size(ring, RADII[i] * (0.78 + 0.22 * reveal + 0.36 * release))
 		Fx.paint(ring, (1.0 - release) * (0.86 if i == 0 else 0.69), -turn * 2.0, reveal)
+		if reveal <= 0.0:
+			ring.hide()
 	var h := 51.0 * smoothstep(0.15, 2.19, t)
 	for i in 8:
 		var chain := _chains[i]
@@ -211,6 +214,7 @@ func step_visual(t: float) -> void:
 	_spiral.transform = _beam.transform
 	_beam.visible = power > 0.001
 	_spiral.visible = _beam.visible
+	_pool_disc.visible = power > 0.0
 	# At melee range a six-metre shell can fill the entire screen. Keep the
 	# outline and lightning, leaving the core and the sweep tell visible.
 	var depth := 1.0

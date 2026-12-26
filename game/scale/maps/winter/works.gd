@@ -761,7 +761,9 @@ func _pose(delta: float) -> void:
 		var tag := _tags[i]
 		# Up close or two beds away the number would float over tool and flowers.
 		var far := Vector2(_player.x,_player.z).distance_to(sap_at(i) if led else Layout.SPRINGS[i])
-		tag.visible = far < 6.5 and (led or not awake and cleared(i) > 0.02)
+		# From across the garden the spring of the goal has its name over the steam.
+		var named := far >= 6.5 and not awake and i == _target
+		tag.visible = named or far < 6.5 and (led or not awake and cleared(i) > 0.02)
 		if shown:
 			var at: Vector2 = sap_at(i) if led else Layout.SPRINGS[i]
 			var paint := steam.material_override as ShaderMaterial
@@ -776,7 +778,11 @@ func _pose(delta: float) -> void:
 			var off: Vector2 = at-Layout.SPRINGS[i]
 			steam.position = Vector3(off.x,lerpf(steam.position.y,y,1.0-exp(-6.0*delta)) if delta else y,off.y)
 			steam.scale = Vector3.ONE*(0.6 if led else 1.0)
-			if tag.visible:
+			if named:
+				tag.text = "%s spring" % NAMES[i].capitalize()
+				tag.position = steam.position+Vector3(0,3.1,0)
+				tag.pixel_size = 0.0022*clampf(far/4.0,1.6,5.0)
+			elif tag.visible:
 				tag.text = "%s %d%%" % ["Sap" if led else NAMES[i].capitalize(),_way_done(i) if led else floori(cleared(i)*100.0)]
 				# As large to the eye near by as from four metres, and as high.
 				var gap := clampf(Vector2(_player.x,_player.z).distance_to(at)/4.0,0.35,1.2)

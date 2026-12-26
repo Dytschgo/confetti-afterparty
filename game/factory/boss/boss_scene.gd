@@ -831,9 +831,9 @@ func _ready() -> void:
 		_build_weapon, _build_audio, _build_hud, _build_ending]
 	for id: String in _ultra_list:
 		_build_jobs.append(_build_ultra.bind(id))
-	# Drawn once under the blackout or the loading card, at four moments.
-	for share: float in [0.2, 0.45, 0.7, 0.85, -1.0]:
-		_build_jobs.append(func() -> void: _ultras.rehearse(share))
+	# Draw the solid, fading and near-camera versions behind the blackout.
+	for frame: Array in [[0.2, 0.0], [0.45, 0.4], [0.7, 0.92], [0.85, 0.4], [-1.0, -1.0]]:
+		_build_jobs.append(_rehearse.bind(frame[0], frame[1]))
 	if not staged:
 		start_encounter()
 
@@ -854,6 +854,10 @@ func _build_ending() -> void:
 	_ending.landed = _on_mask_landed
 	add_child(_ending)
 	_ending.prepare(_low)
+
+func _rehearse(share: float, fade: float) -> void:
+	_rig.rehearse_wings(fade)
+	_ultras.rehearse(share, fade)
 
 func _build_ultra(id: String) -> void:
 	_ultras.prepare(id, _reduced)

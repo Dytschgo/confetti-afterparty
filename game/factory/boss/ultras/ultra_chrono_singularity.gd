@@ -245,6 +245,7 @@ func step_visual(t: float) -> void:
 	Fx.size(_lens, 8.94 * open)
 	Vfx.animate(_lens.material_override as ShaderMaterial, clock, open, reduced_motion)
 	_pool_disc.position = Vector3(center.x, 0.043, center.z)
+	_pool_disc.visible = open > 0.0
 	Vfx.animate(_pool, clock, open * 0.68, reduced_motion)
 	_funnel.position = Vector3(center.x, center.y * 0.5, center.z)
 	_funnel.scale = Vector3(maxf(open, 0.001), maxf(0.001, center.y * 0.1), maxf(open, 0.001))

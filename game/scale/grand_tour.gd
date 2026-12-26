@@ -653,7 +653,8 @@ func _load_stage(clear_platform := false) -> void:
 	fall_speed = 0.0
 	aim_indicator.hide()
 	# Frame the north windows on first arrival. No scripted camera movement.
-	eye.rotation = Vector3(0.105 if tour.stage == 7 and tour.removed == 0 else -0.12,0,0)
+	# In the Terminal a little higher, or the aim would sit on the sorter's name.
+	eye.rotation = Vector3(0.105 if tour.stage == 7 and tour.removed == 0 else -0.08 if tour.stage == 2 else -0.12,0,0)
 	if journey:
 		var entry := doors.arrival(journey.previous)
 		entry.y = 1.64 + field.footing(Vector2(entry.x,entry.z))
@@ -1553,7 +1554,7 @@ func _award_annex_relic() -> void:
 		return
 	if orbital_clock:
 		orbital_clock.link(field,service.claimed)
-		_message("Clock linked   ·   Shockwave +1 m" if orbital_clock.awake else "Lens fitted   ·   Sweep the gold stars")
+		_message("Clock linked   ·   Aimed skills +1 m" if orbital_clock.awake else "Lens fitted   ·   Sweep the gold stars")
 	else:
 		_message(service.reward)
 	dirty = true
@@ -1622,7 +1623,7 @@ func _enter_confetti_works() -> void:
 	var settings: Dictionary = journey.hotel.settings
 	get_tree().set_meta("factory_launch", {
 		"mode": "valley",
-		"low": low,
+		"low": bool(settings.get("low_graphics",low)),
 		"reduced": bool(settings.get("reduce_motion",false)),
 		"volume": float(settings.get("volume",0.75)),
 		"sensitivity": float(settings.get("sensitivity",1.0)),
@@ -1681,7 +1682,7 @@ func _cross_service() -> void:
 		_sync_parked()
 		service_beacon.show()
 		if orbital_clock and service.claimed:
-			_message("Clock linked   ·   Shockwave +1 m" if orbital_clock.awake else "Lens fitted   ·   Sweep the gold stars")
+			_message("Clock linked   ·   Aimed skills +1 m" if orbital_clock.awake else "Lens fitted   ·   Sweep the gold stars")
 		elif not service.claimed and tour.pumps_ready(service.completed()):
 			if journey:
 				var offer := "B   ·   Abilities   ·   Riptide $%s" % num(Tour.RIPTIDE_PRICE)
@@ -1723,7 +1724,7 @@ func _inspect_service(replay: bool) -> void:
 	var detail: String
 	match tour.stage:
 		4:
-			detail = "The planets are turning. A charged Shockwave sweeps a wider circle in the Pavilion." if orbital_clock.awake else "Shockwave now sweeps a wider circle. Clear the gold stars in the Pavilion to wake the clock."
+			detail = "The planets are turning. A charged Shockwave and the other aimed skills sweep a wider circle in the Pavilion." if orbital_clock.awake else "Aimed skills now sweep a wider circle. Clear the gold stars in the Pavilion to wake the clock."
 		7:
 			detail = "The pumps left a pearl in the filter. Hold right mouse to pull a wider tide through the Observatory." if tour.machine()==7 else "The pumps left a pearl in the filter. Your sweeps now cover a wider path in the Observatory."
 		8:
@@ -2065,7 +2066,7 @@ func _suction_down(released := MOUSE_BUTTON_NONE) -> bool:
 func _key_notice() -> String:
 	if not journey:
 		return KEY_FORGED
-	return "Night Key   ·   %s reaches 1 m farther here" % journey.kit.belt.key_label("shock","Shockwave") if journey.kit.level("shock") else "Night Key   ·   Shockwave will reach 1 m farther here"
+	return "Night Key   ·   Aimed skills reach 1 m farther here"
 
 func _sunfire_notice() -> String:
 	return "Sunfire   ·   Gold %s rings $%s in B › Abilities"%[journey.kit.belt.key_label("shock","Shockwave"),num(Tour.TEMPER_PRICE)] if journey else SUNFIRE_EARNED
@@ -3510,7 +3511,7 @@ func _update_hud() -> void:
 		if key_ready:
 			hud.lane_label.text = Controls.say(KEY_HINT)
 		elif notice_time>0.0 and (notice==KEY_FORGED or notice==KEY_INSPECTED):
-			hud.lane_label.text = "Shockwave   ·   +1 m"
+			hud.lane_label.text = "Aimed skills   ·   +1 m"
 		else:
 			hud.lane_label.text = Controls.say("G   Night Key   ·   Q +1 m")
 		hud.lane_label.add_theme_color_override("font_color",ThemeKit.AMBER)

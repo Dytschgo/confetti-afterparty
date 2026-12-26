@@ -211,7 +211,7 @@ func objective(eye: Camera3D) -> String:
 
 func progress() -> String:
 	if not found:
-		return "Find 3 portraits: they open Winter Garden"
+		return "Find 3 buried portraits: open Winter Garden"
 	if placed == ALL:
 		return "Portraits · 3/3 hung"
 	if found == placed:

@@ -35,7 +35,7 @@ const STEPS := [0.14, 0.34, 0.58, 0.80, 1.0]
 const RESTING := [0.16, 0.30, 0.44, 0.0, 0.0]
 const CHANDELIER := Vector3(0, 5.275, -2.2)
 const RIGHT_WALL := 8.835
-const HOOK := Vector3(8.72, 2.855, -3.26)
+const HOOK := Vector3(8.72, 2.892, -3.26)
 const DESK_BELL := Vector3(-5.87, 1.50, -8.374)
 const BELL_REACH := 2.7
 const FLIGHT := 1.5
@@ -308,7 +308,7 @@ func _left(id: StringName) -> int:
 func _place_tag() -> void:
 	var spot: Vector2 = SPOTS[TAG]
 	var floor_pose := Transform3D(Basis(Vector3.RIGHT, -PI / 2).rotated(Vector3.UP, 0.42), Vector3(spot.x, 0.022, spot.y)).scaled_local(Vector3.ONE * 1.4)
-	var hook_pose := Transform3D(Basis(Vector3.UP, -PI / 2) * Basis.from_scale(Vector3.ONE * 0.62), HOOK)
+	var hook_pose := Transform3D(Basis(Vector3.UP, -PI / 2) * Basis.from_scale(Vector3.ONE * 0.46), HOOK)
 	if _tag_time < 0.0:
 		_tag.transform = floor_pose
 		return

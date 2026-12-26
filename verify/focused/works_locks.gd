@@ -158,7 +158,7 @@ func _leaving() -> void:
 	v._interact()
 	t.check(v.phase == "explore" and v._warned, "the first press only asks")
 	v._update_hud()
-	t.check(v.hud.panel.objective_label.text.begins_with("Step away for more shots") and v.hud.prompt == "E  Fight with 20 shots", "in one place: " + v.hud.prompt)
+	t.check(v.hud.panel.objective_label.text.begins_with("Fight now, or fetch more paper") and v.hud.prompt == "E  Fight with 20 shots", "in one place: " + v.hud.prompt)
 	v.player_pos = Valley.Layout.STAND
 	v._update_hud()
 	v.player_pos = Valley.Layout.SQUARE + Vector3(0, 0, 2.2)

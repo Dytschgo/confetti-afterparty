@@ -5,6 +5,7 @@ const HUD = preload("res://ui/hud.gd")
 const Skills = preload("res://game/campaign/skill_registry.gd")
 const ROMAN := ["","I","II","III","IV","V","VI","VII","VIII","IX","X"]
 const Controls = preload("res://game/controls.gd")
+const Options = preload("res://game/options.gd")
 const Cyan := Color("69f4de")
 const Gold := Color("ffcc6b")
 const White := Color("fff3df")
@@ -47,6 +48,9 @@ static func _key(i: int) -> String:
 	return Controls.label(Belt.SOCKET_KEYS[i])
 
 func controls_changed() -> void:
+	# The spoken name carries the keys too.
+	_state.clear()
+	_refresh()
 	queue_redraw()
 
 func _process(delta: float) -> void:
@@ -105,8 +109,17 @@ static func readout(s: Dictionary) -> String:
 		return str(maxi(1,ceili(remaining-Belt.EPS)))+"s"
 	return "×2" if s.charges > 1 else ""
 
+## The text setting counts here too, as far as a word fits its well.
+func _px(value: String, font_size: int) -> int:
+	var font := get_theme_font("font","HudKey")
+	var px := roundi(font_size*Options.text)
+	while px > font_size and font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x > 44.0:
+		px -= 1
+	return px
+
 func _text(center: Vector2, value: String, font_size: int, color: Color) -> void:
 	var font := get_theme_font("font","HudKey")
+	font_size = _px(value,font_size)
 	var w := font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
 	var baseline := (font.get_ascent(font_size)-font.get_descent(font_size))*0.5
 	var at := (center+Vector2(-w*0.5,baseline)).round()
@@ -204,5 +217,5 @@ func _draw() -> void:
 		# A long key name is smaller and starts at the same edge, inside the frame.
 		var key := _key(i)
 		var px := 12 if key.length()<2 else 10
-		var half := get_theme_font("font","HudKey").get_string_size(key,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x*0.5
+		var half := get_theme_font("font","HudKey").get_string_size(key,HORIZONTAL_ALIGNMENT_LEFT,-1,_px(key,px)).x*0.5
 		_text(Vector2(maxf(key_at.x,well.position.x*size.x+5.0+half),key_at.y),key,px,White)

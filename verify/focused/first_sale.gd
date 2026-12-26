@@ -150,7 +150,7 @@ func _test(g) -> void:
 			5:
 				t.check(k.count>1 and k.pending()==k.count and k.cash==0,"walking with held input collects paper")
 			12:
-				t.check(k.count==18 and k.pending()==18 and not k.cash and state.prompt=="Bag full   ·   Sell at the station"
+				t.check(k.count==18 and k.pending()==18 and not k.cash and state.prompt.is_empty() and state.objective=="Sell it at the teal Cleanup Station"
 					and not g.ui.hud.notice_panel.visible,"one sale destination on full bag")
 			14,15,16:
 				t.check(not g.near_station() and g.ledger.unload_elapsed<0 and k.count==18 and not k.cash

@@ -214,7 +214,7 @@ func hit_drum(pad: int) -> void:
 		drum_step = 0
 		drum_phase = DrumPhase.PAUSE
 		drum_timer = 0.72
-		_tell("Off-beat   ·   Re-watching phrase %d" % (drum_round + 1), 1.4)
+		_tell("Wrong drum   ·   Watch phrase %d again" % (drum_round + 1), 1.4)
 
 
 func replay_drum_demo() -> void:

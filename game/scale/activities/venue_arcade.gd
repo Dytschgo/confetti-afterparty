@@ -471,7 +471,8 @@ func try_enter() -> bool:
 	elif _room == Record.EMBER and _site == 0:
 		_hall.pages.subtitles.set_activity(true,96,0,190.0)
 	else:
-		_hall.pages.subtitles.set_activity(true)
+		# Larger letters make the game's name plate taller.
+		_hall.pages.subtitles.set_activity(true,roundi(96.0+120.0*(preload("res://game/options.gd").text-1.0)))
 	_hall.music.set_ducked(_hall._audio.speaking())
 	_hall.notice_time = 0.0
 	_pause_room = _room == Record.EMBER and _site == 1 and _mapped() and _hall.room.is_processing()

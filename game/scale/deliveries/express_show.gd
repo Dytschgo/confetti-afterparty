@@ -87,6 +87,7 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, started:
 	_all = [trains.north,trains.freight,trains.goods]
 	_all.append_array(trains.stock)
 	_clean = host.field.live_count == 0
+	_gone = _clean
 	if _clean:
 		_passing = 14.0
 	elif started == 0:
@@ -306,10 +307,16 @@ func _see_off(except: Train = null) -> void:
 		if train != except and train.visible and not train.moving():
 			_leave(train,28.0 if train == trains.freight else -15.0,7.5)
 
+## The last train has cleared the platform.
+var _gone := false
+
 func _farewell() -> void:
 	foley.cue("whistle",Vector3(-6,4,-15),0.74)
 	_signal(true)
 	_leave(trains.north,33.0,9.0)
+	_plan(5.5,func() -> void:
+		_gone = true
+		_tell())
 	_see_off()
 	# The last scrap can go before the empty train is in. Then it runs through.
 	_passing = 40.0 if trains.north.visible else 0.5
@@ -430,7 +437,7 @@ func _due() -> float:
 func _tell() -> void:
 	var words := ""
 	if _clean:
-		words = "LAST TRAIN   ·   DEPARTED"
+		words = "LAST TRAIN   ·   DEPARTED" if _gone else "LAST TRAIN   ·   DEPARTING"
 	elif _wave >= 0:
 		var stopped: bool = _elapsed >= WARNING[_wave]-1.0
 		words = "PLATFORM %d   ·   ARRIVING" % PLATFORM[_wave]

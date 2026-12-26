@@ -233,7 +233,8 @@ def tidal_crossing():
                     fold = 1 + 0.10 * t * abs(sin(a * 4.5)) - 0.03
                     zig = 0.055 * t ** 3 * cos(a * 9)
                     x, z = 0.62 * t * scale * fold * cos(a) * 1.08, 0.74 * t * scale * fold * sin(a)
-                    bowl = drop * (1 - t ** 2.4)
+                    # Both shells meet at the hinge and again at the lip.
+                    bowl = drop * sin(pi * t ** 0.85)
                     row.append(V((x, up * (lift + bowl) + zig, z)))
                 grid.append(row)
             return grid

@@ -240,7 +240,7 @@ func _check_arc(g: Game) -> void:
 	if g.forge.mask==7:
 		g._update_hud()
 		_key_notice(g,true)
-		t.check(g.hud.lane_label.text.contains("Shockwave") and g.hud.lane_label.text.contains("+1 m"),
+		t.check(g.hud.lane_label.text.contains("Aimed skills") and g.hud.lane_label.text.contains("+1 m"),
 			"handoff shows the earned reach without advertising a premature cast")
 	arc.advance(0.69-40.0/60.0,moved)
 	var shader_target: Vector3 = material.get_shader_parameter("intake_point")
@@ -332,7 +332,7 @@ func _bay_route(path: String, low: bool) -> Array:
 	g._guide_forge()
 	g._update_hud()
 	_key_notice(g,false)
-	t.check(g.hud.lane_label.text.contains("Shockwave") and g.hud.lane_label.text.contains("+1 m"),
+	t.check(g.hud.lane_label.text.contains("Aimed skills") and g.hud.lane_label.text.contains("+1 m"),
 		"inspecting the key keeps one label and the reach bonus")
 	g.notice_time = 0.0
 	g._update_hud()

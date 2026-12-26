@@ -136,6 +136,8 @@ var _edge := Vector3.UP
 var _tip_was := Vector3.ZERO
 var _coat: Node3D
 var _wing_thin := [0.0, 0.0]
+var _wing_paint := Meshes.FadedSurfaces.new()
+var _wing_parts: Array[Array] = []
 var _wing_wait := [0.0, 0.0]
 var _wing_delta := 0.0
 ## The front boot that comes down ahead of a big blow.
@@ -182,6 +184,9 @@ func build() -> void:
 	super()
 	_limb_art.free()
 	scale = Vector3.ONE * SIZE
+	_wing_paint.prepare(_wings, true)
+	for wing in _wing_nodes:
+		_wing_parts.append(wing.find_children("*", "GeometryInstance3D", true, false))
 	_flock.visible = false
 	if is_inside_tree():
 		_apply_pose_now()
@@ -403,6 +408,13 @@ func take_hit(along: Vector3, weight: float, spot := Vector3.INF) -> void:
 ## Metres of clear air a wing has to leave in front of the lens.
 const WING_ROOM := 6.0
 
+func rehearse_wings(fade: float) -> void:
+	_wings.visible = fade >= 0.0
+	for parts in _wing_parts:
+		for part: GeometryInstance3D in parts:
+			part.transparency = maxf(fade, 0.0)
+			_wing_paint.update(part)
+
 ## A wing between the lens and the fight thins out until it has passed. What
 ## has to stay in sight is Nick, the floor at his feet, and the sword.
 func _part_wings(eye: Vector3) -> void:
@@ -417,7 +429,7 @@ func _part_wings(eye: Vector3) -> void:
 		# Seen from the side, the near one hangs across half the view.
 		var out := (_wing_nodes[i].global_transform * Vector3(5.0, 2.0, 0.0) - core_position())
 		var broad := out.dot((eye - core_position()).normalized()) > 1.6 and eye.distance_to(core_position()) < 14.0
-		for part: Node in _wing_nodes[i].find_children("*", "GeometryInstance3D", true, false):
+		for part: Node in _wing_parts[i]:
 			var shape := part as GeometryInstance3D
 			var into := shape.global_transform.affine_inverse()
 			var box := shape.get_aabb()
@@ -428,7 +440,7 @@ func _part_wings(eye: Vector3) -> void:
 		# Nor may it hang in front of the lens like a curtain.
 		if not hides:
 			var centre := eye.distance_to(core_position())
-			for part: Node in _wing_nodes[i].find_children("*", "GeometryInstance3D", true, false):
+			for part: Node in _wing_parts[i]:
 				var shape := part as GeometryInstance3D
 				var near := eye.distance_to(shape.global_transform * (shape.global_transform.affine_inverse() * eye).clamp(shape.get_aabb().position, shape.get_aabb().end))
 				if near < minf(WING_ROOM, centre * 0.72):
@@ -438,8 +450,9 @@ func _part_wings(eye: Vector3) -> void:
 		_wing_wait[i] = 0.45 if hides else maxf(0.0, _wing_wait[i] - step)
 		hides = _wing_wait[i] > 0.0
 		_wing_thin[i] = move_toward(_wing_thin[i], 0.92 if hides else (0.84 if broad else 0.0), step * (0.82 / 0.08 if hides else 0.82 / 0.22))
-		for part: Node in _wing_nodes[i].find_children("*", "GeometryInstance3D", true, false):
-			(part as GeometryInstance3D).transparency = _wing_thin[i]
+		for part: GeometryInstance3D in _wing_parts[i]:
+			part.transparency = _wing_thin[i]
+			_wing_paint.update(part)
 
 
 ## A lens that ends up against him looks past him, not at a wall of coat. An

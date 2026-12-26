@@ -352,6 +352,15 @@ func has_exposed(point: Vector2, radius: float, floor_locked: bool, excluded: Ca
 	_hover_hit = not exposed(point, radius, 1, floor_locked, false, excluded, eye, true).is_empty()
 	return _hover_hit
 
+## The piece closest to the player, or -1. For the last few of a room.
+func nearest(from: Vector2, floor_locked: bool, excluded := Callable()) -> int:
+	var best := -1
+	for id in (pile_begin if floor_locked else points.size()):
+		if alive[id] and (best < 0 or from.distance_squared_to(points[id]) < from.distance_squared_to(points[best])) \
+				and not (excluded.is_valid() and excluded.call(id)):
+			best = id
+	return best
+
 func exposed(point: Vector2, radius: float, limit: int, floor_locked: bool, by_hand: bool,
 		excluded := Callable(), eye := Vector3.INF, first_only := false) -> PackedInt32Array:
 	var result := PackedInt32Array()

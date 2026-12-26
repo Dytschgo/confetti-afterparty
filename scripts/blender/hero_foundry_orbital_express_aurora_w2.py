@@ -1438,7 +1438,10 @@ def facet(rows, paint, jitter, seed, lock_low=None):
 
 def glacier():
     """A crystalline ice cave in pass-local space (x across, z along)."""
+    from aurora_smooth_arch import round_ice, blend_shoulders
+
     half, pier, run, spring = 4.6, 2.4, 9.0, 7.7
+    setback, lip = 1.45, .34
     profile = [(0, .02), (.94, .08), (1.61, .44), (3.08, .60), (4.31, .52), (6.06, .36), (7.7, .12)]
     skin = (ice_clear, ice_deep, ice_bright)
 
@@ -1457,6 +1460,9 @@ def glacier():
 
     def vault_at(a, z, outside):
         side = sin(a)
+        # The pier beside the clock starts farther into the pass. Ease its
+        # setback out to zero at the crown, carrying the icicles with it.
+        z += setback * max(0, side)**4 * (1-z/run)
         blend = (side+1)*.5
         width = outer if outside else inner
         reach = width(-1, spring, z)*(1-blend)+width(1, spring, z)*blend
@@ -1468,7 +1474,7 @@ def glacier():
 
     levels, stations = 12, 12
     for side in (-1, 1):
-        start = 1.45 if side > 0 else 0.0
+        start = setback if side > 0 else 0.0
         ys = [spring*i/levels for i in range(levels+1)]
         zs = [start+(run-start)*k/stations for k in range(stations+1)]
         for outside in (False, True):
@@ -1487,16 +1493,16 @@ def glacier():
             for k in range(4):
                 t = k/3
                 rows.append([v(side*(inner(side, y, z)+(outer(side, y, z)-inner(side, y, z))*t), y,
-                               z+direction*.34*sin(pi*t)) for y in ys])
+                               z+direction*lip*sin(pi*t)) for y in ys])
 
             def bulge(p, j, i, direction=direction):
                 return p+Z*direction*(chance(j*11+i, direction+4)-.4)*.42+Y*(chance(i, j+9)-.5)*.26
 
             facet(rows, skin, bulge, side*19+z)
-    commit("BlueIcePiers", crease=.01)
+    piers = commit("BlueIcePiers")
 
     arc = [-pi/2+pi*i/22 for i in range(23)]
-    zs = [run*k/12 for k in range(13)]
+    zs = [run*k/stations for k in range(stations+1)]
     for outside in (False, True):
         rows = [[vault_at(a, z, outside) for z in zs] for a in arc]
 
@@ -1510,24 +1516,18 @@ def glacier():
         rows = []
         for k in range(4):
             t = k/3
-            rows.append([vault_at(a, z, False).lerp(vault_at(a, z, True), t)+Z*direction*.38*sin(pi*t) for a in arc])
+            rows.append([vault_at(a, z, False).lerp(vault_at(a, z, True), t)+Z*direction*lip*sin(pi*t) for a in arc])
 
         def bulge(p, j, i, direction=direction):
             return p+Z*direction*(chance(j*29+i, direction+8)-.4)*.46
 
         facet(rows, skin, bulge, 31+z)
 
-    def shard(root, axis, length, r, paint):
-        turn(root, axis, [(-.18, r*.9), (.04, r), (length*.55, r*.5), (length, .004)], paint, 5)
-
-    # Crest crystals break the skyline along the crown of the vault.
-    for i in range(44):
-        a = -1.25+2.5*chance(i, 61)
-        z = .4+8.2*chance(i, 63)
-        root = vault_at(a, z, True)
-        out = v(sin(a)*.9+(chance(i, 65)-.5)*.5, cos(a), (chance(i, 67)-.5)*.7).normalized()
-        shard(root, out, .35+1.1*chance(i, 69)**2, .1+.2*chance(i, 71), ice_bright if i % 3 == 0 else ice_clear)
-    commit("RimeVault", crease=.01)
+    # Keep the clean crest and rounded finish of the shipped arch.
+    vault = commit("RimeVault")
+    round_ice(piers, 5)
+    round_ice(vault, 4)
+    blend_shoulders(piers, vault, spring)
 
     def drip(root, length, r, paint):
         turn(root, -Y, [(-.2, r*1.5), (.03, r), (length*.42, r*.55), (length*.48, r*.63), (length, .004)],

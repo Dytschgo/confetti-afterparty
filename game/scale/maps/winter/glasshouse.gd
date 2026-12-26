@@ -68,8 +68,9 @@ func build(parent: Node3D, craft: Craft, garden: Nursery, boundary: PackedVector
 	_reveals()
 	_sign(parent,"Clockflower Market",Vector3(-12.68,4.32,-0.50),X,6.34)
 	_sign(parent,"Citrus Walk",Vector3(12.68,4.32,-0.50),-X,6.34)
-	# Under the end of the viaduct, where the walk to the lookout begins.
-	_sign(parent,"Glacier Lookout",Vector3(2.50,4.42,-10.56),Z,4.92)
+	# Under the end of the viaduct and clear of its icicles, where the walk to
+	# the lookout begins.
+	_sign(parent,"Glacier Lookout",Vector3(2.50,3.66,-10.20),Z,4.92)
 	_c.attach(parent,"WinterFanlights")
 
 func _pier(loop: PackedVector2Array) -> void:

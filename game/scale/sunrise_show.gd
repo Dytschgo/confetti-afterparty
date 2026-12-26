@@ -132,7 +132,7 @@ func organ_hidden() -> bool:
 func organ_spot() -> Vector2:
 	var z: float = g.eye.global_position.z
 	var best := 8.3
-	for other: float in [3.4, -1.0]:
+	for other: float in [3.4, 0.45]:
 		if absf(other - z) < absf(best - z):
 			best = other
 	return Vector2(16.25, best)
