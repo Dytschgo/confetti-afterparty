@@ -24,7 +24,7 @@ const OBJECTIVES: Array[String] = [
 ]
 const CONTROLS: Array[String] = [
 	"1 / 2 / 3  Switches   ·   Space / Click  Dispatch & steam",
-	"WASD  Slide   ·   1-8 / Scroll  Trunk   ·   Click / Space  Blocker   ·   R-Click / Z  Undo",
+	"WASD  Slide   ·   1-8 / Scroll  Trunk   ·   Click / Space  Blocker and back   ·   R-Click / Z  Undo",
 	"W / S  Drive   ·   A / D  Steer   ·   Space / Click  Air brake",
 ]
 const WIN_LINES: Array[String] = [
@@ -102,15 +102,18 @@ func refresh() -> void:
 			_segments = 5
 			_fill = 1.0 if g.won else float(g.velvet_progress_steps()) / float(_segments)
 			var sel_name := "Suitcase 101"
-			var sel_tag := "101"
+			# The key, not the number on the lid.
+			var sel_tag := "1"
 			var sel_axis := "LEFT / RIGHT"
 			if g.selected_trunk >= 0 and g.selected_trunk < g.trunks.size():
 				var tr: Dictionary = g.trunks[g.selected_trunk]
 				sel_name = str(tr["name"])
-				sel_tag = str(tr["tag"])
+				if g.selected_trunk > 0:
+					sel_tag = str(tr["tag"])
 				sel_axis = "LEFT / RIGHT" if bool(tr["horiz"]) else "UP / DOWN"
-			_detail = "ACTIVE #%s %s (%s)   ·   MOVES %d" % [sel_tag, sel_name.to_upper(), sel_axis, g.moves]
-			reading = "Slide %s along its brass rail   ·   Space jumps to the blocker" % sel_name
+			_detail = "KEY %s   ·   %s (%s)   ·   MOVES %d" % [sel_tag, sel_name.to_upper(), sel_axis, g.moves]
+			reading = "Slide %s along its brass rail   ·   Space %s" % [sel_name,
+				"jumps to the blocker" if g.selected_trunk == 0 else "goes back to Suitcase 101"]
 			_accent = CRIMSON if g.selected_trunk == 0 else GOLD
 		Trials.Site.SUMMIT:
 			_segments = Trials.ARCH_STATIONS.size() + 1

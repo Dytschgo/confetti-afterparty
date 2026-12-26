@@ -138,6 +138,8 @@ var dial_at := Vector2.INF
 var dial_radius := 0.0
 var shots := 0
 var full_shots := 200
+## The two loads of game/factory/boss/boss_scene.gd that need no blade.
+const FREE_SHOTS := 36
 var arming := false
 var at_plunger := false
 var _shop_layer := CanvasLayer.new()
@@ -485,7 +487,7 @@ func refresh(state: Dictionary, held: bool) -> void:
 	if destination == "station":
 		objective = "Unload at the station"
 	elif destination == "Exit workshop":
-		objective = "%d/4 armed   ·   Now the %s" % [armed, next_mill]
+		objective = "%d/4 armed   ·   Leave for the %s" % [armed, next_mill]
 	elif destination == "Smiling Sun Trunk":
 		objective = "Take the dynamite   %d/4" % armed
 	if arming:
@@ -493,7 +495,7 @@ func refresh(state: Dictionary, held: bool) -> void:
 	elif held:
 		objective = "Carry the dynamite to the core   %d/4" % armed
 	elif armed == 4 and destination != "station":
-		objective = "No way back: step away to gather more" if last_call else "Blow it all up" if at_plunger else "Go to the detonator on the square"
+		objective = "Step away for more shots: coming back resets the locks" if last_call else "Blow it all up" if at_plunger else "Go to the detonator on the square"
 	if state.timed_unload:
 		objective = ""
 	state.merge({"room": "Confetti Works", "room_index": 11, "objective": objective, "prompt": prompt})
@@ -511,7 +513,11 @@ func refresh(state: Dictionary, held: bool) -> void:
 	# What the paper is worth in the fight, while more can still be fetched.
 	panel.tool_label.text = "%d shots for the fight" % shots if shots >= full_shots \
 			else "%d / %d shots for the fight" % [shots, full_shots]
-	(panel.tool_label.get_parent() as CanvasItem).visible = not (at_plunger and armed == 4)
+	if at_plunger and armed == 4:
+		# The gun has two loads. The rest is there, but the sword has to free it.
+		var ready := mini(shots, FREE_SHOTS)
+		panel.tool_label.text = "%d ready   ·   blade hits free %d" % [ready, shots - ready]
+	(panel.tool_label.get_parent() as CanvasItem).visible = not (at_plunger and armed == 4) or shots > FREE_SHOTS
 	_socket.visible = lock == null
 
 

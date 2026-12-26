@@ -118,6 +118,8 @@ const THREAD := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, depth_test_disabled;
 uniform float lift = 0.0;
+// The door's name in screen shares. The thread passes behind it.
+uniform vec4 plate = vec4(0.0);
 varying vec2 local;
 void vertex() {
 	local = vec2(VERTEX.x*20.0,VERTEX.y);
@@ -127,6 +129,9 @@ void vertex() {
 		vec4(0.0,0.0,1.0,0.0),vec4(foot,1.0));
 }
 void fragment() {
+	if (all(greaterThan(SCREEN_UV,plate.xy)) && all(lessThan(SCREEN_UV,plate.zw))) {
+		discard;
+	}
 	float x = abs(local.x)*6.0;
 	float aa = max(0.3,fwidth(x));
 	ALBEDO = mix(vec3(1.0,0.88,0.45),vec3(0.065,0.046,0.071),smoothstep(1.1,1.1+aa,x));
@@ -371,11 +376,24 @@ func _clear_of_plaque(site: Vector3) -> float:
 		return 0.0
 	var unit := 720.0/get_viewport().get_visible_rect().size.y
 	var foot := camera.unproject_position(site)*unit
+	var sign := _plaque_on(camera,unit)
+	var pin := Rect2(foot+Vector2(-27,-83),Vector2(54,70)).grow(3)
+	return clampf(pin.end.y-sign.position.y,0.0,150.0) if pin.intersects(sign) else 0.0
+
+func _plaque_on(camera: Camera3D, unit: float) -> Rect2:
 	var sign := Rect2(camera.unproject_position(plaque.to_global(Vector3(-0.9,0.17,0)))*unit,Vector2.ZERO)
 	for corner: Vector3 in [Vector3(0.9,0.17,0),Vector3(-0.9,-0.36,0),Vector3(0.9,-0.36,0)]:
 		sign = sign.expand(camera.unproject_position(plaque.to_global(corner))*unit)
-	var pin := Rect2(foot+Vector2(-27,-83),Vector2(54,70)).grow(3)
-	return clampf(pin.end.y-sign.position.y,0.0,150.0) if pin.intersects(sign) else 0.0
+	return sign
+
+## The door's name as shares of the picture: left, top, right, bottom.
+func _plate_share() -> Vector4:
+	var camera := get_viewport().get_camera_3d()
+	if not camera or not is_instance_valid(plaque) or camera.is_position_behind(plaque.global_position):
+		return Vector4.ZERO
+	var whole := get_viewport().get_visible_rect().size
+	var sign := _plaque_on(camera,1.0).grow(whole.y/240.0)
+	return Vector4(sign.position.x/whole.x,sign.position.y/whole.y,sign.end.x/whole.x,sign.end.y/whole.y)
 
 # Every frame, also while the tree is paused: the first picture counts.
 func _enter_tree() -> void:
@@ -387,6 +405,7 @@ func _exit_tree() -> void:
 func _lift_pins() -> void:
 	if not is_inside_tree():
 		return
+	var plate := _plate_share()
 	for i in 3:
 		# They ignore depth, so a menu would not cover them.
 		_markers[i].layers = 0 if get_tree().paused else 1
@@ -397,6 +416,7 @@ func _lift_pins() -> void:
 			_lifts[i] = lerpf(_lifts[i],lift,1.0-exp(-get_process_delta_time()*9.0)) if _aimed else lift
 			(_markers[i].material_override as ShaderMaterial).set_shader_parameter("lift",_lifts[i])
 			(_threads[i].material_override as ShaderMaterial).set_shader_parameter("lift",_lifts[i])
+			(_threads[i].material_override as ShaderMaterial).set_shader_parameter("plate",plate)
 	_aimed = is_instance_valid(plaque)
 
 func step(delta: float, _eye := Vector3.INF) -> void:

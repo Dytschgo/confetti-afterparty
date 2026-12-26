@@ -77,8 +77,9 @@ func build() -> void:
 
 func _clear_display() -> void:
 	# The hall's display console, bags and clock pedestal occupy the playable
-	# fork. Keep the winged clock and cover the pedestal cut in the terrazzo.
-	Props.mute_attract(self, live_room, ["WingedClockAndSorter", "CircularBaggageBelt", "SorterShell"])
+	# fork, and the clock above it would cut into the middle sign from this seat.
+	# Cover the pedestal cut in the terrazzo.
+	Props.mute_attract(self, live_room, ["WingedClockAndSorter", "WingedClockCrest", "ClockSweep", "CircularBaggageBelt", "SorterShell"])
 	for label: Label3D in live_room.find_children("*", "Label3D", true, false):
 		if label.visible and label.text in ["GRAND DEPARTURES", "BAGGAGE SORTER"]:
 			label.hide()

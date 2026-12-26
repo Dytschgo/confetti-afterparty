@@ -498,9 +498,14 @@ func _light(ring: int, drawn: float, energy: float, lead: float) -> void:
 		pair[1].set_shader_parameter(&"energy",energy)
 		pair[1].set_shader_parameter(&"lead",lead)
 
+## How long the woken clock keeps the goal line to itself.
+var _cue := 9.0
+
 func _process(delta: float) -> void:
 	if not host or not host.playing:
 		return
+	if _clock and _clock.awake and _cue > 0.0:
+		_cue -= delta
 	_time += delta
 	_move_sky(delta)
 	if host.field.live_count == 0:
@@ -641,9 +646,10 @@ func goal() -> String:
 	if ring >= 0:
 		return "Clear the %s for low gravity   %d%%" % [["inner orbit","middle orbit","rim","two piers"][ring],_percent]
 	var started: int = host.field.released
-	# The stars and the annex may speak first, but only for the first tenth.
+	# The clock says what it wants as soon as it wakes. Then the annex may speak,
+	# but only for the first tenth.
 	if started < HOURS.size() and (started > 0 or host.tour.removed*10 > host.field.total \
-			or _clock.awake and host.service.claimed):
+			or _clock.awake and (_cue > 0.0 or host.service.claimed)):
 		return "Clean to %d%%: the clock strikes %s" % [[33,67][started],HOUR_NAME[started]]
 	return ""
 

@@ -91,6 +91,8 @@ void vertex() {
 		mat3 turn = mat3(vec3(cos(t),0.0,-sin(t)),vec3(0.0,1.0,0.0),vec3(sin(t),0.0,cos(t)))
 			* mat3(vec3(1.0,0.0,0.0),vec3(0.0,cos(t*0.7),sin(t*0.7)),vec3(0.0,-sin(t*0.7),cos(t*0.7)));
 		size = mix(0.014,0.044,petal)*step(own,amount)*smoothstep(0.0,0.08,life)*(1.0-smoothstep(0.94,1.0,life));
+		// Right in front of the eye a petal would hide half the picture.
+		size *= smoothstep(0.7,1.7,distance((MODEL_MATRIX*vec4(at,1.0)).xyz,CAMERA_POSITION_WORLD));
 		q *= vec3(size,size,size*0.72);
 		q.y += petal*size*0.5*(VERTEX.x*VERTEX.x);
 		q = turn*q;

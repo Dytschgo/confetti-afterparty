@@ -119,8 +119,8 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool) -> void:
 ## Everything drawn once, below the sea floor where nobody sees it, so that the
 ## shaders compile while the hall opens.
 func rehearse(on: bool) -> void:
-	position.y = -40.0 if on else 0.0
 	if on:
+		position.y = -40.0
 		_ring(_put(_shell))
 		_put(_bottle)
 		_lay([Vector2(-1,5),Vector2(1,5)],true)
@@ -133,6 +133,8 @@ func rehearse(on: bool) -> void:
 		clear()
 
 func clear() -> void:
+	# Back from the rehearsal under the floor.
+	position.y = 0.0
 	for item in items:
 		item.node.queue_free()
 	items.clear()

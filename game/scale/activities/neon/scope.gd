@@ -21,7 +21,7 @@ const KART_COLORS: Array[Color] = [WHITE, CYAN, MAGENTA, GOLD, MINT, Color("b98b
 const PLACE_SUFFIXES: Array[String] = ["st", "nd", "rd", "th"]
 
 const OBJECTIVES: Array[String] = [
-	"Repeat 3 drum patterns: double pay for 30 s",
+	"Repeat 3 drum patterns: double pay for 30 s, up to 1.5M",
 	"Race 2 laps over the arena roof",
 	"Light all 5 stars and sink the Golden Star Cup",
 ]

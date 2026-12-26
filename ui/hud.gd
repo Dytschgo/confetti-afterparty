@@ -520,10 +520,7 @@ func update(s: Dictionary) -> void:
 				_flash(icon)
 	var fan := bool(s.get("fan", false))
 	var lane := int(s.get("lane_left", 0))
-	relic_hint.text = "Skate  10% faster · passive" if s.get("relic", false) else ""
-	if s.get("remote", false) and not fan:
-		relic_hint.text += ("\n" if not relic_hint.text.is_empty() else "") + Controls.say("Remote  E at fan")
-	relic_hint.visible = not relic_hint.text.is_empty()
+	_relic_words(s)
 	# In the tour the goal line already counts the runway.
 	lane_panel.visible = fan and s.get("lane_badge", true)
 	if lane > 0:
@@ -625,13 +622,45 @@ func _set_prompt(text: String) -> void:
 	prompt_label.custom_minimum_size.x = minf(ceilf(total + gaps) + 2.0, PROMPT_MAX)
 
 
+var _fitted := []
+
+
 func _objective() -> void:
 	objective_panel.visible = _goal != ""
-	_set_wrapped(objective_label, Controls.say(_goal), OBJECTIVE_MAX)
+	var goal := Controls.say(_goal)
+	# Large letters may use the free picture up to the progress plate.
+	var room := OBJECTIVE_MAX
+	if Options.text > 1.0 and size.x > 0.0:
+		room = clampf((size.x - 440.0) * 0.5 - 92.0, OBJECTIVE_MAX, 520.0)
+	var fit := [goal, room, Options.text]
+	if fit == _fitted and objective_label.custom_minimum_size.x > 0.0:
+		return
+	_fitted = fit
+	var clause := goal.find(": ")
+	if clause > 0 and not "\n" in goal and _wide(objective_label, goal) > room:
+		# Two halves read better than a last word on a line of its own.
+		var halves := [goal.left(clause + 1), goal.substr(clause + 2)]
+		var widest := maxf(_wide(objective_label, halves[0]), _wide(objective_label, halves[1]))
+		if widest <= room:
+			objective_label.text = "\n".join(halves)
+			objective_label.custom_minimum_size.x = ceilf(widest)
+			return
+	_set_wrapped(objective_label, goal, room)
+
+
+func _wide(label: Label, text: String) -> float:
+	return label.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x + 2.0
 
 
 func _ready() -> void:
 	controls_changed()
+
+
+func _relic_words(s: Dictionary) -> void:
+	relic_hint.text = "Skate  10% faster · passive" if s.get("relic", false) else ""
+	if s.get("remote", false) and not s.get("fan", false):
+		relic_hint.text += ("\n" if not relic_hint.text.is_empty() else "") + Controls.say("Remote  E at fan")
+	relic_hint.visible = not relic_hint.text.is_empty()
 
 
 ## The player took up the controller, chose a text size, or moved a key.
@@ -639,6 +668,8 @@ func controls_changed() -> void:
 	for label: Label in [objective_label, notice_label, gate_label, lane_label]:
 		Options.sized(label)
 		label.custom_minimum_size.x = 0.0
+	Options.sized(relic_hint)
+	_relic_words(_prev)
 	var text := _prompt_text
 	_prompt_text = "<unset>"
 	if text != "<unset>":

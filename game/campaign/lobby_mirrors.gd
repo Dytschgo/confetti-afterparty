@@ -87,6 +87,13 @@ func _process(_delta: float) -> void:
 	var player := get_viewport().get_camera_3d()
 	if player == null:
 		return
+	# Made one a frame under the title, not when a player first turns to them.
+	for pane in _panes:
+		if pane.port == null:
+			_open(pane)
+			pane.eye.global_transform = pane.glass.global_transform * Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, 0.1))
+			pane.port.render_target_update_mode = SubViewport.UPDATE_ONCE
+			return
 	var seen: Array[int] = []
 	for i in _panes.size():
 		var glass: MeshInstance3D = _panes[i].glass

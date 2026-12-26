@@ -32,7 +32,7 @@ const NAMES := {
 ## the part's own effect.
 const PRIZES := {
 	Record.OCEAN:["a clear clock hall","a clear yard","a flushed island"],
-	Record.NEON:["double pay for 30 s","a shortcut home","a gold vacuum"],
+	Record.NEON:["double pay, up to 1.5M","a shortcut home","a gold vacuum"],
 }
 var _hall
 var _room: int
@@ -221,14 +221,20 @@ func guide_goal() -> String:
 func _prize_for(site: int) -> String:
 	if _room==Record.EMBER:
 		return "gold Shockwave"
+	# The liner's horn has already sent for this load.
+	if _loaded(site):
+		return "a shortcut to the station" if site==1 else "Venue Surge"
 	return PRIZES[_room][site] if PRIZES.has(_room) else _hall.service.reward
+
+func _loaded(site: int) -> bool:
+	return _room==Record.OCEAN and _hall.sailing!=null and _hall.sailing.called(site)
 
 func _goal_for(site: int) -> String:
 	if PRIZES.has(_room) or _mask==Record.ALL:
 		return "Play %s: %s" % [NAMES[_room][site],_prize_for(site)]
-	# The part takes three different games. The 30 second boost of a single win
+	# The part takes three different games: a replay does not count twice. The 30 second boost of a single win
 	# is a different thing and has its own name on the result.
-	return "%s: 3 wins for %s   ·   %d/3" % [NAMES[_room][site],_prize_for(site),Record.count_done(_mask)]
+	return "%s: 3 games for %s   ·   %d/3" % [NAMES[_room][site],_prize_for(site),Record.count_done(_mask)]
 
 ## The part all three games have earned, until it is taken or put off with J.
 func prize_goal() -> String:
@@ -580,12 +586,12 @@ func advance(delta: float) -> void:
 				_hall.upgrades.star_finish(true)
 				_result = "Gold Star finish fitted"
 			elif _room==Record.NEON and _site==0:
-				_result = "Double pay for 30 s on return"
+				_result = "On return: double pay for 30 s, up to 1.5M pieces"
 		if _room==Record.EMBER and _mask==Record.ALL:
 			_hall.tour.temper = Tour.Temper.FITTED
 			_hall.iris.mat.set_shader_parameter("tempered",true)
 			_result = "Sunfire fitted   ·   Gold rings on Shockwave"
-		elif _room==Record.OCEAN:
+		elif _room==Record.OCEAN and not _loaded(_site):
 			# The hall answers when the player is back in it.
 			_result = "Return to the hall: "+["the belt clears the clock hall","the crane clears the yard","the tide flushes the pier"][_site]
 		elif Record.PARTS.has(_room) and _mask==Record.ALL:

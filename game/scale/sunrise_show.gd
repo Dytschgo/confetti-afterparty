@@ -13,6 +13,8 @@ const ALL := 7
 ## Give the player time to turn from the wall to the ballroom.
 const PATIENCE := 4.5
 const LEAD := 2.6
+const ORGAN := Vector2(-3.7, -10.8)
+const GALLERY_WALL := 13.0
 const CURTAIN_SECONDS := 3.4
 const LAMP_SECONDS := 0.8
 const LAMP_STEP := 0.85
@@ -30,6 +32,7 @@ var still := false
 ## Effects the room already shows, and the ones still waiting for a look.
 var shown := 0
 var waiting: Array[int] = []
+var _last := -1
 var finale := -1.0
 var _patience := 0.0
 var _lead := 0.0
@@ -76,6 +79,7 @@ func cleaned() -> float:
 func settle(mask: int) -> void:
 	shown = mask & ALL
 	waiting.clear()
+	_last = -1
 	finale = -1.0
 	_curtain = -1.0
 	_lamps = -1.0
@@ -107,8 +111,39 @@ static func _count(mask: int) -> int:
 	return (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1)
 
 
+## The effect that plays now or comes next, for the goal line. -1 for none.
+func answering() -> int:
+	if _last >= 0 and _lead > 0.0:
+		return _last
+	return -1 if waiting.is_empty() else waiting[0]
+
+
+## The gallery wall has a pier every six metres, as wide as the organ looks
+## from there. Where the line of sight crosses the wall tells if one is in it.
+func organ_hidden() -> bool:
+	var at: Vector3 = g.eye.global_position
+	if at.x < GALLERY_WALL:
+		return false
+	var z := at.z + (ORGAN.y - at.z) * (at.x - GALLERY_WALL) / (at.x - ORGAN.x)
+	return absf(absf(z) - 3.0) < 1.1
+
+
+## The nearest place on the runner with a clear view of the organ.
+func organ_spot() -> Vector2:
+	var z: float = g.eye.global_position.z
+	var best := 8.3
+	for other: float in [3.4, -1.0]:
+		if absf(other - z) < absf(best - z):
+			best = other
+	return Vector2(16.25, best)
+
+
 func _watching() -> bool:
-	return g.eye.global_position.x < 13.0 or -g.eye.global_basis.z.x < -0.25
+	if g.eye.global_position.x < GALLERY_WALL:
+		return true
+	if waiting[0] == BULLDOG and organ_hidden():
+		return false
+	return -g.eye.global_basis.z.x < -0.25
 
 
 func busy() -> bool:
@@ -123,6 +158,7 @@ func tick(delta: float) -> void:
 		if _lead <= 0.0 and (_watching() or _patience <= 0.0):
 			_begin(waiting.pop_front())
 			_lead = LEAD
+			_patience = PATIENCE
 	if _curtain >= 0.0:
 		_curtain += delta / CURTAIN_SECONDS
 		_set_curtains(minf(1.0, _curtain))
@@ -150,6 +186,7 @@ func tick(delta: float) -> void:
 
 
 func _begin(id: int) -> void:
+	_last = id
 	shown |= 1 << id
 	match id:
 		GOOSE:

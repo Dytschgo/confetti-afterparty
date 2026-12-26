@@ -297,6 +297,10 @@ func _target(eye: Camera3D, pos: Vector2) -> int:
 					return id
 	return -1
 
+## A stand whose portrait the player carries is in reach.
+func at_frame(eye: Camera3D) -> bool:
+	return eye.global_position.x > RUNNER_X and _target(eye,Vector2(eye.global_position.x,eye.global_position.z)) >= 0
+
 func interact(eye: Camera3D) -> bool:
 	sync()
 	var pos := Vector2(eye.global_position.x,eye.global_position.z)

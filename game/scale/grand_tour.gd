@@ -513,6 +513,12 @@ func _load_stage(clear_platform := false) -> void:
 			room.add_child(service_beacon)
 			service_beacon.setup(tour.stage,service.title,low,"E" if journey else "G")
 			service_beacon.set_claimed(service.claimed)
+			if arcade and service.instruments:
+				await Card.beat("service",true)
+				service.game_names = arcade.NAMES[tour.stage+2]
+				await Card.aside(service.furnish.bind(low))
+				await Card.beat("carriage",true)
+				service.prepare(low)
 	await Card.beat("service")
 	if gallery:
 		gallery.restore(int(checkpoint.get("gallery_mask",0)))

@@ -349,6 +349,12 @@ static func calls(quarter: int) -> int:
 	return 0b110 if quarter >= 3 else 0b010 if quarter >= 2 else 0
 
 
+## True once this load is aboard, or its horn has called it. The game at that
+## site has nothing left to clear.
+func called(site: int) -> bool:
+	return bool((_done | calls(_quarter)) & (1<<site))
+
+
 # A game counts from the moment the player is back on the floor.
 func _games() -> void:
 	if not _host.arcade or _host.arcade.active() or gift.active():

@@ -486,16 +486,15 @@ func undo_velvet_move() -> bool:
 func velvet_progress_steps() -> int:
 	if won:
 		return 5
-	# Count how many of the 4 cells right of Suitcase 101's start (cols 2..5 on row 2) are clear,
-	# plus Suitcase 101 advancement. Purely informational for HUD progress bar.
+	# One step for a free way to the door, one for each column of the case. The
+	# fifth is the door itself.
 	var hero: Dictionary = trunks[0]
 	var hx: int = int(hero["x"])
-	var clear_lane := 0
-	for col in range(2, BOARD_SIZE):
-		var occ := _occupant_at(col, EXIT_ROW, 0)
-		if occ == -1:
-			clear_lane += 1
-	return clampi(hx + (1 if clear_lane >= 2 else 0) + (1 if clear_lane >= 4 else 0), 0, 4)
+	var free := 1
+	for col in range(hx + 2, BOARD_SIZE):
+		if _occupant_at(col, EXIT_ROW, 0) != -1:
+			free = 0
+	return clampi(hx + free, 0, 4)
 
 
 func _select_neighbor_in_direction(dir: Vector2i) -> void:

@@ -796,10 +796,10 @@ func _ink(id: String) -> void:
 	var price_ink := name_ink
 	if item.cost<0:
 		price_ink = P.TEAL if on else P.TEAL_LIGHT
-	elif item.status!="Ready" and not on:
-		price_ink = P.STEEL
+	elif not on:
+		price_ink = P.AMBER if item.status=="Ready" else P.STEEL
 	# Out of reach until another machine is bought.
-	if item.gated and not on:
+	if (item.gated or item.locked) and not on:
 		name_ink = P.STEEL
 	for pair: Array in [["Name",name_ink],["Price",price_ink]]:
 		var label := b.get_node(pair[0]) as Label
@@ -927,6 +927,7 @@ func _show_stage() -> void:
 			live = true
 			var v := _preview(k,"motor") if _next else (k if k.level("vacuum") else _preview(k,"vacuum"))
 			_turntable.reduced_motion = reduced
+			_turntable.low = bool(_journey.hotel.settings.get("low_graphics", false))
 			_turntable.show_machine(v.machine(),mini(4,v.level("motor")),_journey.tour.skills,_journey.has_star_finish())
 	if _icon:
 		_icon.free()
@@ -967,7 +968,7 @@ func _footprint(k: Kit, id: String, stage: int) -> String:
 func _read(id: String, k: Kit) -> Dictionary:
 	var level := k.level(id) if id not in ["service","temper","riptide"] else 0
 	var item := {"title":_label_of(id), "level":level, "top":0, "cost":-1, "price":"", "status":"", "key":"",
-			"detail":"", "loads":"", "note":"", "stats":[], "gated":false, "spoken":""}
+			"detail":"", "loads":"", "note":"", "stats":[], "gated":false, "locked":false, "spoken":""}
 	var requires := false
 	var v := k
 	match id:
@@ -1048,6 +1049,7 @@ func _read(id: String, k: Kit) -> Dictionary:
 	if item.note.is_empty() and Skills.has_skill(id):
 		item.note = _wait_note(id,k)
 	item.status = _status(item.cost,requires)
+	item.locked = requires
 	item.price = "Free" if free else P.money(item.cost) if item.cost>=0 else ("Max" if item.top>1 else "Owned")
 	var tier := ""
 	if item.top>1:

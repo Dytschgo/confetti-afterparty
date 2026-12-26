@@ -76,8 +76,12 @@ var _paintings: Texture2D
 var _stream: AudioStream
 var _dismissed := ""
 
+## The line as it was given, before the keys of the player went in.
+var _given := ""
+
 func _init() -> void:
 	name = "ShiftSubtitles"
+	add_to_group(Controls.PROMPTS)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_lane.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -249,6 +253,7 @@ func _show_painting(index: int) -> void:
 
 func _show_line(who: String, words: String, clip: AudioStream = null, painting_index := -1) -> void:
 	_stream = clip
+	_given = words
 	words = Controls.say(words)
 	if words==line.text and who==speaker.text and visible and painting_index==painting():
 		return
@@ -269,6 +274,13 @@ func _show_line(who: String, words: String, clip: AudioStream = null, painting_i
 		most = minf(most,maxf(width/ceilf(width/most)*1.14,most*0.6))
 	line.custom_minimum_size.x = ceilf(minf(width+3,most))
 	show()
+
+## The player took up the controller or chose a text size while somebody speaks.
+func controls_changed() -> void:
+	if not visible or line.text.is_empty():
+		return
+	line.text = ""
+	_show_line(speaker.text,_given,_stream,painting())
 
 func _playing(player: AudioStreamPlayer) -> bool:
 	return player!=null and player.playing and not player.stream_paused and player.stream!=null

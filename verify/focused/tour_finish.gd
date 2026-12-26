@@ -119,7 +119,7 @@ func _exercise() -> bool:
 		return false
 	_pose(g,12.80,8.85)
 	t.check(g.link.goal().begins_with("Look round: "),"first the hall shows what the portrait did")
-	g.link._answer_time = 0.0
+	g.hunt.ballroom.settle(g.hunt.placed)
 	t.check(g.link.goal()=="Unload at the station" and g.link.guidance().is_equal_approx(
 		g.hunt.Door.bearing(g.eye,Vector2(10.0,8.85))) and kit.cash==cash and kit.pending()==due,
 		"hands empty, turn out and unload the same bag")

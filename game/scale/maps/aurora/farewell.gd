@@ -102,7 +102,8 @@ func setup(game: Node3D, calm: bool) -> void:
 		title.outline_size = 26
 		title.outline_modulate = Color("081130")
 		title.modulate = Color("fff0cf")
-		title.position = Vector3(0,-5.0,0.2)
+		# Above the sign. Below it, the name read as a second one on the door.
+		title.position = Vector3(0,5.9,0.2)
 		title.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		part.add_child(title)
 		_signs.append(paint)

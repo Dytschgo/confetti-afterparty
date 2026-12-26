@@ -53,6 +53,11 @@ const HAZE_WIDER := 1.1
 const DETAIL_HORIZON := 17.0
 const HORIZON_SLOTS := [0,2,6,11]
 const HORIZON_WIDER := 1.42
+# Only on Low, and only the valley sees this far: a scrap is a pixel or so, and
+# two wide ones cover what four did.
+const DETAIL_SKYLINE := 30.0
+const SKYLINE_SLOTS := [0,6]
+const SKYLINE_WIDER := 2.0
 # Halls run on for up to 60 m, so they draw their nearer lines closer in too.
 const DETAIL_HALL := 0.78
 # Low graphics: every line at this share of its distance, and no finest rim.
@@ -62,6 +67,9 @@ const DETAIL_SWAPS := 3
 # Original six halls, then Foundry, Tidal and Express. Indices refer to the same
 # seven paper dyes used on the lobby floor. No texture or material tint changes.
 const ACCENTS := [[1,6,0],[4,2,1],[5,2,6],[3,0,2],[5,1,3],[2,3,5],[6,1,0],[2,5,4],[1,3,5]]
+## The arena's crowd threw stage colours. Violet, cyan and hot pink stand in for
+## the yellow, green and orange of the halls before it.
+const STAGE_DYES := {1: Color("#a765ff"), 4: Color("#35cfff"), 6: Color("#ff45a4")}
 var field: Field
 var low := false
 var stride := 1
@@ -106,6 +114,7 @@ var _mid_edge := DETAIL_MID
 var _far_edge := DETAIL_FAR
 var _haze_edge := DETAIL_HAZE
 var _horizon_edge := INF
+var _skyline_edge := INF
 var _detail_eye := Vector2.INF
 var _detail_queue := PackedInt32Array()
 # Chunk indices belong to a particular floor. Wide terminals can exceed
@@ -185,16 +194,17 @@ func setup(model: Field, scenario: RID, low_graphics := false) -> void:
 		var mesh := _packet_mesh(rim)
 		mesh.surface_set_material(0, ground_material)
 		_lod_mesh.append(mesh)
-	_far = field.fringe_recipe == Field.MAP_FRINGE
+	_far = field.fringe_recipe in [Field.MAP_FRINGE,Field.HEAP_FRINGE]
 	if _far:
 		for mesh: ArrayMesh in [_packet_mesh(4,true),_packet_mesh(4,true,HAZE_SLOTS,HAZE_WIDER)]:
 			mesh.surface_set_material(0,ground_material)
 			_lod_mesh.append(mesh)
 		if low:
-			var last := _packet_mesh(4,true,HORIZON_SLOTS,HORIZON_WIDER)
-			last.surface_set_material(0,ground_material)
-			_lod_mesh.append(last)
+			for last: ArrayMesh in [_packet_mesh(4,true,HORIZON_SLOTS,HORIZON_WIDER),_packet_mesh(4,true,SKYLINE_SLOTS,SKYLINE_WIDER)]:
+				last.surface_set_material(0,ground_material)
+				_lod_mesh.append(last)
 			_horizon_edge = DETAIL_HORIZON
+			_skyline_edge = DETAIL_SKYLINE
 		var share := DETAIL_LOW if low else 1.0
 		_near_edge *= DETAIL_HALL*share
 		_mid_edge *= DETAIL_HALL*share
@@ -272,10 +282,13 @@ func _upload_contact() -> void:
 func _material(flight: bool) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = RIDGE
-	material.set_shader_parameter("venue", Field.Plan.Identity.seed_contract(field.seed_value)/Field.Plan.Identity.STAGE_STEP)
+	var venue: int = Field.Plan.Identity.seed_contract(field.seed_value)/Field.Plan.Identity.STAGE_STEP
+	material.set_shader_parameter("venue", venue)
 	material.set_shader_parameter("quiet_light",low)
 	var palette := PackedVector4Array()
 	for c in Paper.COLORS:
+		if venue == 3 and STAGE_DYES.has(palette.size()):
+			c = STAGE_DYES[palette.size()]
 		palette.append(Vector4(c.r,c.g,c.b,1.0))
 	var regions := PackedVector4Array()
 	var size := Vector2(Paper.PAPER_ATLAS.get_size())
@@ -536,10 +549,10 @@ func _choose_lod(dist: float, prev: int) -> int:
 	elif dist < _mid_edge:
 		want = 1
 	elif _far and dist > _far_edge:
-		want = 5 if dist > _horizon_edge else 4 if dist > _haze_edge else 3
+		want = 6 if dist > _skyline_edge else 5 if dist > _horizon_edge else 4 if dist > _haze_edge else 3
 	if want <= prev:
 		return want
-	var edge := _near_edge if prev <= 0 else _mid_edge if prev == 1 else _far_edge if prev == 2 else _haze_edge if prev == 3 else _horizon_edge
+	var edge := _near_edge if prev <= 0 else _mid_edge if prev == 1 else _far_edge if prev == 2 else _haze_edge if prev == 3 else _horizon_edge if prev == 4 else _skyline_edge
 	return prev if dist < edge+DETAIL_HOLD else want
 
 ## Walking crosses a ring of groups at once. Queue them and switch a few per

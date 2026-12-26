@@ -812,7 +812,7 @@ func _paint_weapon(c: Control, size: Vector2) -> void:
 		if few and not dry and spare > 0 and not _view.get("paper_last", false):
 			_key(c, Vector2(x, mid - 12.0), "R", true)
 		var locked := maxi(0, int(_view.get("shots_left", 36)) - mag - spare)
-		var left := "Last" if _view.get("paper_last", false) else "Blade hits refill" if spare <= 0 else "+%d by blade" % locked if locked > 0 else ""
+		var left := "Last" if _view.get("paper_last", false) else "Blade hits refill" if spare <= 0 else "Blade frees %d" % locked if locked > 0 else ""
 		_say(c, plate, plate.end.x - 14.0 - _wide(_bold, left, 16), mid + 3.0, left, 16,
 				ThemeKit.AMBER if spare <= 0 else ThemeKit.STEEL_LIGHT)
 	# One mark for each ticket in the magazine.

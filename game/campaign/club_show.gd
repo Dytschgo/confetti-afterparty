@@ -432,7 +432,7 @@ func goal(blowing: bool, facing := false) -> String:
 		if _ready_to_blow():
 			return "Switch on the fan: 240 pieces in one line"
 		if not _ledger.relic:
-			return "Sweep the pile by the station: skate, +15 bag"
+			return "Sweep by the station: +10% speed, +15 bag"
 		if not tiles_done:
 			return "Uncover the glass dance tiles: $%d tip" % TIP
 		if not _ledger.remote:
@@ -692,6 +692,7 @@ func _part(kind: String, at: Vector3, ink := Color.WHITE, parent: Node3D = self)
 ## and the neon over the dance tiles.
 func _dress_wall() -> void:
 	const FACE := -12.23
+	const POSTER := Vector3(12.23, 2.72, 2.0)
 	var brass := _finish(Color("b98237"), 0.85, 0.34)
 	var board := _finish(Color("10181f"), 0.0, 0.62)
 	var frames := []
@@ -714,7 +715,14 @@ func _dress_wall() -> void:
 	var sign := Vector3(FACE, 2.72, 2.0)
 	frames.append(Transform3D(Basis.from_scale(Vector3(0.05, 1.36, 3.06)), sign))
 	backs.append(Transform3D(Basis.from_scale(Vector3(0.05, 1.27, 2.97)), sign + Vector3(0.012, 0, 0)))
+	# Over the booths, the reason for all of this.
+	frames.append(Transform3D(Basis.from_scale(Vector3(0.05, 1.36, 3.06)), POSTER))
 	var box := BoxMesh.new()
+	_hang(box, _finish(Color("e9d9b6"), 0.0, 0.8), [Transform3D(Basis.from_scale(Vector3(0.05, 1.24, 2.94)), POSTER - Vector3(0.012, 0, 0))])
+	for line: Array in [["LAST NIGHT", 0.0026, 0.42, Color("7a2f4f")], ["CONFETTI BALL", 0.0062, 0.08, Color("b3264f")],
+			["2,000 GUESTS   ·   ONE CLEANER", 0.0026, -0.38, Color("23454c")]]:
+		var ink: Label3D = _venue.sign_text(line[0], POSTER + Vector3(-0.05, line[2], 0), line[3], line[1], -PI / 2)
+		ink.outline_size = 0
 	_hang(box, brass, frames)
 	_hang(box, board, backs)
 	var disc := CylinderMesh.new()

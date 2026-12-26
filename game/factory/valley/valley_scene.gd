@@ -1451,6 +1451,10 @@ func _unload_progress() -> float:
 func _waypoint(site: Mill) -> Vector3:
 	if bag >= tour.capacity() and carrying < 0 and _dial < 0:
 		hud.destination = "station"
+		for mill in world.factories:
+			var off := player_pos-mill.position
+			if absf(off.x) <= Mill.WIDTH and absf(off.z) <= Mill.DEPTH:
+				return mill.position+Mill.DOOR # First out by the door.
 		return _approach(Layout.SERVICE + Vector3(0, 0, 1.6))
 	for other in world.factories:
 		var d := player_pos-other.position

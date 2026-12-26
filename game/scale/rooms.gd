@@ -221,7 +221,9 @@ func build(index: int, low: bool, area: Plan.Surface = null, reduced := false) -
 			if orbital:
 				fill.light_specular = 0.34
 			add_child(fill)
-		if not low:
+		# The old halls' north wall is gone in Aurora: there the pair shone pink
+		# through the glacier arch and green on the hotel.
+		if not low and not (rebuilt and index == 5):
 			var accent := SpotLight3D.new()
 			accent.position = Vector3(side * 9.0, 6.8, -6.6)
 			var target := Vector3(side * 8.0, 0, -9.6)

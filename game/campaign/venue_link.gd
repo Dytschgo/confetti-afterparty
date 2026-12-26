@@ -18,6 +18,7 @@ const Scene = "res://main.tscn"
 const Card = preload("res://ui/room_card.gd")
 const OneTask = preload("res://game/campaign/one_task.gd")
 const Options = preload("res://game/options.gd")
+const Show = preload("res://game/scale/sunrise_show.gd")
 var g
 var j: Journey
 var equipped := false
@@ -66,18 +67,11 @@ func refresh() -> void:
 		g.press.refresh(g.field)
 	g.doors.refresh(j.tour.removed,j.tour.total(),g.hunt!=null and g.hunt.placed==7, g.hunt.hung_count() if g.hunt else 0)
 
-const ANSWER_SECONDS := 4.2
 const ANSWERS := [["Look round: the curtains open",Vector2(-13,0)],["Look round: the chandeliers light up",Vector2.ZERO],
 	["Look round: the organ wakes",Vector2(-3.7,-10.8)]]
-var _answer := 0
-var _answer_time := 0.0
 
 func placement(id: int) -> void:
 	g.voices.place(id)
-	# The stand faces the wall, and the hall answers behind the player. For a
-	# moment the goal and its arrow lead there, before the next portrait.
-	_answer = id
-	_answer_time = ANSWER_SECONDS
 	g.notice_time = 0.0
 	g.gallery_foley.play_exhibit(id,g.volume,true)
 	if g.hunt.placed==7 and j.tour.claim_ticket.stamp(j.tour.stage,7):
@@ -96,7 +90,6 @@ func _searchable() -> bool:
 func tick(delta: float) -> void:
 	j.tick(delta,not (g._inside_service() or g._on_ice()),g._in_gallery(),g.ride.mounted)
 	g.scan.advance(delta)
-	_answer_time = maxf(0.0,_answer_time-delta)
 	var left: int = g.field.live_count
 	if left*NEARLY_CLEAN <= j.tour.total():
 		var next: int = j.next_room()
@@ -702,8 +695,14 @@ func _job() -> Array:
 		if g.polar.seconds>0:
 			return ["Return to the beacon",_shelf_way(g.polar.HOME),false]
 		return ["Wind gauge between the lamps: +50% suction",_shelf_way(g.polar.WEATHER),false]
-	if _answer_time > 0.0:
-		return [ANSWERS[_answer][0],Door.bearing.bind(g.eye,ANSWERS[_answer][1]),false]
+	# The stand faces the wall, and the hall answers behind the player. The goal
+	# and its arrow lead there, unless the next frame is already in reach.
+	var show: Show = g.hunt.ballroom if g.hunt else null
+	var answer := show.answering() if show else -1
+	if answer >= 0 and not g.hunt.at_frame(g.eye):
+		if answer == Show.BULLDOG and show.organ_hidden():
+			return ["Step to the opening: the organ wakes",Door.bearing.bind(g.eye,show.organ_spot()),false]
+		return [ANSWERS[answer][0],Door.bearing.bind(g.eye,ANSWERS[answer][1]),false]
 	# The player asked for this way with J. It stays until they are there.
 	if g.arcade and g.arcade.guiding():
 		return _to(g.arcade.guide_goal(),g.arcade.waypoint())

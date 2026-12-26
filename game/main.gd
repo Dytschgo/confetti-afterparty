@@ -1410,6 +1410,11 @@ func _pay_finds() -> void:
 
 ## What is left to do for the first vacuum, for Supplies.
 func _first_tool_help(missing: int) -> String:
+	# The lent vacuum sells the rest of its pieces for a dollar each.
+	var lent: int = 0 if journey.kit.level("vacuum") else journey.kit.demo
+	if lent >= missing:
+		return "Sweep %d more with the lent vacuum" % missing
+	missing -= lent
 	var slots: int = maxi(1,journey.kit.capacity())
 	var loads := ceili(float(missing)/slots)
 	var words := "%d more load%s by hand" % [loads,"" if loads == 1 else "s"]
@@ -1433,6 +1438,9 @@ func _hotel_bearing() -> Vector2:
 			return PassageDoor.bearing(camera, venue.station())
 	elif ledger.fields[ledger.room].left == 0:
 		return PassageDoor.bearing(camera, venue.door())
+	elif ledger.room == 0 and not ledger.level("vacuum") and ledger.cash >= Ledger.FIRST_TOOL_COST:
+		# The goal says to buy the vacuum, and B works anywhere.
+		return Vector2.ZERO
 	elif lobby and journey.removed() > 0 and not lobby.goal().is_empty():
 		var find := lobby.waypoint()
 		if find.is_finite() and find.distance_to(flat(ledger.position)) > 2.6:
@@ -1978,7 +1986,7 @@ func objective_text() -> String:
 			return "Clear the runway: start the fan  ·  %d" % left
 		return "Use the remote at the fan: a big sweep"
 	if not ledger.relic:
-		return "Sweep by the booths: a skate, +15 bag"
+		return "Sweep by the booths: +10% speed, +15 bag"
 	return "Find the remote by the steps: big fan"
 
 # The Lobby posts and After Hours steel columns are much closer than

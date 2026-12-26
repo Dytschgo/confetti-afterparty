@@ -453,7 +453,7 @@ func goal() -> String:
 		return _arrival_goal()
 	if _velvet_call > 0.0:
 		var won: int = Record.count_done(host.arcade._mask) if host.arcade else 0
-		return PRIZE if won == 3 else "Velvet Limited: 3 wins for %s   %d/3" % [REWARD,won]
+		return PRIZE if won == 3 else "Velvet Limited: 3 games, %s   %d/3" % [REWARD,won]
 	if _collector_call > 0.0:
 		return COLLECT
 	var left := _left()

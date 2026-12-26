@@ -1,4 +1,4 @@
-extends SubViewportContainer
+extends Control
 ## Live 3D turntable of a vacuum tier, for shop cards and any other menu.
 ## Its own world and transparent background: a warm gold key, a cool teal
 ## rim and a soft ivory fill light the in-game Lobby Vac, dressed by
@@ -21,9 +21,12 @@ const PITCH_MIN := -0.3
 const PITCH_MAX := 0.45
 const RESUME_SECONDS := 1.6
 const HINT_SECONDS := 2.6
+## Enough for a sharp machine on a 4K screen, and a limit for the card.
+const SHARP := 1100.0
 const FOV := 30.0
 
 var reduced_motion := false
+var low := false
 ## Small caption drawn at the top, e.g. "NEXT  ·  Turbo Vac". Empty hides it.
 var caption := "":
 	set(value):
@@ -53,7 +56,6 @@ var _star := false
 
 func _init() -> void:
 	name = "MachinePreview"
-	stretch = true
 	focus_mode = Control.FOCUS_NONE
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_DRAG
@@ -225,6 +227,7 @@ func _pose() -> void:
 func _process(delta: float) -> void:
 	if not _ok or not is_visible_in_tree():
 		return
+	_fit()
 	if not _press:
 		_idle += delta
 	if not reduced_motion and not _dragging and _idle >= RESUME_SECONDS:
@@ -271,16 +274,30 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
+	if what in [NOTIFICATION_RESIZED, NOTIFICATION_VISIBILITY_CHANGED]:
+		_fit()
 	if what == NOTIFICATION_VISIBILITY_CHANGED and is_visible_in_tree():
 		_hint = HINT_SECONDS
 		_press = false
 		_dragging = false
 
 
+## The menu is laid out in its own units and scaled to the window. Render the
+## machine in real pixels, or its edges look coarse beside the lettering.
+func _fit() -> void:
+	if _view == null or not is_inside_tree() or size.x < 2.0 or size.y < 2.0:
+		return
+	var zoom := 1.0 if low else maxf(1.0, (get_viewport().get_final_transform() * get_global_transform_with_canvas()).get_scale().x)
+	var pixels := size * minf(zoom, maxf(1.0, SHARP / size.x))
+	if _view.size != Vector2i(pixels):
+		_view.size = Vector2i(pixels)
+
+
 # Captions are drawn, not Labels, so the card's text-fit rules never see them.
 func _draw() -> void:
 	if not _ok or _font == null:
 		return
+	draw_texture_rect(_view.get_texture(), Rect2(Vector2.ZERO, size), false)
 	var px := 11
 	if not caption.is_empty():
 		var w := _font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x

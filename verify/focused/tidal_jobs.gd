@@ -46,6 +46,7 @@ func _end() -> void:
 ## aim off. Asks the errand itself, so nothing is taken and the tide stands still.
 func _grips() -> void:
 	var at: Vector3 = job.items[0].node.global_position
+	t.check(at.y > -0.5 and at.y < 2.5,"the shells lie on the floor, not under it")
 	var spot := Vector2(at.x,at.z)
 	var walked := true
 	var drawn := true

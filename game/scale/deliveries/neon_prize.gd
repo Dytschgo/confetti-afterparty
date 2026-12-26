@@ -102,7 +102,7 @@ func _start(site: int) -> void:
 			if host.journey:
 				host.journey.boosts.grant(SOLO_BOOST,SOLO,{"label":"Double Pay","short":"Double",
 					"icon":"res://assets/art/boosts/boost_all.png","color":Color("ffe177")})
-			host._message("In the spotlight   ·   Double pay for 30 s")
+			host._message("In the spotlight   ·   Double pay for 30 s, up to 1.5M pieces")
 			_sound(SURGE,0.6)
 		1:
 			_track(LAP,true)
@@ -213,10 +213,12 @@ func _solo(delta: float) -> void:
 		_paid = _counted*host.journey.kit.cents_per_piece()/100 if host.journey else _counted/1000
 		host.tour.cash += _paid-before
 		host.dirty = true
+		if host.journey:
+			host.journey.boosts.relabel(SOLO_BOOST,"Double  "+ThemeKit.short_count(SOLO_LIMIT-_counted))
 	if _left <= 0.0 or _counted >= SOLO_LIMIT:
 		if host.journey:
 			host.journey.boosts.end(SOLO_BOOST)
-		_end("Drum solo over   ·   It paid $"+ThemeKit.short_count(_paid))
+		_end(("1.5M pieces at double pay" if _counted >= SOLO_LIMIT else "Drum solo over")+"   ·   It paid $"+ThemeKit.short_count(_paid))
 
 # ---- the kart and the ball ----
 

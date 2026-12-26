@@ -65,6 +65,12 @@ func grant(id: StringName, duration := -1.0, overrides := {}) -> void:
 	changed.emit()
 
 
+## Another name on the badge, for a boost that also counts something down.
+func relabel(id: StringName, text: String) -> void:
+	if _active.has(id):
+		_active[id].label = text
+
+
 ## Ends one boost early. Returns false if it was not running.
 func end(id: StringName) -> bool:
 	if not _active.has(id):

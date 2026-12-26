@@ -14,6 +14,7 @@ const OFFSET := Vector3(112,0,0)
 const SIZE := 640
 const DYES := [Color("ff7199"),Color("ffe270"),Color("60f3ec"),Color("fff1de"),Color("a788ff")]
 var space: Node3D
+var _ready_space: Node3D
 var sites: Array[Vector2]
 var bounds: Array[Rect2]
 var paper: Array[MultiMesh] = []
@@ -70,16 +71,23 @@ func save_to(data: Dictionary) -> void:
 	if live[0]+live[1]+live[2]<3*SIZE:
 		data.service = [live[0],live[1],live[2],claimed]
 
-func enter(camera: Camera3D, low: bool) -> void:
-	previous = camera.transform
+## The room itself, outside the tree. The loading card does this beside its
+## picture, so that the door opens at once later.
+func furnish(low: bool) -> void:
+	_ready_space = ROOMS[stage].new()
+	if instruments and stage==4:
+		_ready_space.setup(low,true)
+	else:
+		_ready_space.setup(low)
+	_fit_cam(_ready_space)
+
+func prepare(low: bool) -> void:
 	if not space:
-		space = ROOMS[stage].new()
+		if not _ready_space:
+			furnish(low)
+		space = _ready_space
+		_ready_space = null
 		add_child(space)
-		if instruments and stage==4:
-			space.setup(low,true)
-		else:
-			space.setup(low)
-		_fit_cam(space)
 		sites = space.piles()
 		bounds = space.areas(false)
 		if instruments:
@@ -93,6 +101,10 @@ func enter(camera: Camera3D, low: bool) -> void:
 				_sync_site(i,true)
 		if completed()==3:
 			_open()
+
+func enter(camera: Camera3D, low: bool) -> void:
+	previous = camera.transform
+	prepare(low)
 	show()
 	inside = true
 	# The hall is more than sixty metres away: the camera need not see so far.
