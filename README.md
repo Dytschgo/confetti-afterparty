@@ -2,9 +2,21 @@
 
 The party's over. Pick up the confetti, cash in the bag, and turn the tools from housekeeping into stage machinery.
 
-## Play the Collection 06/07 rebuild
+## Download and play
 
-The game is not in this repository as a download. Open the project once in Godot 4.6.3 so it imports, then export the **Windows Desktop** preset to `dist/ConfettiAfterparty/ConfettiAfterparty.exe` (create the folder first). Open that file and choose **New Game** to begin by hand in the Hotel Lobby or **Resume Game** to continue. The numbered campaign and sandbox launchers use separate saves. Reopen the same launcher to continue that playthrough.
+**[Download Confetti Afterparty 0.10.0-beta.14 for Windows (zip, 389 MB)](https://github.com/Dytschgo/confetti-afterparty/releases/download/v0.10.0-beta.14/ConfettiAfterparty-0.10.0-beta.14-windows.zip)**
+
+1. Click the link above. [What is new in this version](https://github.com/Dytschgo/confetti-afterparty/releases/tag/v0.10.0-beta.14)
+2. Unpack the whole zip, then start `ConfettiAfterparty.exe`.
+3. The game is not signed yet, so Windows may show a blue warning. Choose **More info**, then **Run anyway**.
+
+You need Windows 10 or 11 and a graphics card that supports Vulkan. If the game runs slowly, turn on **Low graphics** in Settings. A new version keeps your save.
+
+**Found something, or have an idea?** [Open an issue](https://github.com/Dytschgo/confetti-afterparty/issues/new) and tell us where you were, what you did and what happened. A screenshot helps. Every version is listed under [Releases](https://github.com/Dytschgo/confetti-afterparty/releases).
+
+## How to play
+
+Choose **New Game** to begin by hand in the Hotel Lobby, or **Resume Game** to continue. To build the game yourself, open the project once in Godot 4.6.3 so it imports, then export the **Windows Desktop** preset to `dist/ConfettiAfterparty/ConfettiAfterparty.exe` (create the folder first).
 
 For a tour of all 11 rooms, run [Play All Rooms](scripts/Play-All-Rooms-Tour.cmd) with the packaged sandbox installed. Choose **Resume Game** to start in Aurora, then use **Esc → Go to Lobby → Esc → Other rooms**. The launcher copies the unlocked checkpoint into a separate slot. If you start a new campaign there, the next tour opens another unlocked copy and leaves the restart in its own folder.
 
