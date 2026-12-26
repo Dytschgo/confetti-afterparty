@@ -131,7 +131,7 @@ func _run() -> void:
 	_start(1)
 	_stand(Vector2(4,5),Vector3(4,1.6,9))
 	_live(9.0)
-	t.check(_goal().begins_with("Vacuum the bottles: $") and _goal().ends_with("0/3"),"the second tide asks for bottles (%s)" % _goal())
+	t.check(_goal().begins_with("Vacuum the bottles: $") and _goal().ends_with("all: double"),"the second tide asks for bottles (%s)" % _goal())
 	t.check(_goal().length() <= 45,"in one short line")
 	t.check(hall.link.guidance() != Vector2.ZERO,"the arrow shows one")
 	var cash: int = hall.tour.cash
@@ -181,9 +181,9 @@ func _run() -> void:
 	var whole: PackedFloat32Array = job.lit.duplicate()
 	for i in job.lit.size()-10:
 		job.lit[i] = 0.0
-	t.check("up to $" in _goal() and job.attainable()==10 and _goal().length() <= 45,"what the water took is no longer promised (%s)" % _goal())
+	t.check(not "double" in _goal() and job.attainable()==10 and _goal().length() <= 45,"what the water took is no longer promised (%s)" % _goal())
 	job.lit = whole
-	t.check(_goal().begins_with("Follow the gold, vacuum on: $") and _goal().length() <= 45,"the last tide asks for the trail (%s)" % _goal())
+	t.check(_goal().begins_with("Vacuum the gold trail: ") and "all pays double" in _goal() and _goal().length() <= 45,"the last tide asks for the trail (%s)" % _goal())
 	cash = hall.tour.cash
 	hall.tool.set_suction_active(true)
 	for i in 48:

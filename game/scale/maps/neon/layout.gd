@@ -185,12 +185,12 @@ func _deck(area: Surface, low: bool) -> void:
 	else:
 		var tile := ShaderMaterial.new()
 		tile.shader = DECK
-		tile.set_shader_parameter(&"stone",Color("211525"))
-		tile.set_shader_parameter(&"rim",Color("51395a"))
+		tile.set_shader_parameter(&"stone",Color("8a6a62"))
+		tile.set_shader_parameter(&"rim",Color("a58a86"))
 		tile.set_shader_parameter(&"venue",3)
 		tile.set_shader_parameter(&"polished",false)
-		tile.set_shader_parameter(&"base_roughness",0.10)
-		tile.set_shader_parameter(&"base_metallic",0.45)
+		tile.set_shader_parameter(&"base_roughness",0.20)
+		tile.set_shader_parameter(&"base_metallic",0.14)
 		tile.set_shader_parameter(&"quiet_light",_still)
 		var glaze := ShaderMaterial.new()
 		glaze.shader = GLAZE

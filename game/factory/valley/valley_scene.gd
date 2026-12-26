@@ -259,6 +259,8 @@ func _ready() -> void:
 	hud.lobby_requested.connect(_leave)
 	hud.leave_requested.connect(_leave)
 	await _build()
+	if _journey and DisplayServer.get_name() != "headless":
+		await hud.rehearse_supplies(self, _journey)
 	_mouse(true)
 	Card.loaded(get_parent())
 
@@ -1409,6 +1411,7 @@ func _update_hud() -> void:
 	hud.lock = null
 	hud.arming = _dial >= 0
 	hud.shots = shots()
+	hud.blast_shots = BLAST_PAPER * (4 - factories_destroyed) / SHOT
 	hud.full_shots = FULL_SHOTS
 	if player_pos.distance_to(Layout.SQUARE) > PLUNGER_RANGE + 1.0:
 		_warned = false

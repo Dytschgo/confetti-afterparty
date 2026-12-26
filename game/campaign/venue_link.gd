@@ -771,7 +771,7 @@ func _service_job() -> Array:
 	if g.service.claimed:
 		return [g.service.reward,way,false]
 	var n: int = g.service.completed()
-	return ["Find "+g.service.prize if n==3 else g.service.clue+"   %d/3" % n,way,false]
+	return ["Find "+g.service.prize if n==3 else g.service.clue if g.service.instruments else g.service.clue+"   %d/3" % n,way,false]
 
 ## The shows of this hall that speak through goal(), waypoint() and rank().
 func _shows() -> Array:

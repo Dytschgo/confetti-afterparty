@@ -2,9 +2,21 @@
 
 The party's over. Pick up the confetti, cash in the bag, and turn the tools from housekeeping into stage machinery.
 
-## Play the Collection 06/07 rebuild
+## Download and play
 
-Download the newest zip from the [releases page](https://github.com/Dytschgo/confetti-afterparty/releases), unpack it and open `ConfettiAfterparty.exe`. To build it yourself or publish a version, see [Versions and releases](docs/releases.md). Choose **New Game** to begin by hand in the Hotel Lobby or **Resume Game** to continue. The numbered campaign and sandbox launchers use separate saves. Reopen the same launcher to continue that playthrough.
+**[Download the newest test version for Windows](https://github.com/Dytschgo/confetti-afterparty/releases/tag/v0.10.0-beta.14)**
+
+1. Under **Assets**, download `ConfettiAfterparty-0.10.0-beta.14-windows.zip`.
+2. Unpack the whole zip, then start `ConfettiAfterparty.exe`.
+3. The game is not signed yet, so Windows may show a blue warning. Choose **More info**, then **Run anyway**.
+
+You need Windows 10 or 11 and a graphics card that supports Vulkan. If the game runs slowly, turn on **Low graphics** in Settings. A new version keeps your save.
+
+**Found something, or have an idea?** [Open an issue](https://github.com/Dytschgo/confetti-afterparty/issues/new) and tell us where you were, what you did and what happened. A screenshot helps. Every version is listed under [Releases](https://github.com/Dytschgo/confetti-afterparty/releases).
+
+## How to play
+
+Choose **New Game** to begin by hand in the Hotel Lobby, or **Resume Game** to continue. To build the game yourself, open the project once in Godot 4.6.3 so it imports, then export the **Windows Desktop** preset to `dist/ConfettiAfterparty/ConfettiAfterparty.exe` (create the folder first).
 
 For a tour of all 11 rooms, run [Play All Rooms](scripts/Play-All-Rooms-Tour.cmd) with the packaged sandbox installed. Choose **Resume Game** to start in Aurora, then use **Esc → Go to Lobby → Esc → Other rooms**. The launcher copies the unlocked checkpoint into a separate slot. If you start a new campaign there, the next tour opens another unlocked copy and leaves the restart in its own folder.
 

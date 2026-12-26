@@ -366,7 +366,7 @@ func palm(at: Vector3, yaw: float) -> void:
 	place_prop(POTTED_PALM, at, yaw)
 	contact_patch(at, Vector2(0.95, 0.95))
 
-func booth(at: Vector3, tray_yaw: float, tipped: bool, coat := []) -> void:
+func booth(at: Vector3, tray_yaw: float, tipped: bool, coat := [], balloons := false) -> void:
 	register_footprint(at, Vector2(1.15, 2.70))
 	register_footprint(at + Vector3(-1.27, 0, 0), Vector2(0.94, 0.94))
 	Station.dye_booth(place_prop(BOOTH_FURNITURE, at), coat)
@@ -376,7 +376,28 @@ func booth(at: Vector3, tray_yaw: float, tipped: bool, coat := []) -> void:
 	# A quiet table keeps both drinks upright. Each contact patch follows its cup.
 	var table := Transform3D(Basis(Vector3.UP, tray_yaw), at + Vector3(-1.27, 0, 0))
 	_place_drink(table * Vector3(-0.14, 0, 0.09), tray_yaw + 0.37, false)
-	_place_drink(table * Vector3(0.16, 0, -0.13), tray_yaw - 0.60, tipped)
+	if not balloons:
+		_place_drink(table * Vector3(0.16, 0, -0.13), tray_yaw - 0.60, tipped)
+		return
+	# This party left early: one cup, and its balloons sank onto the bench.
+	for spot: Array in [[Vector3(-0.12, 0.80, 0.62), "ff8a6b"], [Vector3(-0.05, 0.79, 0.98), "ffd27a"], [Vector3(-1.05, 0.155, 0.95), "5fd6c8"]]:
+		var ball := SphereMesh.new()
+		ball.radius = 0.165
+		ball.height = 0.39
+		ball.radial_segments = 20
+		ball.rings = 12
+		var rubber := StandardMaterial3D.new()
+		rubber.albedo_color = Color(spot[1])
+		rubber.roughness = 0.24
+		rubber.rim_enabled = true
+		rubber.rim = 0.5
+		ball.material = rubber
+		var balloon := MeshInstance3D.new()
+		balloon.name = "SunkenBalloon"
+		balloon.mesh = ball
+		balloon.position = at + spot[0]
+		balloon.rotation = Vector3(1.25, spot[0].z * 2.0, 0.2)
+		add_child(balloon)
 
 func _place_drink(at: Vector3, yaw: float, tipped: bool) -> void:
 	if not tipped:
@@ -401,7 +422,7 @@ func setup_dance() -> void:
 		place_prop(STAGE_SPEAKER, Vector3(x, 0, -9.80), -signf(x) * 0.12)
 	# Three tables, three parties: coral, violet and teal.
 	booth(Vector3(10.63, 0, -5.7), 2.84, true)
-	booth(Vector3(10.63, 0, 0.3), 1.10, false, ["7a4fb0", "2a1d4d", "f0b7e4"])
+	booth(Vector3(10.63, 0, 0.3), 1.10, false, ["7a4fb0", "2a1d4d", "f0b7e4"], true)
 	booth(Vector3(10.63, 0, 5.0), -2.43, true, ["2f9c98", "16404a", "f4d58f"])
 	_party_debris(Vector3(9.15, -0.005, 6.02), -0.98)
 	disco = place_prop(MIRROR_BALL, Vector3(0, 4.65, -1.0))

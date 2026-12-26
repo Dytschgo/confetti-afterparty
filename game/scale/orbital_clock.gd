@@ -22,7 +22,7 @@ void fragment() {
 	vec3 gilt = mix(vec3(1.0,0.38,0.02),vec3(1.0,0.86,0.42),clamp(heart*1.4+rays*0.3,0.0,1.0));
 	float shine = clamp(1.7*rays+0.30*reach*reach*reach+heart,0.0,1.0);
 	// A night-blue shade behind it, so that the gold shows on pale paper too.
-	float night = 0.36*smoothstep(0.1,0.6,reach);
+	float night = 0.68*smoothstep(0.1,0.6,reach);
 	ALPHA = shine+night*(1.0-shine);
 	ALBEDO = mix(vec3(0.03,0.05,0.16),gilt,shine/max(ALPHA,0.001));
 }
@@ -84,6 +84,7 @@ var _low := false
 var dial := Dial.new()
 var _beckon := MeshInstance3D.new()
 var _beckon_shine := ShaderMaterial.new()
+var _untouched := -1 # Paper under the stars when the player came in.
 var _field: Field
 
 func setup(field: Field, low: bool) -> void:
@@ -231,8 +232,15 @@ func point_out(eye: Camera3D, wanted: bool) -> void:
 	var target := live_star(_field,eye.global_position) if wanted and not awake else Vector3.INF
 	if target.is_finite():
 		var near := Vector2(target.x,target.z).distance_to(Vector2(eye.global_position.x,eye.global_position.z))
-		# Close by, the small stars on the paper take over.
-		var size := smoothstep(1.4,2.8,near)*clampf(near*0.12,0.75,1.7)
+		# Close by it is smaller, and gone with the first pull: until then the
+		# stars on the pale paper need its night-blue ground.
+		var left := 0
+		for c in cells:
+			left += _field.remaining[c]
+		if _untouched < 0:
+			_untouched = left
+		var whole := left >= _untouched
+		var size := (lerpf(0.55,1.0,smoothstep(1.4,2.8,near)) if whole else smoothstep(1.4,2.8,near))*clampf(near*0.12,0.75,1.7)
 		_beckon_shine.set_shader_parameter("size",size)
 		if size < 0.02:
 			target = Vector3.INF

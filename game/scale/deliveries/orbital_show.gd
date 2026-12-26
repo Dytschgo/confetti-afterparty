@@ -89,7 +89,7 @@ void fragment() {
 		deck = 1.0-smoothstep(0.8,1.0,off);
 	}
 	// Neither wells nor the floating garden are cut by the light.
-	if (length(world.xz-vec2(-6.1,-1.1)) < 2.3 || length(world.xz-vec2(6.1,1.45)) < 1.9
+	if (length(world.xz-vec2(-6.1,-1.1)) < 2.75 || length(world.xz-vec2(6.1,1.45)) < 2.25
 		|| length(world.xz-vec2(17.4,-17.55)) < 4.5) discard;
 	float shown = 1.0-smoothstep(drawn-0.012,drawn,turn-0.0001);
 	float a;

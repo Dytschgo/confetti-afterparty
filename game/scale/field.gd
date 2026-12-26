@@ -569,6 +569,7 @@ func _hold_band(band: int, key_site: Vector2) -> void:
 	var lying := remaining.slice(from,end)
 	var result := [0,lying]
 	var kept := 0
+	var tidy := recipe.has_method("bare")
 	for wave in waves:
 		var part := PackedInt32Array()
 		if wave >= released:
@@ -577,7 +578,13 @@ func _hold_band(band: int, key_site: Vector2) -> void:
 				var full := first[c+1]-first[c]
 				if full == 0 or centers[c].distance_squared_to(key_site) < 1.44:
 					continue
-				var n := mini(lying[c-from],floori(full*clampf(recipe.share(wave,centers[c]),0.0,1.0)))
+				var n := floori(full*clampf(recipe.share(wave,centers[c]),0.0,1.0))
+				if tidy and wave == waves-1 and recipe.bare(centers[c]):
+					# Counted from the recipe, so a reload comes to the same number.
+					n = full
+					for other in waves-1:
+						n -= floori(full*clampf(recipe.share(other,centers[c]),0.0,1.0))
+				n = clampi(n,0,lying[c-from])
 				part[c-from] = n
 				lying[c-from] -= n
 				kept += n

@@ -18,6 +18,7 @@ const CloseButton = preload("res://ui/close_button.gd")
 const MainHud = preload("res://ui/hud.gd")
 const ThemeKit = preload("res://ui/ui_theme.gd")
 const Strip = preload("res://ui/ability_strip.gd")
+const Card = preload("res://ui/room_card.gd")
 const CampaignShop = preload("res://ui/campaign_shop.gd")
 const TourShop = preload("res://game/scale/tour_shop.gd")
 const Menus = preload("res://ui/campaign_menus.gd")
@@ -137,6 +138,7 @@ var lock: Lock
 var dial_at := Vector2.INF
 var dial_radius := 0.0
 var shots := 0
+var blast_shots := 0 # Of these, what the coming blasts shake loose.
 var full_shots := 200
 ## The two loads of game/factory/boss/boss_scene.gd that need no blade.
 const FREE_SHOTS := 36
@@ -145,6 +147,8 @@ var at_plunger := false
 var _shop_layer := CanvasLayer.new()
 var _shop_panel: Control
 var _campaign_shop: CampaignShop
+## Supplies stay built between two visits. Building them took a tenth of a second.
+var _supplies: Control
 var _strip := Strip.new()
 var prompt := ""
 var destination := ""
@@ -294,24 +298,13 @@ func refresh_belt(mounted: bool) -> void:
 
 func open_shop(game, journey: Journey, focus_id: String) -> void:
 	close_shop()
-	_shop_panel = Control.new()
-	_shop_panel.theme = theme
-	_shop_layer.add_child(_shop_panel)
-	_shop_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var shade := ColorRect.new()
-	shade.color = Color(0.02, 0.05, 0.08, 0.63)
-	_shop_panel.add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if journey:
-		_campaign_shop = CampaignShop.new()
-		_shop_panel.add_child(_campaign_shop)
-		_campaign_shop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_campaign_shop.closed.connect(game._resume)
-		_campaign_shop.purchase.connect(game._buy_upgrade)
-		_campaign_shop.skill_swapped.connect(game._skill_swapped)
-		_campaign_shop.focused.connect(func(_id: String) -> void: game.sound.play_ui(&"ui_focus"))
+		build_supplies(game)
+		_shop_panel = _supplies
+		_supplies.show()
 		_campaign_shop.open_shop(journey)
 	else:
+		_shop_panel = _shaded()
 		var center := CenterContainer.new()
 		_shop_panel.add_child(center)
 		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -325,15 +318,8 @@ func open_shop(game, journey: Journey, focus_id: String) -> void:
 ## Two offers side by side. `help` holds what the player already has.
 func open_help(cash: int, prices: Dictionary, help: Dictionary, trouble := "") -> void:
 	close_shop()
-	_shop_panel = Control.new()
+	_shop_panel = _shaded()
 	_shop_panel.name = "FightHelp"
-	_shop_panel.theme = theme
-	_shop_layer.add_child(_shop_panel)
-	_shop_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var shade := ColorRect.new()
-	shade.color = Color(0.02, 0.05, 0.08, 0.63)
-	_shop_panel.add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center := CenterContainer.new()
 	_shop_panel.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -464,17 +450,64 @@ func _draw_offer(on: Control, id: String, held: bool) -> void:
 		on.draw_colored_polygon(PackedVector2Array([end + out * 7, end - out * 7, end + out.orthogonal() * 10]), IVORY)
 
 
+func _shaded() -> Control:
+	var page := Control.new()
+	page.theme = theme
+	_shop_layer.add_child(page)
+	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shade := ColorRect.new()
+	shade.color = Color(0.02, 0.05, 0.08, 0.63)
+	page.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return page
+
+
+func build_supplies(game, in_steps := false) -> void:
+	if _supplies:
+		_campaign_shop.finish_page()
+		return
+	_supplies = _shaded()
+	_supplies.hide()
+	_campaign_shop = CampaignShop.new()
+	_campaign_shop.build_in_steps = in_steps
+	_supplies.add_child(_campaign_shop)
+	_campaign_shop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_campaign_shop.closed.connect(game._resume)
+	_campaign_shop.purchase.connect(game._buy_upgrade)
+	_campaign_shop.skill_swapped.connect(game._skill_swapped)
+	_campaign_shop.focused.connect(func(_id: String) -> void: game.sound.play_ui(&"ui_focus"))
+
+
+## Once behind the loading card, so that the first visit draws at once too.
+func rehearse_supplies(game, journey: Journey) -> void:
+	build_supplies(game, true)
+	await Card.beat("supplies", true)
+	_campaign_shop.equipment_rows()
+	await Card.beat("supplies", true)
+	_campaign_shop.finish_page()
+	await Card.beat("supplies", true)
+	_supplies.show()
+	_supplies.modulate.a = 0.0
+	await _campaign_shop.rehearse(journey, true)
+	_supplies.modulate.a = 1.0
+	if not _shop_panel:
+		_supplies.hide()
+
+
 func refresh_shop() -> void:
-	if _campaign_shop:
+	if _campaign_shop and _shop_panel == _supplies:
 		_campaign_shop.refresh()
 
 
 func close_shop() -> void:
-	if _shop_panel:
+	if _shop_panel and _shop_panel == _supplies:
+		_campaign_shop.close_shop()
+		_supplies.hide()
+		_shop_panel = null
+	elif _shop_panel:
 		_shop_layer.remove_child(_shop_panel)
 		_shop_panel.queue_free()
 		_shop_panel = null
-		_campaign_shop = null
 
 
 ## The workshop after the one he stands in.
@@ -514,11 +547,12 @@ func refresh(state: Dictionary, held: bool) -> void:
 	panel.bag_value.accessibility_name = "%s / %s" % [ThemeKit.count(state.bag), ThemeKit.count(state.capacity)]
 	# What the paper is worth in the fight, while more can still be fetched.
 	panel.tool_label.text = "%d shots for the fight" % shots if shots >= full_shots \
+			else "%d of %d shots:  %d swept + %d from blasts" % [shots, full_shots, shots - blast_shots, blast_shots] if blast_shots \
 			else "%d / %d shots for the fight" % [shots, full_shots]
 	if at_plunger and armed == 4:
 		# The gun has two loads. The rest is there, but the sword has to free it.
 		var ready := mini(shots, FREE_SHOTS)
-		panel.tool_label.text = "%d ready   ·   blade hits free %d" % [ready, shots - ready]
+		panel.tool_label.text = "%d ready   ·   %d locked: blade hits free them" % [ready, shots - ready]
 	(panel.tool_label.get_parent() as CanvasItem).visible = not (at_plunger and armed == 4) or shots > FREE_SHOTS
 	_socket.visible = lock == null
 

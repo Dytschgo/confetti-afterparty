@@ -685,6 +685,12 @@ func refresh() -> void:
 	if _picked not in ids:
 		# The vacuum leaves the list once bought; its motor is the next step.
 		_picked = "motor" if "motor" in ids else ids[0]
+	# A strong motor over a small bag is full after a few pulls. Once the hotel has
+	# fitted its motor, the refund points at the bag. Buying stays the player's choice.
+	var refunded := _requested=="service" and k.serviced and not _service_before
+	if refunded and _collection(k) and "bag" in ids and k.capacity()<50000 and k.affordable("bag") and _journey.bag_gate().is_empty():
+		_picked = "bag"
+		_rows["bag"].grab_focus.call_deferred()
 	_facts.clear()
 	var step := minf(ROW_STEP,(LIST.size.y+ROW_GAP)/ids.size())
 	for i in ids.size():
@@ -1055,6 +1061,8 @@ func _read(id: String, k: Kit) -> Dictionary:
 			item.note = item.loads.substr(item.loads.find("  ·  ")+5)
 	elif id=="shock":
 		item.note = _shot_note(k,v)
+		if item.note and level and _collection(k):
+			item.note += LEAST%Skills.MIN_COOLDOWN
 	if Skills.is_plugin(id):
 		# What it does before the first stage, its pace once the player knows it.
 		item.note = _wait_note(id,k) if level else str(Skills.spec(id).get("short_desc",""))
@@ -1178,7 +1186,7 @@ func _figures(id: String, k: Kit, v: Kit) -> Array:
 			var seals := float(_shot_context.get("seals",0.0))
 			return [_stat(_big(k.shock_power(_shot_context)) if a else "",_big(v.shock_power(_shot_context)),"","Pieces"),
 					_stat("%.2f"%k.shock_reach(seals) if a else "","%.2f"%v.shock_reach(seals)," m","Radius"),
-					_stat(_secs(_period(k,id,a)) if a else "",_secs(_period(v,id,b))," s","Rest  ·  %d pulls"%v.belt.charge_cost()) if draft else
+					_stat(_secs(_period(k,id,a)) if a else "",_secs(_period(v,id,b))," s","Rest  ·  "+("%d › "%k.belt.charge_cost() if a and k.belt.charge_cost()!=v.belt.charge_cost() else "")+"%d pulls"%v.belt.charge_cost()) if draft else
 					_stat(str(k.belt.charge_cost()) if a else "",str(v.belt.charge_cost()),"","Pulls to charge")]
 		"find":
 			return [_stat("",str(int(FIND_SECONDS))," s","Marks scraps for"),_stat("","Free","","Each use")]
@@ -1204,12 +1212,14 @@ func _period(k: Kit, id: String, stage: int) -> float:
 	return k.belt.active_duration(stage)+k.belt.rest_duration(stage)
 
 
+const LEAST := "  ·  never under %d s"
+
 func _wait_note(id: String, k: Kit) -> String:
 	if not Skills.is_plugin(id) and not _collection(k):
 		return ""
 	var level := k.level(id)
 	var now := _secs(_period(k,id,maxi(1,level)))
-	var least := "  ·  never under %d s"%Skills.MIN_COOLDOWN
+	var least := LEAST%Skills.MIN_COOLDOWN
 	if level and level<_max(k,id):
 		return "Next stage: every %s s"%_secs(_period(k,id,level+1))+least
 	return "Ready every %s s"%now+least

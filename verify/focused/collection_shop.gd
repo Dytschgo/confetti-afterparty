@@ -254,6 +254,26 @@ func _storage_stays() -> void:
 	shop.close_shop()
 
 
+# The hotel's service pays back the first motors. That money points at the bag.
+func _refund_points_at_bag() -> void:
+	var j := _journey(true,1000)
+	var k := j.kit
+	k.levels.vacuum = 1
+	k.levels.motor = 2
+	k.levels.bag = 2
+	for field in j.hotel.fields:
+		field.left = 0
+	j.current = 2
+	shop.open_shop(j)
+	await process_frame
+	_press("Buy_service")
+	t.check(requested == "service" and k.claim_service(true),"the service is asked for and fitted")
+	shop.refresh()
+	await process_frame
+	t.check(k.capacity() < 50000 and _button("Buy_bag").has_focus(),"with %d slots the refund points at the bag" % k.capacity())
+	shop.close_shop()
+
+
 func _pull_and_rhythm() -> void:
 	var stock := _journey(true,1000)
 	stock.kit.levels.vacuum = 1
@@ -367,6 +387,7 @@ func _run() -> void:
 	await _by_hand()
 	await _next_room()
 	await _storage_stays()
+	await _refund_points_at_bag()
 	await _pull_and_rhythm()
 	await _easy_empty()
 	await _bonuses_and_limits()

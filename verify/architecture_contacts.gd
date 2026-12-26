@@ -244,7 +244,9 @@ func verify() -> void:
 				arrangements.append(relative)
 		else:
 			check(offsets==arrangements.slice(0,2),"repeatable settings on Lobby return")
-		check(tables.size() == 2 + index and cups == tables.size()*2, "all booth settings")
+		# One party in The After Hours left early: a single cup, and its balloons sank.
+		var sunken := venue.get_children().filter(func(n): return String(n.name).begins_with("SunkenBalloon") or n is MeshInstance3D and n.mesh is SphereMesh and is_equal_approx(n.mesh.height,0.39)).size()
+		check(tables.size() == 2 + index and cups == tables.size()*2-int(index==1) and sunken == 3*int(index==1), "all booth settings")
 		if index == 0:
 			check(palms.size() == 3, "all palms")
 			for table in tables:

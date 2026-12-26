@@ -33,7 +33,7 @@ func hotel(item: StringName, level: float, spent: bool, replay := false) -> void
 func guest_key(key: Node3D, stage: int, tip: int, level: float, dialogue: bool, replay := false,
 		on_floor := false, new_slot := false, upgrade_text := "", campaign := false) -> void:
 	if campaign or not upgrade_text.is_empty():
-		var title := "%s — Room %d" % [KeyLore.title(stage),101+stage]
+		var title := "%s — Room\u00a0%d" % [KeyLore.title(stage),101+stage]
 		var hint := KeyLore.hint(stage)
 		var banner := "Key returned · +1 bag slot"
 		if not replay:

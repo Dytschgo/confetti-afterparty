@@ -762,12 +762,14 @@ func _pose(delta: float) -> void:
 		# Up close or two beds away the number would float over tool and flowers.
 		var far := Vector2(_player.x,_player.z).distance_to(sap_at(i) if led else Layout.SPRINGS[i])
 		# From across the garden the spring of the goal has its name over the steam.
-		var named := far >= 6.5 and not awake and i == _target
+		# One thing at a time: not while a sap runs or a jar waits at the press.
+		var seeking := running() < 0 and ready_jar() < 0
+		var named := seeking and far >= 6.5 and not awake and i == _target
 		tag.visible = named or far < 6.5 and (led or not awake and cleared(i) > 0.02)
 		if shown:
 			var at: Vector2 = sap_at(i) if led else Layout.SPRINGS[i]
 			var paint := steam.material_override as ShaderMaterial
-			var main := led or i == _target
+			var main := led or seeking and i == _target
 			paint.set_shader_parameter(&"now",now)
 			paint.set_shader_parameter(&"strength",1.0 if main else 0.62)
 			var ring := _beads[i].material_override as ShaderMaterial
@@ -790,6 +792,12 @@ func _pose(delta: float) -> void:
 				var side := Vector2(at.x-_player.x,at.y-_player.z).normalized().orthogonal()*0.75*gap
 				tag.position = steam.position+Vector3(side.x,0.85*minf(1.0,gap+0.1),side.y)
 				tag.pixel_size = 0.0040*gap
+				# The goal line says the same number: no half a label behind it.
+				var eye := get_viewport().get_camera_3d() if is_inside_tree() else null
+				if eye and led and not eye.is_position_behind(tag.global_position):
+					var spot := eye.unproject_position(tag.global_position)
+					var frame := get_viewport().get_visible_rect().size
+					tag.visible = spot.y > frame.y*0.21 or spot.x > frame.x*0.42
 		if awake:
 			_channels[i].set_shader_parameter(&"run",_flow[i]*(_lengths[i]+0.4))
 			_channels[i].set_shader_parameter(&"now",now)

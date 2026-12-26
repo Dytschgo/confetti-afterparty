@@ -31,7 +31,7 @@ const NAMES := {
 ## What winning one game gives. A game that only counts towards a part names
 ## the part's own effect.
 const PRIZES := {
-	Record.OCEAN:["a clear clock hall","a clear yard","a flushed island"],
+	Record.OCEAN:["hall cleared + paid","a clear yard","a flushed island"],
 	Record.NEON:["double pay, up to 1.5M","a shortcut home","a gold vacuum"],
 }
 var _hall

@@ -196,6 +196,13 @@ func celebrate(id: StringName, sound: Node) -> String:
 	return THANKS[id] % TIP
 
 
+## The cart with the vacuum to try, seen from anywhere near it.
+func cart_in_view(camera: Camera3D) -> bool:
+	var spot: Vector2 = SPOTS[CART]
+	var to := Vector3(spot.x, 0.6, spot.y) - camera.global_position
+	return not done[CART] and to.length() < 7.0 and to.normalized().dot(-camera.global_basis.z) > 0.94
+
+
 func bell_in_reach(camera: Camera3D) -> bool:
 	var to := DESK_BELL - camera.global_position
 	return to.length() < BELL_REACH and to.normalized().dot(-camera.global_basis.z) > 0.93
@@ -517,6 +524,29 @@ func _dress_finds() -> void:
 	add_child(_machine)
 	_machine.position = Vector3(Access.DEMO_VAC.x, 0.0, Access.DEMO_VAC.y)
 	_machine.rotation.y = 0.55
+	# Its weight on the pale floor. It belongs to the machine and leaves with it.
+	var fade := Gradient.new()
+	fade.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	fade.colors = PackedColorArray([Color(0, 0, 0, 0.55), Color(0, 0, 0, 0.32), Color(0, 0, 0, 0)])
+	var soft := GradientTexture2D.new()
+	soft.gradient = fade
+	soft.fill = GradientTexture2D.FILL_RADIAL
+	soft.fill_from = Vector2(0.5, 0.5)
+	soft.fill_to = Vector2(1.0, 0.5)
+	var shade := StandardMaterial3D.new()
+	shade.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	shade.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shade.albedo_texture = soft
+	var foot := QuadMesh.new()
+	foot.orientation = PlaneMesh.FACE_Y
+	foot.size = Vector2(1.0, 1.15)
+	foot.material = shade
+	var ground := MeshInstance3D.new()
+	ground.name = "FloorContact"
+	ground.mesh = foot
+	ground.position.y = 0.008
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_machine.add_child(ground)
 	for id: StringName in FINDS:
 		var ring := TorusMesh.new()
 		ring.rings = 72

@@ -24,6 +24,11 @@ void vertex() {
 	local = VERTEX.xy;
 	vec3 center = MODELVIEW_MATRIX[3].xyz;
 	float extent = min(0.54, max(0.0,-center.z)*0.245/PROJECTION_MATRIX[1][1]);
+	// The same picture, up to 2.4 m nearer: the bank in front must not cut it,
+	// and the vacuum in the hand still covers it.
+	float nearer = max(0.4,1.0-2.4/max(0.1,length(center)));
+	extent *= nearer;
+	center *= nearer;
 	MODELVIEW_MATRIX = mat4(vec4(extent,0.0,0.0,0.0),vec4(0.0,extent,0.0,0.0),
 		vec4(0.0,0.0,1.0,0.0),vec4(center,1.0));
 }
@@ -415,7 +420,9 @@ func _lift_pins() -> void:
 			RenderingServer.instance_set_visible(part.get_instance(),shown and part.is_visible_in_tree())
 		if _markers[i].visible:
 			var lift := _clear_of_plaque(_markers[i].global_position)
-			_lifts[i] = lerpf(_lifts[i],lift,1.0-exp(-get_process_delta_time()*9.0)) if _aimed else lift
+			# Out of the way at once, back down at leisure.
+			var pace := 26.0 if lift > _lifts[i] else 9.0
+			_lifts[i] = lerpf(_lifts[i],lift,1.0-exp(-get_process_delta_time()*pace)) if _aimed else lift
 			(_markers[i].material_override as ShaderMaterial).set_shader_parameter("lift",_lifts[i])
 			(_threads[i].material_override as ShaderMaterial).set_shader_parameter("lift",_lifts[i])
 			(_threads[i].material_override as ShaderMaterial).set_shader_parameter("plate",plate)
@@ -459,7 +466,7 @@ func _tick(i: int, paints: Array, delta: float) -> void:
 		if echo.visible:
 			var t := age/ECHO_SECONDS
 			var rise := smoothstep(0.0,0.24,t)*(1.0-smoothstep(0.38,1.0,t))
-			echo.position.y = _surface(_sites[i])+0.30+rise*(0.17 if _low else 0.34)
+			echo.position.y = _surface(_sites[i])+0.48+rise*(0.17 if _low else 0.34)
 			(echo.material_override as ShaderMaterial).set_shader_parameter("progress",t)
 	if not _low:
 		var flash := _flares[i]

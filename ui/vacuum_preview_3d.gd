@@ -276,6 +276,9 @@ func _gui_input(event: InputEvent) -> void:
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_RESIZED, NOTIFICATION_VISIBILITY_CHANGED]:
 		_fit()
+	if what in [NOTIFICATION_ENTER_TREE, NOTIFICATION_VISIBILITY_CHANGED]:
+		# "When visible" starts a picture late: one of stale memory, or of nothing.
+		_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
 	if what == NOTIFICATION_VISIBILITY_CHANGED and is_visible_in_tree():
 		_hint = HINT_SECONDS
 		_press = false

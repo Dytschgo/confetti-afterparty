@@ -257,15 +257,21 @@ func _both_sides(id: String, groups: Array) -> void:
 		for z: float in group[1]:
 			places[group[0]].append(Transform3D(Basis(Vector3.UP,-side*PI/2),Vector3(side*WALL,0,z)))
 	for piece: String in places:
-		_repeat(id+piece,piece,places[piece])
+		_repeat(id+piece,piece,places[piece],WARES if id == "Luggage" else [])
 
-func _repeat(id: String, piece: String, places: Array) -> void:
+## No two bays hold the same luggage: every group has leather of its own.
+const WARES := [Color(1,1,1),Color(0.62,1.0,0.78),Color(1.0,0.74,0.5),Color(0.72,0.8,1.0)]
+
+func _repeat(id: String, piece: String, places: Array, dyes := []) -> void:
 	var many := MultiMesh.new()
 	many.transform_format = MultiMesh.TRANSFORM_3D
+	many.use_colors = not dyes.is_empty()
 	many.mesh = _pieces[piece]
 	many.instance_count = places.size()
 	for i in places.size():
 		many.set_instance_transform(i,places[i])
+		if dyes:
+			many.set_instance_color(i,dyes[i%dyes.size()])
 	var part := MultiMeshInstance3D.new()
 	part.name = id
 	part.multimesh = many

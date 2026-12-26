@@ -50,7 +50,11 @@ const DOOR := Vector2(0,-10.3)
 ## One unit of a drawing, seen from the eye. A sign is seven units wide.
 const UNIT := 0.0270
 const SMALL := 0.44
-const CROWN := Vector2(14.0,5.9)
+const CROWN := Vector2(14.0,6.7)
+## The sign that is called now stands a little lower and smaller than the oval
+## is high, so that its name has a strip of night of its own between them.
+const CALLED := 0.9
+const LOWER := -0.9
 const LOWEST := 0.17
 const HIGHEST := 0.285
 const HAZE := preload("res://game/scale/maps/aurora/velvet.gdshader")
@@ -102,7 +106,7 @@ func setup(game: Node3D, calm: bool) -> void:
 		title.outline_modulate = Color("081130")
 		title.modulate = Color("fff0cf")
 		# Above the sign. Below it, the name read as a second one on the door.
-		title.position = Vector3(0,5.9,0.2)
+		title.position = Vector3(0,5.0,0.2)
 		title.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		part.add_child(title)
 		_signs.append(paint)
@@ -172,6 +176,10 @@ func length() -> float:
 ## While the halls light up one by one, the sky is all there is to do.
 func calling() -> bool:
 	return playing and age < BEAT*(SIGNS.size()-1)+1.2
+
+## Until the whole crown has faded, the last picture included.
+func busy() -> bool:
+	return playing and age < length() and _apart() > 0.5
 
 ## The goal line for that time, with the count of halls shown so far.
 func words() -> String:
@@ -268,9 +276,9 @@ func _draw(i: int, t: float, settle: float) -> void:
 		return
 	var last := i == _signs.size()-1
 	var off := 0.0 if last else smoothstep(BEAT-0.15,BEAT+0.65,t)
-	var at := Vector2(0,0.0 if _calm else -7.0*(1.0-on)).lerp(_seat(i),off)
+	var at := Vector2(0,LOWER-(0.0 if _calm else 7.0*(1.0-on))).lerp(_seat(i),off)
 	part.position = Vector3(at.x,at.y,0.02*off)*UNIT*FAR
-	part.scale = Vector3.ONE*UNIT*FAR*lerpf(1.0,SMALL,off)
+	part.scale = Vector3.ONE*UNIT*FAR*lerpf(CALLED,SMALL,off)
 	var glow := on*settle
 	_signs[i].set_shader_parameter(&"lit",glow)
 	_signs[i].set_shader_parameter(&"drawn",1.05 if _calm else 1.05*smoothstep(0.05,0.95,t))

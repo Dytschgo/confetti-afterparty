@@ -153,6 +153,9 @@ func _ready() -> void:
 
 # --- public API -------------------------------------------------------------
 
+var _freed := 0
+var _freed_left := 0.0
+
 func update_view(view: Dictionary, delta: float) -> void:
 	# Name an Ultra when it is first shown and after each switch.
 	_name_time = maxf(0.0, _name_time - delta)
@@ -164,6 +167,12 @@ func update_view(view: Dictionary, delta: float) -> void:
 	if bool(view.get("locked_on", false)) != bool(_view.get("locked_on", false)):
 		_lock_change = 1.0
 	_lock_change = maxf(0.0, _lock_change - delta * 2.2)
+	# Paper that a blade hit has freed since the last frame.
+	var more := int(view.get("spare", 0)) - int(_view.get("spare", 0))
+	_freed_left = maxf(0.0, _freed_left - delta)
+	if more > 0 and not _view.is_empty():
+		_freed = more + (_freed if _freed_left > 0.0 else 0)
+		_freed_left = 1.6
 	_view = view
 	_time += delta
 	# The ammunition steps aside while the sword does the work.
@@ -812,9 +821,12 @@ func _paint_weapon(c: Control, size: Vector2) -> void:
 		if few and not dry and spare > 0 and not _view.get("paper_last", false):
 			_key(c, Vector2(x, mid - 12.0), "R", true)
 		var locked := maxi(0, int(_view.get("shots_left", 36)) - mag - spare)
-		var left := "Last" if _view.get("paper_last", false) else "Blade hits refill" if spare <= 0 else "Blade frees %d" % locked if locked > 0 else ""
+		var left := "Last" if _view.get("paper_last", false) else "Blade hits refill" if spare <= 0 else "%d locked" % locked if locked > 0 else ""
+		# A blade hit frees a few of them: say how many, where they appear.
+		if _freed_left > 0.0:
+			left = "Blade: +%d" % _freed
 		_say(c, plate, plate.end.x - 14.0 - _wide(_bold, left, 16), mid + 3.0, left, 16,
-				ThemeKit.AMBER if spare <= 0 else ThemeKit.STEEL_LIGHT)
+				ThemeKit.AMBER if spare <= 0 or _freed_left > 0.0 else ThemeKit.STEEL_LIGHT)
 	# One mark for each ticket in the magazine.
 	var lit := float(_view.get("reload_progress", 0.0)) * most if reloading else float(mag)
 	var step := (AMMO_WIDE - 28.0 + 2.0) / most

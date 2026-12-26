@@ -44,7 +44,11 @@ static func layers(p: Vector2) -> Vector3:
 	h *= lerpf(0.45,1.0,smoothstep(1.0,4.0,near))
 	# None in the recess of the door out, where it would stay as a last crumb.
 	var recess := smoothstep(0.0,0.8,Vector2(maxf(0.0,wide-1.5),maxf(0.0,absf(p.y+DOOR_Z)-0.7)).length())
-	h = maxf(0.01,h*recess)
+	# The brass channel lies open round its bend: it leads the eye from the sun in
+	# the paving to the crucible.
+	var bend := absf(p.y-0.3)-4.4
+	h *= maxf(smoothstep(0.6,1.7,off),smoothstep(0.0,1.0,bend))
+	h = maxf(0.0 if off < 0.6 else 0.01,h*recess)
 	bare *= recess
 	if bare <= 0.0:
 		return Vector3(h,0,0)

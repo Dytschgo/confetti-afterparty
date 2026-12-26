@@ -1092,6 +1092,19 @@ func _next_scrap() -> int:
 		return -1
 	return field.nearest(flat(ledger.position), ledger.room == 1 and not ledger.fan, ledger.loose_exclusion())
 
+## Since the first hint: whoever has walked needs the other half of it.
+var _hint_from := Vector2.INF
+
+func _has_walked() -> bool:
+	if not _hint_from.is_finite():
+		_hint_from = flat(ledger.position)
+	return _hint_from.distance_to(flat(ledger.position)) > 1.2
+
+func _paper_near() -> bool:
+	var field = ledger.fields[ledger.room]
+	var id: int = field.nearest(flat(ledger.position),false)
+	return id >= 0 and flat(ledger.position).distance_to(field.points[id]) < 1.4
+
 func _scraps_come() -> bool:
 	return _next_scrap() >= 0
 
@@ -1982,6 +1995,9 @@ func objective_text() -> String:
 		if room_id == 0 and journey.kit.trying():
 			return "Try the lent vacuum: it sells as it sweeps  ·  %d" % journey.kit.demo
 		if room_id == 0 and journey.removed() == 0 and not ledger.level("vacuum"):
+			# Whoever looks at the bell cart hears what clearing it is worth.
+			if lobby and lobby.cart_in_view(camera):
+				return lobby.goal(true)
 			return "Pick up paper: every piece earns $1"
 		var lane_only := _lane_search()
 		if lane_only or (room_id==1 and ledger.ending) or (room_id==0 and ledger.level("vacuum")):
@@ -2128,7 +2144,7 @@ func context_text() -> String:
 		return club.prompt()
 	if ledger.bag_full():
 		# The first time the goal line says it, with the way. In a clean room the door is the goal.
-		return "" if journey and (ledger.fields[ledger.room].left == 0 or _unsold() and ledger.room == 0) else SkillCast.BAG_FULL
+		return "" if journey and (ledger.fields[ledger.room].left == 0 or _unsold() and ledger.room == 0 or club and fan_time <= 0.0) else SkillCast.BAG_FULL
 	if journey and _dry_seconds >= 2.0 and ledger.fields[ledger.room].left > 0:
 		return "Aim closer to your feet" if _aim_missed else "Move to fresh paper"
 	if journey and (ledger.room>0 or journey.removed()>0):
@@ -2136,7 +2152,7 @@ func context_text() -> String:
 	if journey and not ledger.level("vacuum"):
 		# How to do the one thing the goal asks for, a step at a time.
 		if not aim_indicator.visible:
-			return "WASD  Walk to it and look down"
+			return "Look down at the paper in front of you" if _has_walked() and _paper_near() else "WASD  Walk to it and look down"
 		return "LMB  Hold"
 	if not ledger.level("vacuum"):
 		return "Hold LMB on paper • WASD to move"

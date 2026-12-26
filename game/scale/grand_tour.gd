@@ -655,7 +655,7 @@ func _load_stage(clear_platform := false) -> void:
 	aim_indicator.hide()
 	# Frame the north windows on first arrival. No scripted camera movement.
 	# In the Terminal a little higher, or the aim would sit on the sorter's name.
-	eye.rotation = Vector3(0.105 if tour.stage == 7 and tour.removed == 0 else -0.08 if tour.stage == 2 else -0.12,0,0)
+	eye.rotation = Vector3(0.105 if tour.stage == 7 and tour.removed == 0 else -0.08 if tour.stage == 2 else -0.06 if tour.stage == 3 else -0.12,0,0)
 	if journey:
 		var entry := doors.arrival(journey.previous)
 		entry.y = 1.64 + field.footing(Vector2(entry.x,entry.z))
@@ -1531,8 +1531,12 @@ func _can_draw_paper() -> bool:
 
 ## No skill works in the carriage. Its sockets would look ready there.
 func _stow_skills() -> void:
-	if _inside_service() and service.instruments:
+	# No paper in the carriage either, so no bag.
+	var games: bool = _inside_service() and service.instruments
+	hud.bag_panel.visible = not games
+	if games:
 		pages.hud.relic_panel.hide()
+		hud.gate_panel.visible = hud.gate_label.text != ""
 
 func _inside_service() -> bool:
 	return service != null and service.inside
@@ -1781,7 +1785,7 @@ func _maintenance_hint() -> String:
 	if service.completed()==3:
 		return "Upgrade fitted" if service.claimed else "Passage open"
 	if service.instruments:
-		return "%d of 3 games won" % service.completed()
+		return "" # The counter above it says how many are won.
 	if not journey.kit.level("shock"):
 		return "Hold LMB to sweep   ·   No bag space needed"
 	var cap := mini(_maintenance_power()*tour.shock_multiplier(),maxi(service.live[0],maxi(service.live[1],service.live[2])))
@@ -2877,7 +2881,8 @@ func _physics_process(delta: float) -> void:
 	if notice_time <= 0 and _sunfire_pending:
 		_sunfire_pending = false
 		_message(_sunfire_notice())
-	if notice_time<=0 and feat_queue:
+	# The names of the returning halls stand where a notice would.
+	if notice_time<=0 and feat_queue and not (aurora_show and aurora_show.farewell and aurora_show.farewell.busy()):
 		for i in Feats.NAMES.size():
 			if feat_queue & (1<<i):
 				feat_queue &= ~(1<<i)
@@ -3382,7 +3387,7 @@ func _update_hud() -> void:
 		goal = KEY_HINT
 	if _inside_service():
 		var cleared := service.completed()
-		goal = service.clue+"   %d/3"%cleared
+		goal = service.clue if service.instruments else service.clue+"   %d/3"%cleared
 		prompt = "F  Track    G  Return"
 		if cleared==3:
 			goal = "Find "+service.prize

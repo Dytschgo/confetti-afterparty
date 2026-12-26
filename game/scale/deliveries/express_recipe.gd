@@ -32,7 +32,10 @@ func _drift(p: Vector2, across: float) -> float:
 	var h := lerpf(hall,1.95 if p.x > 0.0 else 1.35,smoothstep(9.0,16.0,across))
 	# The summit road is far from every track and gets no later load.
 	h = lerpf(h,2.9,smoothstep(14.0,18.5,p.x)*smoothstep(1.5,7.0,p.y))
-	return h+ripple*(1.0+h)
+	# A walk swept clear from the arrival to the train shows whose floor it is.
+	var walk := smoothstep(1.0,2.1,absf(p.x+0.35*sin(0.6*p.y)))
+	walk = maxf(walk,maxf(smoothstep(5.6,6.8,p.y),smoothstep(-7.6,-8.6,p.y)))
+	return (h+ripple*(1.0+h))*walk
 
 func _layers(p: Vector2) -> Vector4:
 	var across := absf(p.x)
@@ -64,6 +67,11 @@ func share(wave: int, p: Vector2) -> float:
 		return 0.0
 	var h := _layers(p)
 	return h[wave+1]/(h.x+h.y+h.z+h.w)
+
+## On the open walk nothing lies before the trains: the field gives the last
+## one what its rounding leaves over, or single pieces would mottle the floor.
+func bare(p: Vector2) -> bool:
+	return share(MAIL,p) > 0.0 and _layers(p).x < 0.004
 
 func front(wave: int, p: Vector2) -> float:
 	if wave == 0:

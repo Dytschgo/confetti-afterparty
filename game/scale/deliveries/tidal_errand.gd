@@ -517,10 +517,11 @@ func goal() -> String:
 		Front.SPRING:
 			return _set_goal("Walk over the shells","Shells")
 		Front.EBB:
-			var still := attainable()
-			if still < total:
-				return "Follow the gold: up to $%s  ·  %d%%" % [money(snappedi(worth()/2*still/total,1000)),100*caught/total]
-			return "Follow the gold, vacuum on: $%s  ·  %d%%" % [money(worth()),100*caught/total]
+			# How to do it stays in the line from the first piece to the last.
+			var job := "%s the gold trail: %d%%" % ["Follow" if host.ride.mounted else "Vacuum",100*caught/total]
+			if attainable() >= total:
+				return job+"  ·  all pays double"
+			return job+("  ·  $%s" % money(snappedi(earned(),1000)) if caught else "")
 	return ""
 
 ## Pieces of the trail that count when everything still lit is swept.
@@ -533,15 +534,13 @@ func attainable() -> int:
 
 ## The count first: it is what changes while the player runs.
 func _set_goal(job: String, what: String) -> String:
-	if missed > 0:
-		# Half rate for a part of the set: say what can still be had. Until the
-		# first catch, how to catch one matters more than the count.
-		if caught == 0:
-			return "%s: up to $%s" % [job,money(snappedi(worth()/2*(total-missed)/total,1000))]
-		return "%s %d/%d   ·   up to $%s" % [what,caught,total,money(snappedi(worth()/2*(total-missed)/total,1000))]
+	# What each one pays never shrinks. Only the double for the whole set goes
+	# when the water takes one, and that was said before.
+	var each := money(snappedi(worth()/2/total,1000))
 	if caught == 0:
-		return "%s: $%s   ·   0/%d" % [job,money(worth()),total]
-	return "%s %d/%d   ·   all pay $%s" % [what,caught,total,money(worth())]
+		return "%s: $%s each" % [job,each]+("" if missed else ", all: double")
+	var sum := "%s %d/%d  ·  $%s" % [what,caught,total,money(snappedi(earned(),1000))]
+	return sum if missed or caught >= total else sum+"  ·  all: double"
 
 ## The piece after the last one swept, and at the end whatever was missed.
 func next_piece() -> int:
