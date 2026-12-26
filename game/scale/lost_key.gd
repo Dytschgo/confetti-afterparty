@@ -235,6 +235,10 @@ func setup(i: int, field, station, amount: int) -> void:
 	hint.pixel_size = 0.002
 	hint.font_size = 48
 	hint.outline_size = 14
+	# A hill beside the key must not cut the line. A covered key shows none.
+	hint.no_depth_test = true
+	hint.render_priority = 4
+	hint.outline_render_priority = 3
 	hint.modulate = Color("ffe5ad")
 	hint.position.y = 0.46
 	_full = "ROOM %03d   ·   WALK TO CLAIM" % (101+i)

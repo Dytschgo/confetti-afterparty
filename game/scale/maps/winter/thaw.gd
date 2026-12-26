@@ -14,7 +14,7 @@ const COLS := 34
 const ROWS := 21
 const SKIP := 3
 ## Snow coats made in one go behind the room card.
-const COATS := 6
+const COATS := 1
 const FRONT := 3.0
 const REACH := [11.5,15.0,15.0,14.0]
 const WAVE_SECONDS := 5.0

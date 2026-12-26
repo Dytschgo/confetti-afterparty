@@ -130,7 +130,7 @@ func _glaze(part: MeshInstance3D) -> void:
 ## from whoever arrives through the Orbital door. So one sign hangs on the tank
 ## and one in front of the west window.
 func hang_signs(destination: String) -> void:
-	_hang_sign(Vector3(0,4.62,1.12),1.0,destination,"EXIT BEHIND THE TANK",false)
+	_hang_sign(Vector3(0,3.98,1.12),1.0,destination,"EXIT BEHIND TANK",true)
 
 func _hang_sign(at: Vector3, size: float, destination: String, where: String, pendant: bool) -> void:
 	var board := MARQUEE.instantiate() as Node3D
@@ -142,7 +142,7 @@ func _hang_sign(at: Vector3, size: float, destination: String, where: String, pe
 	board.find_child("ExitBrackets",true,false).visible = not pendant
 	for mesh: MeshInstance3D in board.find_children("*","MeshInstance3D",true,false):
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for row: Array in [[destination.to_upper(),0.085,0.205,1.86],[where,-0.150,0.105,1.86]]:
+	for row: Array in [[destination.to_upper(),0.085,0.205,1.86],[where,-0.140,0.150,1.86]]:
 		var label := Label3D.new()
 		label.font = Kit.font(680,true,2)
 		label.font_size = 80

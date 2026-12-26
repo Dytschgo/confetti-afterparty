@@ -26,7 +26,7 @@ const EARLY_ROLL := 0.85
 
 
 ## `blow`: source, and how Nick stood: drinking, seen, locked, since_roll,
-## breathless, swinging, tonics, iframes.
+## breathless, swinging, firing, tonics, iframes.
 static func slip(blow: Dictionary) -> String:
 	if blow.get("drinking", false):
 		return "You were drinking. Drink while he recovers."
@@ -39,6 +39,8 @@ static func slip(blow: Dictionary) -> String:
 		return "You were out of breath. Save some for a roll."
 	if blow.get("swinging", false):
 		return "You were mid-swing. Strike less, watch more."
+	if blow.get("firing", false):
+		return "You were still firing. Let go when he moves."
 	var tonics := int(blow.get("tonics", 0))
 	if tonics > 0:
 		return "You still had %d Sun Tonic%s." % [tonics, "" if tonics == 1 else "s"]

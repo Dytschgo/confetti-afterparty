@@ -430,7 +430,9 @@ func _process(delta: float) -> void:
 			foley.cue("ignite",_pot.global_position,0.7,1.25,1.6)
 		elif lit == 3:
 			foley.cue("steam",Vector3(Recipe.HEAD.x,0.5,Recipe.HEAD.y),0.5,1.1)
-	_call = maxf(0.0,_call-delta)
+	# The call to a game waits until the last hot paper has gone dark.
+	if not _hot():
+		_call = maxf(0.0,_call-delta)
 	if _call > 0.0 and (not host.arcade or host.arcade._next() != _call_site):
 		_call = 0.0
 	_present(delta)
@@ -547,6 +549,10 @@ func _show_sun(delta: float) -> void:
 	_halo.scale = Vector3.ONE*maxf(0.05,0.6+0.4*glow)
 	(_halo.material_override as StandardMaterial3D).albedo_color.a = glow
 
+## What the last pour laid down still glows, and pays.
+func _hot() -> bool:
+	return _wave < 0 and _released == 2 and _elapsed >= SECONDS and _elapsed < SECONDS+HOT_SECONDS
+
 func _ring_for_a_game() -> void:
 	if host.arcade and host.arcade._next() >= 0 and host.forge and host.forge.mask == 7:
 		_call = CALL_SECONDS
@@ -560,7 +566,7 @@ func goal() -> String:
 	if _wave >= 0:
 		return "Pour 1 of 2: watch the crucible" if _wave == 0 else "Pour 2 of 2: %dx suction while it glows" % HOT_PULL
 	# What landed last glows on, and pays, after the pot is empty.
-	if _released == 2 and _elapsed >= SECONDS and _elapsed < SECONDS+HOT_SECONDS:
+	if _hot():
 		return "Pour 2 of 2: %dx suction while it glows" % HOT_PULL
 	if host.forge and host.forge.mask != 7 and _released == 0:
 		return ["Vacuum under a diamond: light the crucible","Vacuum under a diamond: roll the crucible in",
@@ -581,7 +587,7 @@ func waypoint() -> Vector2:
 		# Whoever already watches the crucible needs no arrow over it.
 		var ahead := Vector2(-host.eye.global_basis.z.x,-host.eye.global_basis.z.z).normalized()
 		return Vector2.INF if ahead.dot(here.direction_to(Recipe.HEAD)) > 0.8 else Recipe.HEAD
-	if _wave > 0:
+	if _wave > 0 or _hot():
 		# It wells up at the sun first and lies deepest by the lifting bay.
 		var spot := SPILL if _elapsed < 5.5 else EAST
 		return spot if here.distance_to(spot) > 3.0 else Vector2.INF

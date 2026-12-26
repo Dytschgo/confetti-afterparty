@@ -150,7 +150,7 @@ func _build_aurora_arches() -> void:
 		glow.emission_enabled = true
 		_part(arch, "GateLights").material_override = glow
 		_arch_mats.append(glow)
-		_stage.tag(arch, "ARCH %d" % (i + 1), Vector3(0, 7.6, 0), 0.59, _stage.GOLD)
+		_stage.tag(arch, "ARCH %d" % (i + 1), Vector3(0, 7.6, 0), 0.59, _stage.GOLD).double_sided = false
 
 
 func _build_drifts() -> void:
@@ -189,7 +189,7 @@ func _build_mail() -> void:
 		pouch.position = Vector3(0.0, 1.0, 0.0) - parcel.get_aabb().get_center() * pouch.scale
 		pouch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		host.add_child(pouch)
-		_stage.tag(host, "MAIL", Vector3(0, 2.0, 0), 0.5, _stage.MINT)
+		_stage.tag(host, "MAIL", Vector3(0, 2.0, 0), 0.5, _stage.MINT).double_sided = false
 		_mail.append(host)
 
 

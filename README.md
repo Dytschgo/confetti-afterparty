@@ -4,9 +4,9 @@ The party's over. Pick up the confetti, cash in the bag, and turn the tools from
 
 ## Download and play
 
-**[Download the newest test version for Windows](https://github.com/Dytschgo/confetti-afterparty/releases/tag/v0.10.0-beta.14)**
+**[Download Confetti Afterparty 0.10.0-beta.15 for Windows (zip, 389 MB)](https://github.com/Dytschgo/confetti-afterparty/releases/download/v0.10.0-beta.15/ConfettiAfterparty-0.10.0-beta.15-windows.zip)**
 
-1. Under **Assets**, download `ConfettiAfterparty-0.10.0-beta.14-windows.zip`.
+1. Click the link above. [What is new in this version](https://github.com/Dytschgo/confetti-afterparty/releases/tag/v0.10.0-beta.15)
 2. Unpack the whole zip, then start `ConfettiAfterparty.exe`.
 3. The game is not signed yet, so Windows may show a blue warning. Choose **More info**, then **Run anyway**.
 

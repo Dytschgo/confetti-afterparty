@@ -9,7 +9,7 @@ void vertex() {
 void fragment() {
 	// The side of the cone fades to zero at grazing angles and at the floor.
 	float edge = smoothstep(0.04,0.94,dot(NORMAL,VIEW));
-	float fade = smoothstep(0.12,2.9,world.y)*smoothstep(0.0,0.045,UV.y);
+	float fade = smoothstep(0.12,2.9,world.y)*smoothstep(0.0,0.17,UV.y);
 	float shaft = 0.34+0.66*exp(-UV.y*3.8);
 	float stripe = sin(UV.x*62.83185 + sin(TIME*0.45 + UV.y*1.6));
 	float haze = (0.9 + 0.1*stripe)*edge*fade*shaft;

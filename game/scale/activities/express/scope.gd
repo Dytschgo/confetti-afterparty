@@ -123,6 +123,8 @@ func refresh() -> void:
 			_detail = "STATION %3.0fm   ·   %2d KM/H   ·   MAIL %d / %d" % [
 				dist_left, kmh, g.mail_count(), Trials.MAIL_SPECS.size()
 			]
+			if g.won:
+				_detail = "DOCKED   ·   MAIL %d / %d" % [g.mail_count(), Trials.MAIL_SPECS.size()]
 			if not g.started:
 				reading = "Hold W to drive the Rail Collector up the alpine viaduct"
 				_accent = GOLD

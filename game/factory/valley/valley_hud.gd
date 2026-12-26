@@ -546,15 +546,22 @@ func refresh(state: Dictionary, held: bool) -> void:
 		panel.progress_meter.set_value(float(mini(shots, full_shots)) / full_shots)
 	panel.bag_value.accessibility_name = "%s / %s" % [ThemeKit.count(state.bag), ThemeKit.count(state.capacity)]
 	# What the paper is worth in the fight, while more can still be fetched.
-	panel.tool_label.text = "%d shots for the fight" % shots if shots >= full_shots \
-			else "%d of %d shots:  %d swept + %d from blasts" % [shots, full_shots, shots - blast_shots, blast_shots] if blast_shots \
-			else "%d / %d shots for the fight" % [shots, full_shots]
-	if at_plunger and armed == 4:
-		# The gun has two loads. The rest is there, but the sword has to free it.
-		var ready := mini(shots, FREE_SHOTS)
-		panel.tool_label.text = "%d ready   ·   %d locked: blade hits free them" % [ready, shots - ready]
+	panel.tool_label.text = load_line(shots, full_shots, blast_shots, at_plunger and armed == 4)
 	(panel.tool_label.get_parent() as CanvasItem).visible = not (at_plunger and armed == 4) or shots > FREE_SHOTS
 	_socket.visible = lock == null
+
+
+## The plate under the bag holds about 34 letters.
+static func load_line(have: int, full: int, blasts: int, leaving: bool) -> String:
+	if leaving:
+		# The gun has two loads. The rest is there, but the sword has to free it.
+		var ready := mini(have, FREE_SHOTS)
+		return "%d ready   ·   %d by blade hits" % [ready, have - ready]
+	if have >= full:
+		return "%d shots for the fight" % have
+	if blasts:
+		return "%d / %d shots   ·   %d by blasts" % [have, full, blasts]
+	return "%d / %d shots for the fight" % [have, full]
 
 
 func _text(s: String, p: Vector2, px: int, color := IVORY) -> void:

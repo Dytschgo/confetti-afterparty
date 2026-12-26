@@ -677,6 +677,8 @@ func goal() -> String:
 ## to be taken, else JOB. An empty goal() passes the word on.
 ##
 ## Every entry is [words, arrow, on the hall floor].
+var _turned := false # Away from the exit since a game was picked.
+
 func _job() -> Array:
 	if j.unloading():
 		return ["",Callable(),false]
@@ -708,15 +710,20 @@ func _job() -> Array:
 		if answer == 1 and -g.eye.global_basis.z.x < -0.7:
 			return [ANSWERS[answer][0],Callable(),false]
 		return [ANSWERS[answer][0],Door.bearing.bind(g.eye,ANSWERS[answer][1]),false]
-	# The player asked for this way with J. It stays until they are there.
-	if g.arcade and g.arcade.guiding():
+	# The player asked for this way with J. It stays until they are there, and
+	# gives way when they come back to the open exit. Asked for at the exit
+	# itself, it first has to be seen there.
+	var leaving: bool = g.doors.forward.unlocked and g.doors.facing(g.eye) == g.doors.forward
+	var guided: bool = g.arcade and g.arcade.guiding()
+	_turned = guided and (_turned or not leaving)
+	if guided and not (leaving and _turned):
 		return _to(g.arcade.guide_goal(),g.arcade.waypoint())
 	var sea = g.tidal_crossing
 	if sea and sea.leads(g.eye) and not sea.wanted():
 		return [sea.goal(),sea.guidance.bind(g.eye),false]
 	var bare: bool = not g.field.live_count
 	# Whoever stands at the open door has chosen the way out.
-	if g.doors.forward.unlocked and g.doors.facing(g.eye) == g.doors.forward:
+	if leaving:
 		return ["Go to the lit door: "+_next_title(),Callable(),true]
 	var event := _ask(OneTask.Rank.EVENT)
 	if event:
@@ -763,6 +770,18 @@ func _shelf_way(place: Vector2) -> Callable:
 
 func _to(text: String, place: Vector2) -> Array:
 	return [text,Door.bearing.bind(g.eye,place) if place.is_finite() else Callable(),true]
+
+## A star in plain view needs no arrow. Up in the picture the arrow would only
+## point at the sun, which is gold too.
+static func _star_way(eye: Camera3D, field, star: Vector3) -> Vector2:
+	if not eye.is_position_behind(star):
+		var view := eye.get_viewport().get_visible_rect().size
+		var spot := eye.unproject_position(star)/view
+		var way := (star-eye.global_position)*0.96
+		if Rect2(0.06,0.10,0.88,0.80).has_point(spot) \
+				and not field.aim(eye.global_position,way,way.length()).is_finite():
+			return Vector2.ZERO
+	return Door.bearing(eye,Vector2(star.x,star.z))
 
 func _service_job() -> Array:
 	if g.arcade and g.service.instruments:
@@ -824,7 +843,8 @@ func _floor_job() -> Array:
 		text = "Chain 24 pulls: light show   ·   %d/%d" % [g.arena_show.hits,g.arena_show.TARGET]
 	elif g.orbital_clock and not g.orbital_clock.awake:
 		var star: Vector3 = g.orbital_clock.live_star(g.field,g.eye.position)
-		return _to("Dig out the gold stars: wake the clock",Vector2(star.x,star.z))
+		return ["Dig out the gold stars: wake the clock",
+				_star_way.bind(g.eye,g.field,star) if star.is_finite() else Callable(),true]
 	elif g.aurora_show and g.aurora_show.tier<g.aurora_show.STEPS.size():
 		text = g.aurora_show.goal(g.field.waves > 0)
 	elif g.forge and g.forge.mask != 7:

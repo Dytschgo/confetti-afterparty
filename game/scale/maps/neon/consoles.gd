@@ -18,7 +18,7 @@ func assemble(parent: Node3D,simple: bool,desks: Array) -> void:
 			0:
 				for p in 4:
 					var x := (p-1.5)*0.357
-					var ink: Color = [CYAN,PINK,PEACH,MINT][p]
+					var ink: Color = [CYAN,PEACH,PINK,MINT][p]
 					var pad := Vector3(x,0.086,0.088 if p in [1,2] else -0.035)
 					_button(pad,0.153,ink)
 					block(Vector3(x,0.092,-0.274),Vector3(0.19,0.02,0.033),ink)

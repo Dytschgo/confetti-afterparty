@@ -35,6 +35,13 @@ const SEARCH_SECONDS := 12.0
 # Who is in the picture, and what the hall gives for putting them back.
 const PRIZES := ["Hang the goose: open the curtains","Hang the cat: light the chandeliers","Hang the bulldog: wake the organ"]
 
+var _stock: Array[ArrayMesh] = []
+
+## The frame and the console, cut beside the picture while the card shows.
+func mould() -> void:
+	if _stock.is_empty():
+		_stock = [_frame(),_pedestal()]
+
 func setup(field: Field, gallery: Gallery, checkpoint: Dictionary = {}) -> bool:
 	if _field or gallery.panels.size() != 3 or not valid(checkpoint):
 		return false
@@ -48,8 +55,9 @@ func setup(field: Field, gallery: Gallery, checkpoint: Dictionary = {}) -> bool:
 	sites = anchors
 	_field = field
 	_gallery = gallery
-	var frame := _frame()
-	var pedestal := _pedestal()
+	mould()
+	var frame := _stock[0]
+	var pedestal := _stock[1]
 	for i in 3:
 		var panel := gallery.panels[i]
 		_seats.append(panel.transform)

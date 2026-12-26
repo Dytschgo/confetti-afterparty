@@ -31,8 +31,8 @@ const NAMES := {
 ## What winning one game gives. A game that only counts towards a part names
 ## the part's own effect.
 const PRIZES := {
-	Record.OCEAN:["hall cleared + paid","a clear yard","a flushed island"],
-	Record.NEON:["double pay, up to 1.5M","a shortcut home","a gold vacuum"],
+	Record.OCEAN:["clock area swept","a clear yard","a flushed island"],
+	Record.NEON:["1.5M pieces pay double","a shortcut home","a gold vacuum"],
 }
 var _hall
 var _room: int
@@ -280,15 +280,19 @@ func mounted_console_prompt() -> String:
 	if site < 0:
 		return ""
 	if _locked(site):
-		return "V  Step off   ·   " + _lock_text()
+		return "V  Step off   ·   " + _lock_text(site)
 	var verb := "replay " if _mask & (1<<site) else "play "
 	return "V  Step off to " + verb + NAMES[_room][site]
 
 ## Why a cabinet is shut: a fact, not a second job beside the goal line.
-func _lock_text() -> String:
+func _lock_text(site: int) -> String:
 	if _needs_seals():
 		return "Opens with three seals   ·   %d/3 clear" % (_hall.forge.count_lit() if _hall.forge else 0)
-	return "Opens after "+NAMES[_room][_next()]
+	var first := []
+	for i in site:
+		if not (_mask & (1<<i)):
+			first.append(NAMES[_room][i])
+	return "Opens after "+" and ".join(first)
 
 ## True while a game's sign is in front of the player and close enough to use.
 func reading() -> bool:
@@ -303,7 +307,7 @@ func prompt() -> String:
 				return "Move closer   ·   " + NAMES[_room][near]
 		return ""
 	if _needs_seals() or _locked(site):
-		return _lock_text()
+		return _lock_text(site)
 	var action := "E  Replay " if _mask & (1<<site) else "E  Play "
 	var shortcut := "   ·   G  Station" if _shortcut_room() and (_mask & 2) else ""
 	# The goal line already names the machine and its prize.
@@ -579,7 +583,7 @@ func _grant_booster(percent: int) -> void:
 	var full: bool = session != null and session.has(Boost.VENUE) and session.remaining(Boost.VENUE) >= Boost.SECONDS-0.1
 	boost.venue(percent)
 	if full:
-		_result += "   ·   %s waits for the hall" % Boost.label()
+		_result += "   ·   %s +%d%% waits for the hall" % [Boost.label(),maxi(percent,boost._venue)]
 		return
 	_result += "   ·   %s +%d%% for %d s" % [Boost.label(),percent,int(Boost.SECONDS)]
 

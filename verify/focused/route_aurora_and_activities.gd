@@ -229,6 +229,12 @@ func _check_game_guide(hall: Hall, room: int) -> void:
 	hall._update_hud()
 	t.check(hall.playing and hall.eye.transform==pose and hall.pages.arrow.visible and games._tracked==0
 			and games.NAMES[room][0] in hall.hud.objective_label.text, "opt in at the exit without turning or teleporting")
+	hall.eye.rotate_y(PI)
+	hall._update_hud()
+	var away: bool = games.NAMES[room][0] in hall.hud.objective_label.text
+	hall.eye.transform = pose
+	hall._update_hud()
+	t.check(away and games._tracked==0 and ("door" in hall.hud.objective_label.text)==hall.doors.forward.unlocked, "back at the exit an open door goes first, the pick stays: %s, %s" % [away,hall.hud.objective_label.text])
 	var area := hall.room.floor_area
 	var options := 1 if room==Games.EMBER else 3
 	for i in options:

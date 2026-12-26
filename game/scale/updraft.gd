@@ -61,6 +61,10 @@ func refresh() -> void:
 		return
 	source = peak
 	var pos := field.centers[source]
+	# Beside a wall the scraps would seem to hang on it: a step into the room.
+	var first := field.centers[0]
+	var room := Rect2(first,Vector2.ZERO).expand(field.centers[-1]).grow(-1.8)
+	pos = pos.clamp(room.position,room.end)
 	position = Vector3(pos.x,highest*field.rise,pos.y)
 	for i in multimesh.instance_count:
 		multimesh.set_instance_custom_data(i,dye(i))

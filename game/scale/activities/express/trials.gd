@@ -773,7 +773,7 @@ func _advance_summit(delta: float, axis: Vector2, handbrake: bool) -> void:
 			if not mail_taken[i] and absf(cart_s - float(MAIL_SPECS[i][0])) < 1.8 and absf(cart_lat - float(MAIL_SPECS[i][1])) < MAIL_REACH:
 				mail_taken[i] = 1
 				_pulse()
-				_tell("Mail %d / %d   ·   Prize +%d%%" % [mail_count(), MAIL_SPECS.size(), mail_count() * MAIL_BONUS], 1.4)
+				_tell("Mail %d / %d   ·   Venue Surge +%d%%" % [mail_count(), MAIL_SPECS.size(), mail_count() * MAIL_BONUS], 1.4)
 		# Aurora Arch milestones (4 arches before the station).
 		while arch_passed < ARCH_STATIONS.size() and cart_s >= ARCH_STATIONS[arch_passed]:
 			arch_glow[arch_passed] = 1.0

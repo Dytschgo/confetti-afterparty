@@ -468,8 +468,10 @@ func _load_stage(clear_platform := false) -> void:
 		organ = Organ.new()
 		room.get_node("NorthGallery").add_child(organ)
 		organ.setup(low)
+		await Card.beat("organ",true)
 		gallery = Gallery.new()
 		room.add_child(gallery)
+		await Card.beat("frames",true)
 		gallery_foley = GalleryFoley.new()
 		gallery.add_child(gallery_foley)
 	elif tour.stage == 1:
@@ -531,7 +533,10 @@ func _load_stage(clear_platform := false) -> void:
 		room.add_child(doors)
 		doors.setup(tour.stage,low,journey)
 		if gallery:
+			await Card.beat("passage",true)
 			hunt = Hunt.new()
+			await Card.aside(hunt.mould)
+			await Card.beat("frames",true)
 			room.add_child(hunt)
 			if not hunt.setup(field,gallery,checkpoint):
 				_error("Gallery data could not be opened. The checkpoint is preserved.")
@@ -549,12 +554,15 @@ func _load_stage(clear_platform := false) -> void:
 				await Card.beat("press",true)
 				press.works.rest.pop_front().call()
 		if port_dispatch:
+			await Card.beat("passage",true)
 			ship = Ferry.new()
 			room.add_child(ship)
 			ship.setup(low)
 			ship.restore(journey.donated)
+			await Card.beat("ship",true)
 			MailFoley.new().attach(self)
 			if mapped:
+				await Card.beat("horn",true)
 				sailing = Sailing.new()
 				room.add_child(sailing)
 				sailing.setup(self,low,_calm_effects())
@@ -2798,7 +2806,9 @@ func _physics_process(delta: float) -> void:
 	if not journey and not transfer_armed:
 		transfer_boost = maxf(0.0,transfer_boost-delta)
 	_tick_drive(delta)
-	grace = maxf(0,grace-delta)
+	# Whoever watches the stage call the next encore keeps the streak.
+	if not (arena_show and deliveries and deliveries.active()):
+		grace = maxf(0,grace-delta)
 	if grace <= 0:
 		chain = 0
 		tide_phase = 0.0

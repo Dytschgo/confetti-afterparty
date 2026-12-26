@@ -507,8 +507,8 @@ class Face extends Control:
 				draw_set_transform(Vector2(x, y) * size, s.w + time * 0.5 * s.z)
 				draw_rect(Rect2(-half, half * 2.0), Color(light if s.w < 3.6 else Kit.IVORY, 0.16 + 0.34 * s.z))
 			draw_set_transform(Vector2.ZERO)
-		# The words come once the door behind the card is dark.
-		var ink := smoothstep(0.55, 1.0, modulate.a)
+		# The words come once the door's own lettering behind the card is gone.
+		var ink := smoothstep(0.88, 1.0, modulate.a)
 		var px := 62
 		var title := String(words[0]).to_upper()
 		while px > 30 and _name.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > size.x - 160:

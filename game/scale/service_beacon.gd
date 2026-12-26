@@ -104,7 +104,7 @@ func setup(stage: int, title: String, low: bool, key := "G") -> void:
 	add_to_group(Controls.PROMPTS)
 	_destination = _letter(title.trim_prefix("The "),Vector3(0.083,0,0.042),0.079,IVORY)
 	if stage==Plan.EXPRESS:
-		_letter("WIN  +50% SUCTION",Vector3(0,-0.225,0.044),0.064,_accent)
+		_letter("+50% SUCTION HERE",Vector3(0,-0.225,0.044),0.064,_accent)
 	_check = _letter("✓",Vector3(0.386,0,0.043),0.048,DONE)
 	set_claimed(false)
 

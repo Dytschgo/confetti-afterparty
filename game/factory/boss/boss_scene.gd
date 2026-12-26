@@ -2941,7 +2941,8 @@ func _note_blow(source: StringName) -> void:
 	_hits[source] = int(_hits.get(source, 0)) + 1
 	_last_blow = {"source": source, "drinking": _drink > 0.0 and not _drink_healed, "locked": _locked,
 		"seen": not _camera.is_inside_tree() or _boss_in_view(), "since_roll": _since_roll, "iframes": DODGE_IFRAMES,
-		"breathless": _stamina <= 0.0, "swinging": _melee.busy() or _light_time > 0.0 or _heavy_active, "tonics": _flasks}
+		"breathless": _stamina <= 0.0, "swinging": not _gun_form and (_melee.busy() or _light_time > 0.0 or _heavy_active),
+		"firing": _gun_form and (_light_time > 0.0 or _heavy_active), "tonics": _flasks}
 
 func _on_cue(cue_name: StringName, at: Vector3) -> void:
 	var dist := _player.global_position.distance_to(at)

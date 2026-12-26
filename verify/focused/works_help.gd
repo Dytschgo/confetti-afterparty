@@ -82,6 +82,9 @@ func _run() -> void:
 	v = host._active
 	v.set_physics_process(false)
 	t.check(v._journey == j, "the Works carry on the open campaign")
+	for i in 3:
+		await process_frame
+	_shot_lines()
 	_vacuum(j)
 	_buying(j)
 	_messages()
@@ -93,6 +96,17 @@ func _run() -> void:
 	_old_saves()
 	await _coming_back(j)
 	t.finish(self)
+
+
+## The plate under the bag cuts off what does not fit it.
+func _shot_lines() -> void:
+	var label: Label = v.hud.panel.tool_label
+	var font := label.get_theme_font("font")
+	var px := label.get_theme_font_size("font_size")
+	for case: Array in [[20, 20, false], [29, 20, false], [199, 80, false], [228, 0, false], [120, 0, false], [228, 0, true], [36, 0, true]]:
+		var line: String = v.hud.load_line(case[0], 200, case[1], case[2])
+		var wide := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+		t.check(label.size.x > 50.0 and wide <= label.size.x, "'%s' fits its plate: %.0f of %.0f" % [line, wide, label.size.x])
 
 
 ## Quitting before the fight and coming back does not fill up the paper.

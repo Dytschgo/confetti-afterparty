@@ -112,7 +112,7 @@ const GOALS := ["Load the Mail Ship: it sails at 500k   ·   499.9k", "Take the 
 	"Face the boarding sign: Conductor’s Cam", "Play Clocktower Junction: Piston every 0.5 s", "Clear the diamonds: aimed skills +1 m   ·   2/3",
 	"Fruit tonic   ·   +60% speed & pull   ·   12/12 pulls", "Uncover a juice: wider suction"]
 const PROMPTS := ["E  Press Leaf tonic   ·   +0.8 m reach & wider sweep   ·   12 pulls", "V  Call Collector    B  Supplies",
-	"E  Replay The Sunken Grand    G  Station", "V  Step off   ·   Opens after Clocktower Junction",
+	"E  Replay The Sunken Grand    G  Station", "V  Step off   ·   Opens after Clocktower Junction and Suitcase 101",
 	"Clean 100,000 scraps and hang 2 portraits", "J  Show the way", "V  Call Collector   ·   B  Supplies  ·  Free Motor III",
 	"V  Call Collector   ·   B  Supplies  ·  $1,228 refund", "Opens with three seals   ·   0/3 clear", "E  Unload $284,253,852    B  Supplies"]
 const NOTICE := "Clocktower Junction complete   ·   2 of 3 won   ·   Venue Surge +25% for 30 s"

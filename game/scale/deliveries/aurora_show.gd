@@ -47,6 +47,7 @@ var _caught := false
 var _column := 0
 var _sink := 0.0
 var _waited := 0.0
+var _left := COLUMN_SECONDS # Until this ring closes.
 var _at := 0.0
 ## Off for the bots of the checks: nobody is there to step into the light.
 var attended := true
@@ -204,6 +205,7 @@ func _open(now: float, delta: float) -> void:
 			host.deliveries.clock -= now-from
 			now = from
 	var since := (now-from)/COLUMN_SECONDS if _waited < 0.0 else 0.0
+	_left = (1.0-since)*COLUMN_SECONDS
 	var reach: float = (since-0.02)/(Recipe.RING_SHARE-0.02)*Recipe.RING
 	var fade := 1.0-smoothstep(0.80,0.98,since)
 	var drop := smoothstep(0.0,1.0,_sink)
@@ -359,7 +361,9 @@ func riding_goal() -> String:
 	if _waiting():
 		return "Step into the light: %d of %d" % [_column+1,Recipe.COLUMNS.size()]
 	if _wave == 1:
-		return "Sweep up the ring: %d of %d" % [_column+1,Recipe.COLUMNS.size()]
+		# It closes by the clock, however much was swept.
+		var left := clampi(ceili(_left),1,int(COLUMN_SECONDS))
+		return "Ring %d of %d: %dx suction for %d s" % [_column+1,Recipe.COLUMNS.size(),PULL,left]
 	return ""
 
 ## Where the goal line points, or infinity when it has no single place.

@@ -109,7 +109,7 @@ func _defeats() -> void:
 		b.queue_free()
 	var base := {"source": &"overhead", "locked": true, "seen": true, "iframes": 0.3, "since_roll": INF}
 	for case: Array in [[{"drinking": true}, "drinking"], [{"locked": false, "seen": false}, "Out of view"], [{"since_roll": 0.5}, "too soon"],
-			[{"breathless": true}, "breath"], [{"swinging": true}, "mid-swing"], [{"tonics": 2}, "2 Sun Tonics"], [{"tonics": 1}, "1 Sun Tonic."]]:
+			[{"breathless": true}, "breath"], [{"swinging": true}, "mid-swing"], [{"firing": true}, "still firing"], [{"tonics": 2}, "2 Sun Tonics"], [{"tonics": 1}, "1 Sun Tonic."]]:
 		var blow := base.duplicate()
 		blow.merge(case[0], true)
 		t.check(case[1] in Advice.slip(blow), "%s: %s" % [case[0], Advice.slip(blow)])

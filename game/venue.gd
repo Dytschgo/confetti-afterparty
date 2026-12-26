@@ -380,7 +380,7 @@ func booth(at: Vector3, tray_yaw: float, tipped: bool, coat := [], balloons := f
 		_place_drink(table * Vector3(0.16, 0, -0.13), tray_yaw - 0.60, tipped)
 		return
 	# This party left early: one cup, and its balloons sank onto the bench.
-	for spot: Array in [[Vector3(-0.12, 0.80, 0.62), "ff8a6b"], [Vector3(-0.05, 0.79, 0.98), "ffd27a"], [Vector3(-1.05, 0.155, 0.95), "5fd6c8"]]:
+	for spot: Array in [[Vector3(-0.12, 0.884, 0.56), "ff8a6b"], [Vector3(-0.05, 0.884, 1.0), "ffd27a"], [Vector3(-1.05, 0.155, 0.95), "5fd6c8"]]:
 		var ball := SphereMesh.new()
 		ball.radius = 0.165
 		ball.height = 0.39
