@@ -116,6 +116,12 @@ const DRIFT_SPECS := [
 	[192.0, 1.8, 1.95],
 ]
 
+# Mail parcels beside the line, clear of every drift (s, lateral_x). The middle
+# of the line still gets there; steering out for a parcel makes the prize bigger.
+const MAIL_SPECS := [[46.0, -2.7], [92.0, 2.7], [140.0, -2.7], [182.0, 2.7]]
+const MAIL_REACH := 1.55
+const MAIL_BONUS := 5
+
 # -- Shared attempt state ------------------------------------------------------
 var site: int = Site.JUNCTION
 var won := false
@@ -162,6 +168,7 @@ var cart_braking := false
 var cart_clock := 0.0
 var cart_brake_lever := 0.0
 var arch_passed := 0
+var mail_taken := PackedByteArray([0, 0, 0, 0])
 var arch_glow := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var drift_squash := PackedFloat32Array()
 var drift_hit_glow := 0.0
@@ -237,6 +244,7 @@ func reset() -> void:
 			cart_clock = 0.0
 			cart_brake_lever = 0.0
 			arch_passed = 0
+			mail_taken.fill(0)
 			for i in arch_glow.size():
 				arch_glow[i] = 0.0
 			for i in drift_squash.size():
@@ -427,6 +435,7 @@ func select_trunk(index: int) -> void:
 	if site != Site.VELVET or won or trunks.is_empty():
 		return
 	var next := posmod(index, trunks.size())
+	velvet_idle = 0.0
 	if next != selected_trunk:
 		selected_trunk = next
 		_pulse()
@@ -566,8 +575,11 @@ func _show_hint() -> void:
 		return
 	var tr: Dictionary = trunks[hint[0]]
 	var key := ("D" if hint[1] > 0 else "A") if bool(tr["horiz"]) else ("S" if hint[1] > 0 else "W")
-	selected_trunk = hint[0]
-	_tell("Hint   ·   Press %s to slide the %s" % [key, str(tr["name"])], 6.0)
+	# The choice stays the player's. The hint names the key that picks its trunk.
+	if hint[0] == selected_trunk:
+		_tell("Hint   ·   Press %s to slide the %s" % [key, str(tr["name"])], 6.0)
+	else:
+		_tell("Hint   ·   Press %s, then %s: the %s" % ["Space" if hint[0] == 0 else str(tr["tag"]), key, str(tr["name"])], 6.0)
 
 
 func velvet_direction(dir: Vector2i) -> bool:
@@ -747,6 +759,11 @@ func _advance_summit(delta: float, axis: Vector2, handbrake: bool) -> void:
 				drift_hit_glow = 1.0
 				if cart_speed > 5.8:
 					cart_speed = maxf(5.8, cart_speed - 16.5 * dt)
+		for i in MAIL_SPECS.size():
+			if not mail_taken[i] and absf(cart_s - float(MAIL_SPECS[i][0])) < 1.8 and absf(cart_lat - float(MAIL_SPECS[i][1])) < MAIL_REACH:
+				mail_taken[i] = 1
+				_pulse()
+				_tell("Mail %d / %d   ·   Prize +%d%%" % [mail_count(), MAIL_SPECS.size(), mail_count() * MAIL_BONUS], 1.4)
 		# Aurora Arch milestones (4 arches before the station).
 		while arch_passed < ARCH_STATIONS.size() and cart_s >= ARCH_STATIONS[arch_passed]:
 			arch_glow[arch_passed] = 1.0
@@ -756,7 +773,9 @@ func _advance_summit(delta: float, axis: Vector2, handbrake: bool) -> void:
 			if arch_passed == ARCH_STATIONS.size():
 				_tell("Mountain Station ahead! Let go of W in the green bay", 2.0)
 			else:
-				_tell("Aurora Arch %d / %d cleared" % [arch_passed, ARCH_STATIONS.size()], 1.0)
+				# News of a parcel taken in the arch goes first.
+				if not feedback.begins_with("Mail") or feedback_left <= 0.0:
+					_tell("Aurora Arch %d / %d cleared" % [arch_passed, ARCH_STATIONS.size()], 1.0)
 		# Delivery bay docking & controlled stop check.
 		if in_delivery_bay():
 			if absf(cart_speed) <= BAY_STOP_SPEED:
@@ -778,6 +797,15 @@ func _advance_summit(delta: float, axis: Vector2, handbrake: bool) -> void:
 # ==============================================================================
 # Unified advance tick
 # ==============================================================================
+
+func mail_count() -> int:
+	return mail_taken.count(1)
+
+
+## What the parcels add to the prize, in percent.
+func bonus() -> int:
+	return mail_count() * MAIL_BONUS if site == Site.SUMMIT else 0
+
 
 func advance(delta: float, axis: Vector2, action_hold := false) -> void:
 	var dt := clampf(delta, 0.0, 0.1)

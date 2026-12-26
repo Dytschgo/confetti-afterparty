@@ -29,6 +29,12 @@ func _route() -> bool:
 	h.ledger.position = Vector3(at.x,0,at.y)
 	h.update_pose()
 	_tap(KEY_E)
+	# The pile is ahead and the runway behind, so the motor runs up first.
+	t.check(h.fan_windup>0.0 and h.fan_time<=0.0,"motor runs up while the runway is out of view")
+	for step in 160:
+		if h.fan_time>0.0:
+			break
+		h._physics_process(DT)
 	if not t.check(h.fan_time>0.0,"actual E starts fan"):
 		return false
 	var targets := {}

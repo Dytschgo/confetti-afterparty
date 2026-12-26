@@ -340,6 +340,8 @@ func _ready() -> void:
 		add_child(scan)
 		_audio.attach_gallery(self, settings)
 		link.setup(self,journey)
+		# The new pages lay themselves out in the next picture. Let that be one of its own.
+		await Card.beat("pages",true)
 		_open_stage()
 		return
 	if get_tree().get_meta("express_playtest",false):
@@ -850,6 +852,15 @@ func _save_during_play() -> void:
 		intro_dirty = false
 	else:
 		save_failed = true
+
+## A sale, a prize or a cast must not stop the picture for the disk.
+## One that comes while the last is still being written waits for its own.
+func save_beside() -> void:
+	dirty = true
+	if journey and journey.autosaving():
+		_checkpoint()
+	else:
+		_save_during_play()
 
 # Activity entry holds input and waits for the writer before starting
 # the game. Purchases, travel and all other callers remain synchronous.
@@ -1547,8 +1558,7 @@ func _tend_donation_desk() -> void:
 	if journey.donated > _donated_seen:
 		_donated_seen = journey.donated
 		if tour.claim_ticket.send(tour.stage):
-			dirty = true
-			_checkpoint()
+			save_beside()
 			_message(tour.claim_ticket.MAIL_SENT)
 	if pages.mode != "freight":
 		return
@@ -1562,6 +1572,7 @@ func _tend_donation_desk() -> void:
 		for id in ["DonationPlate","Zero","Freight","GiftHint","DonateCargo"]:
 			(counter.find_child(id,true,false) as Control).position.x -= 188.0
 		(counter.find_child("Heading",true,false) as Label).text = "Ocean Terminal   ·   Mail Ship"
+		(counter.find_child("Zero",true,false) as Label).text = "Donate cargo"
 	if not sell.disabled:
 		sell.disabled = true
 		var donate := counter.find_child("DonateCargo",true,false) as Button
@@ -1671,7 +1682,7 @@ func _cross_service() -> void:
 				_message("Riptide   ·   RMB reach +2 m" if tour.riptide else "B   ·   Riptide in Big Sweep")
 		else:
 			_message(service.reward if service.claimed else Tour.NAMES[tour.stage])
-		_checkpoint()
+		save_beside()
 	else:
 		service_beacon.hide()
 		if arcade and service.instruments:
@@ -1724,8 +1735,7 @@ func _service_action(code: int) -> void:
 				service.collect()
 				if orbital_clock:
 					orbital_clock.link(field,service.claimed)
-				dirty = true
-				_checkpoint()
+				save_beside()
 				service_beacon.set_claimed(true)
 				_inspect_service(false)
 			elif service.local_point(eye.position).length()<1.8:
@@ -1789,7 +1799,7 @@ func _service_pull(alt: bool, burst: bool) -> int:
 			charge = mini(_charge_cost()*(2 if tour.elite[2]>=2 else 1),charge+1)
 		reticle.text = "+%d" % n
 		if service.live[site]==0:
-			_checkpoint()
+			save_beside()
 			sound.play_effect("money")
 			var opened := service.live.count(0)==3
 			var result: String
@@ -1890,8 +1900,7 @@ func _garden_crossing() -> void:
 			_message(GARDEN_FOUND)
 		else:
 			_message(GARDEN_READY)
-		dirty = true
-		_checkpoint()
+		save_beside()
 	elif not journey:
 		# The connected counter already labels its current action on arrival.
 		_message("Station stop   ·   E to unload" if side == 0 and tour.bin else ("Station stop" if side == 0 else "North garden"))
@@ -2448,7 +2457,7 @@ func _finish_unload(paid: int, side: int, automatic: bool, relay_earned: bool) -
 			notice_time = 0.0
 	else:
 		_message(action + ("   ·   +$%s" % num(paid) if paid else "   ·   Credit carried"))
-	_checkpoint()
+	save_beside()
 
 func _room101_available() -> bool:
 	return tour.stage == 0 and tour.motor > 0 and field.furnished and not field.lost_key and not _in_gallery()
@@ -2500,8 +2509,7 @@ func _finish_inspection() -> void:
 			_refresh_kit()
 			if pages.shop:
 				pages.shop.refresh()
-			dirty = true
-			_checkpoint()
+			save_beside()
 		else:
 			# Leave the uncovered key available for a fresh offer.
 			field.lost_key = false
@@ -2560,8 +2568,8 @@ func _on_boost_started(id: StringName) -> void:
 		_audio.call("on_boost_picked")
 
 func _process(delta: float) -> void:
-	if journey and journey.autosave_ready():
-		_finish_autosave()
+	if journey and journey.autosave_ready() and not _finish_autosave() and not playing and pages and pages.mode:
+		pages.failure("Could not save. Your current game is still open.")
 	if arcade and arcade.active():
 		# Let the sentence in progress finish. The floor stays paused,
 		# so no new commentary starts over the activity.
@@ -2951,8 +2959,7 @@ func _inspect_portrait(exhibit: int) -> void:
 			charge = mini(_charge_cost() * (2 if tour.elite[2] >= 2 else 1),charge + _charge_cost())
 		encore.hit(1)
 	if before != gallery.inspected:
-		dirty = true
-		_checkpoint()
+		save_beside()
 
 func _guide_forge() -> void:
 	var target := ForgeShow.KEY_AT

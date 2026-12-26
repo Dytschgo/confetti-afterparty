@@ -680,11 +680,15 @@ func _aim(p: Vector2) -> void:
 
 ## The tree in flower is worth a look before the way out.
 func rank() -> int:
-	return OneTask.Rank.EVENT if _thaw and bloomed and _thaw.crown < 1.0 else OneTask.Rank.JOB
+	return OneTask.Rank.EVENT if _flowering() else OneTask.Rank.JOB
+
+## Whoever stands at a full jar is told how to press it, not to look up.
+func _flowering() -> bool:
+	return _thaw and bloomed and _thaw.crown < 1.0 and prompt(_player).is_empty()
 
 ## The one thing to do now. It only asks for what the garden takes this moment.
 func goal() -> String:
-	if _thaw and bloomed and _thaw.crown < 1.0:
+	if _flowering():
 		return "Look up: the cherry tree blooms"
 	var jar := ready_jar()
 	if jar >= 0:
@@ -755,7 +759,9 @@ func _pose(delta: float) -> void:
 		steam.visible = shown
 		_beads[i].visible = shown
 		var tag := _tags[i]
-		tag.visible = led or not awake and cleared(i) > 0.02
+		# Up close or two beds away the number would float over tool and flowers.
+		var far := Vector2(_player.x,_player.z).distance_to(sap_at(i) if led else Layout.SPRINGS[i])
+		tag.visible = far < 6.5 and (led or not awake and cleared(i) > 0.02)
 		if shown:
 			var at: Vector2 = sap_at(i) if led else Layout.SPRINGS[i]
 			var paint := steam.material_override as ShaderMaterial
@@ -771,10 +777,12 @@ func _pose(delta: float) -> void:
 			steam.position = Vector3(off.x,lerpf(steam.position.y,y,1.0-exp(-6.0*delta)) if delta else y,off.y)
 			steam.scale = Vector3.ONE*(0.6 if led else 1.0)
 			if tag.visible:
-				tag.text = "%d%%" % (_way_done(i) if led else floori(cleared(i)*100.0))
+				tag.text = "%s %d%%" % ["Sap" if led else NAMES[i].capitalize(),_way_done(i) if led else floori(cleared(i)*100.0)]
 				# As large to the eye near by as from four metres, and as high.
 				var gap := clampf(Vector2(_player.x,_player.z).distance_to(at)/4.0,0.35,1.2)
-				tag.position = steam.position+Vector3(0,0.85*minf(1.0,gap+0.1),0)
+				# To the left of the steam: the vacuum is in the lower right.
+				var side := Vector2(at.x-_player.x,at.y-_player.z).normalized().orthogonal()*0.75*gap
+				tag.position = steam.position+Vector3(side.x,0.85*minf(1.0,gap+0.1),side.y)
 				tag.pixel_size = 0.0040*gap
 		if awake:
 			_channels[i].set_shader_parameter(&"run",_flow[i]*(_lengths[i]+0.4))

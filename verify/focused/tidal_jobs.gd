@@ -165,7 +165,7 @@ func _run() -> void:
 		_live(0.5)
 		t.check(job.items[i].state > 0,"shell %d comes along" % i)
 		hall.tool.set_suction_active(false)
-	t.check(_goal().ends_with("3/6"),"the goal counts them")
+	t.check("Shells 3/6" in _goal(),"the goal counts them")
 	_stand(Vector2(0,9.2),Vector3(0,1.6,12))
 	_live(20.0)
 	t.check(job.open,"the last shell waits for the crest")

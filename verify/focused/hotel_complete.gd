@@ -52,7 +52,8 @@ static func run_club(h) -> bool:
 		return false
 	h.aim(Field.FAN_PILE)
 	await h.tap(KEY_E)
-	if not h.expect(h.game.fan_time > 0.0 and await h.wait_until(func(): return ledger.fan, 160) \
+	# With the runway behind you the motor runs up first.
+	if not h.expect(await h.wait_until(func(): return h.game.fan_time > 0.0, 200) and await h.wait_until(func(): return ledger.fan, 160) \
 			and ledger.lane_left() == Field.PILE, "E transferred all 240 fan papers"):
 		return false
 	if not await _clean(h, field.pile_begin, field.points.size(), func(): return ledger.ending):

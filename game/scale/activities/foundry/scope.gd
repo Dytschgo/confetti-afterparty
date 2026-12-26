@@ -19,7 +19,7 @@ const CONTROLS := [
 	"A / D  Trolley   ·   W / S  Hoist   ·   Space  Magnet",
 ]
 const TIPS := [
-	"The warm groove shows how far the glass will run. Turn the tile where it ends.",
+	"The warm groove shows how far the glass will run.",
 	"The turntable brings each seam round. Strike as it meets the hammer's marker.",
 	"The load swings with the trolley. Ease off and let it settle before setting down.",
 ]
@@ -28,7 +28,7 @@ const NEXT := [
 	"Next   ·   carry the finished disc to the Sunfire",
 	"The Sunfire burns over the harbour",
 ]
-const FIRST_VISIT := "Esc leaves at any time   ·   an unfinished game starts over next visit"
+const FIRST_VISIT := "An unfinished game starts over next visit"
 const REPLAY := "Replay   ·   no new reward item"
 
 var _name_font := Metal.font(700,false,2)
@@ -101,7 +101,9 @@ func _glass(g: Trials) -> String:
 		return "Casting   ·   %d%%" % int(100*g.cast) if g.open and g.flow >= g.channel.size() else "Glass flowing"
 	if g.open:
 		return "Channel open to the mould   ·   F to pour"
-	return "Channel runs %d %s   ·   turn the marked tile" % [g.channel.size(),"tile" if g.channel.size() == 1 else "tiles"]
+	if g.channel.is_empty():
+		return "Turn the red tile under the pot"
+	return "Turn the red tile   ·   the glass stops there"
 
 func _press(g: Trials) -> String:
 	_lit = g.in_window()

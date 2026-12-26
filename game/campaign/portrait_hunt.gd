@@ -173,7 +173,8 @@ func arrival_hint() -> String:
 # exposed. In the gallery itself the count and the real E prompts take over.
 func _floor_target(pos: Vector2) -> int:
 	var id := _nearest(pos,_exposed,false)
-	if id >= 0 and (not _field.live_count or _seeking >= SEARCH_SECONDS or pos.distance_to(sites[id]) < 4.0):
+	# The first one is pointed at straight away. After that the player knows the look.
+	if id >= 0 and (not found or not _field.live_count or _seeking >= SEARCH_SECONDS or pos.distance_to(sites[id]) < 4.0):
 		return id
 	return -1
 

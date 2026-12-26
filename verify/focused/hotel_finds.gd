@@ -232,7 +232,7 @@ func _club() -> void:
 			before = lit
 		t.check(peaks >= 18 and peaks < 30, "speakers pulse %d times in ten seconds" % peaks)
 	show.restore()
-	t.check("big pile" in _goal("club start") and game._hotel_bearing() != Vector2.ZERO, "the first goal is the skate pile")
+	t.check("Sweep the pile" in _goal("club start") and game._hotel_bearing() != Vector2.ZERO, "the first goal is the skate pile")
 	var cash: int = l.cash
 	_take(range(field.relic_begin, field.pile_begin))
 	game.finds.pending.clear()

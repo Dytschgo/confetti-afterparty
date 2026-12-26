@@ -738,7 +738,7 @@ func _interact() -> void:
 		elif shots() < FULL_SHOTS and not _warned:
 			_warned = true
 			audio.cue("latch", 0.6)
-			_message("%d of %d shots for the fight. No way back for more" % [shots(), FULL_SHOTS], Say.URGENT)
+			_message("Fetch more paper first? There is no way back", Say.URGENT)
 		else:
 			_begin_chain()
 		return

@@ -428,7 +428,7 @@ func goal(blowing: bool, facing := false) -> String:
 		if _ready_to_blow():
 			return "Switch on the fan: 240 pieces in one line"
 		if not _ledger.relic:
-			return "Sweep the big pile: a skate, +10% speed"
+			return "Sweep the pile: skate, +15 bag, +10% speed"
 		if not tiles_done:
 			return "Uncover the glass dance tiles: $%d tip" % TIP
 		if not _ledger.remote:

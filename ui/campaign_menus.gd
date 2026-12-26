@@ -211,6 +211,7 @@ func open_pause(j: Journey) -> void:
 	if j.current < 2:
 		_choice(list, "PhotosButton", "Room photos", _send.bind("photos"))
 	_choice(list, "SettingsButton", "Settings", _send.bind("settings"))
+	_choice(list, "ControlsButton", "Controls", _open_controls)
 	_choice(list, "TitleButton", "Main menu", _send.bind("title"))
 	_choice(list, "QuitButton", "Quit game", _send.bind("quit"))
 	if _has_games(j):
@@ -328,6 +329,10 @@ func _go(place: int) -> void:
 	else:
 		_send("return_away", place)
 
+func _open_controls() -> void:
+	SettingsPanel.last_page = "Controls"
+	_send("settings")
+
 func open_settings(j: Journey) -> void:
 	# Only pre-Collection profiles can lack the motion preference.
 	_settings(j, j.hotel.settings, j.collection or j.hotel.settings.has("reduce_motion"))
@@ -342,6 +347,7 @@ func open_works_pause(caption: String, title: String, hall := "") -> void:
 	if hall:
 		_choice(list, "HallButton", "Go to " + hall, _send.bind("hall"))
 	_choice(list, "SettingsButton", "Settings", _send.bind("settings"))
+	_choice(list, "ControlsButton", "Controls", _open_controls)
 	_choice(list, "TitleButton", "Main menu", _send.bind("title"))
 	_choice(list, "QuitButton", "Quit game", _send.bind("quit"))
 	_focus()

@@ -141,7 +141,7 @@ func open_counter(journey: Journey) -> void:
 	_sale.get_node("Price").text = P.money(_due)
 	_sale.get_node("Bag").text = "%s in the bag"%P.count(_count)
 	_sale.get_node("Freight").text = "Shipment complete" if full else "Up to "+_pieces(_limit)
-	_sale.get_node("GiftHint").text = "Thanks for the cargo!" if full else ("Hotel scraps stay in the bag" if _limit else "Collect freight to donate")
+	_sale.get_node("GiftHint").text = "Thanks for the cargo!" if full else (("Hotel scraps stay in the bag" if journey.kit.hotel_count else "A gift: it pays no cash") if _limit else "Collect freight to donate")
 	_sell.disabled = not _count
 	_donate.disabled = not _limit
 	_sell.accessibility_name = "Sell %s for %s"%[_pieces(_count),P.money(_due)]

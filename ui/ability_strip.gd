@@ -81,6 +81,9 @@ func _refresh() -> void:
 			if s.level:
 				var status := readout(s)
 				if s.pulls_needed:
+					# Both have to be over: the seconds and the pulls.
+					if s.seconds > 1.0:
+						status += " and %d" % s.pulls_needed
 					status += " pull" if s.pulls_needed==1 else " pulls"
 				elif s.active:
 					status += " paused" if s.paused else " active"
@@ -189,7 +192,8 @@ func _draw() -> void:
 		elif s.pulls_needed:
 			_icon(i,center+Vector2(0,-5),Color(White,0.2))
 			_text(center+Vector2(0,-4),text,14,Color("d3dede"))
-			_text(center+Vector2(0,9),"pull" if s.pulls_needed==1 else "pulls",10,Color("b9cccc"))
+			var pulls := "pull" if s.pulls_needed==1 else "pulls"
+			_text(center+Vector2(0,9),"%d %s" % [s.pulls_needed,pulls] if s.seconds > 1.0 else pulls,10,Color("b9cccc"))
 		else:
 			# Built like the running skill beside it: symbol above, seconds
 			# below, and a ring that fills until it is ready again.

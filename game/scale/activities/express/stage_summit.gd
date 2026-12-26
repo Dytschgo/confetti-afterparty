@@ -7,6 +7,7 @@ const ENGINE = preload("res://assets/props/rebuild/express_locomotive.glb")
 const PULLMAN = preload("res://assets/props/rebuild/express_pullman.glb")
 const SUMMIT = preload("res://assets/props/minigames/express_summit.glb")
 const STOP = preload("res://assets/props/rebuild/express_summit_stop.glb")
+const JUNCTION = preload("res://assets/props/minigames/express_junction.glb")
 const Trials = preload("res://game/scale/activities/express/trials.gd")
 const MouseKeys = preload("res://game/scale/activities/mouse_keys.gd")
 
@@ -38,6 +39,7 @@ var _suitcase: Node3D
 var _trolley_top: Vector3
 var _arch_mats: Array[StandardMaterial3D] = []
 var _drift_nodes: Array[Node3D] = []
+var _mail: Array[Node3D] = []
 var _ice_blocks: Dictionary[int, Node3D] = {}
 var _fall_time := PackedFloat32Array()
 var _bay_mat: StandardMaterial3D
@@ -65,6 +67,7 @@ func setup(stage, trial: Trials, low: bool, reduced: bool) -> void:
 	_build_viaduct_mesh()
 	_build_aurora_arches()
 	_build_drifts()
+	_build_mail()
 	_build_mountain_station()
 	if not stage.mapped:
 		_build_alpine_scenery()
@@ -169,6 +172,25 @@ func _build_drifts() -> void:
 				_part(block, "FallingIcicles")
 				_ice_blocks[i] = block
 		_drift_nodes.append(host)
+
+
+func _build_mail() -> void:
+	var kit := JUNCTION.instantiate() as Node3D
+	var parcel := (kit.get_node("MailParcel") as MeshInstance3D).mesh
+	kit.free()
+	var tall := parcel.get_aabb().size.y
+	for spec: Array in Trials.MAIL_SPECS:
+		var host := Node3D.new()
+		host.position = Trials.road_world_pos(float(spec[0]), float(spec[1]))
+		add_child(host)
+		var pouch := MeshInstance3D.new()
+		pouch.mesh = parcel
+		pouch.scale = Vector3.ONE * (0.8 / tall)
+		pouch.position = Vector3(0.0, 1.0, 0.0) - parcel.get_aabb().get_center() * pouch.scale
+		pouch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		host.add_child(pouch)
+		_stage.tag(host, "MAIL", Vector3(0, 2.0, 0), 0.5, _stage.MINT)
+		_mail.append(host)
 
 
 func _build_mountain_station() -> void:
@@ -392,6 +414,9 @@ func present(trial: Trials, clock: float, delta: float) -> void:
 	_update_drive(trial, t_anim)
 	_update_drifts(trial, delta)
 	_update_delivery(trial)
+	for i in _mail.size():
+		_mail[i].visible = not trial.mail_taken[i]
+		_mail[i].rotation.y = 0.0 if _quiet else 0.35 * sin(clock * 1.7 + i)
 	for i in _arch_mats.size():
 		var mat := _arch_mats[i]
 		var active := i == trial.arch_passed

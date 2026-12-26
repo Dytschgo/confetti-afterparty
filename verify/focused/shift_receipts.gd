@@ -53,6 +53,8 @@ func _visit(room: int) -> bool:
 func _reopen() -> bool:
 	# Do not checkpoint here. Read the last receipt saved by the game.
 	var previous = current_scene.journey
+	# A sale is written beside the picture. Wait for that writer, nothing more.
+	t.check(previous.finish_autosave(),"the last sale reached the disk")
 	var cash: int = previous.kit.cash
 	var carry: int = previous.kit.carry
 	var receipts := []

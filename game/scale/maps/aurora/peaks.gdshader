@@ -5,24 +5,33 @@ render_mode unshaded, cull_disabled, fog_disabled, shadows_disabled;
 uniform float snowline = 9.2;
 uniform float haze = 0.3;
 varying vec3 world;
+varying vec3 slope_way;
 
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	slope_way = mat3(MODEL_MATRIX) * NORMAL;
+}
+
+// Whole numbers: a sine hash rounds differently on the two sides of a cell, and
+// that showed as straight cuts across the snow.
+float speck(ivec2 at) {
+	uint h = uint(at.x + 4096) * 374761393u + uint(at.y + 4096) * 668265263u;
+	h = (h ^ (h >> 13u)) * 1274126177u;
+	return float((h ^ (h >> 16u)) & 65535u) / 65535.0;
 }
 
 float grain(vec2 p) {
-	vec2 i = floor(p);
+	ivec2 i = ivec2(floor(p));
 	vec2 f = smoothstep(vec2(0.), vec2(1.), fract(p));
-	vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1, 0), vec2(127.1, 311.7)),
-		dot(i + vec2(0, 1), vec2(127.1, 311.7)), dot(i + vec2(1, 1), vec2(127.1, 311.7)))) * 43758.5453);
+	vec4 h = vec4(speck(i), speck(i + ivec2(1, 0)), speck(i + ivec2(0, 1)), speck(i + ivec2(1, 1)));
 	return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
 }
 
 void fragment() {
-	vec3 n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	if (n.y < 0.0) {
-		n = -n;
-	}
+	// Straight from the mesh. The engine turns NORMAL over from one triangle to
+	// the next where a slope overhangs, which cut hard steps into the snow.
+	vec3 n = normalize(slope_way);
+	n.y = abs(n.y);
 	float bearing = atan(world.x, -world.z);
 	vec2 face = vec2(bearing * 46.0, world.y * .34);
 	float broad = grain(face * .6 + grain(face * .35) * 1.6);

@@ -107,7 +107,7 @@ func _run() -> void:
 				t.check(width*portraits.pixel_size<1.62 and portraits.position.y-0.05>1.53
 						and portraits.position.y+0.10<status.position.y and status.position.y+0.05<1.754,
 						"portrait progress fits below rule and above gilt rim")
-			t.check(door.refresh(100, 100, room == 2) and door.unlocked and status.text == "100% CLEAN",
+			t.check(door.refresh(100, 100, room == 2) and door.unlocked and status.text == "OPEN",
 					"room %d complete" % room)
 			if room==2:
 				var hung := leaf.get_node("Portraits") as Label3D

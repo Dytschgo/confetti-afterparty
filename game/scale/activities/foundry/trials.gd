@@ -252,9 +252,9 @@ func _glass(delta: float) -> void:
 	cooling = COOL_TIME
 	_cue("block")
 	if spills:
-		_tell("The glass ran off the board edge   ·   Turn the marked tile, then pour again")
+		_tell("The glass ran off the edge   ·   Turn the red tile, then pour again")
 	else:
-		_tell("The glass stopped at the marked tile   ·   Turn it, then pour again")
+		_tell("The glass stopped at the red tile   ·   Turn it, then pour again")
 
 # Sun Press --------------------------------------------------------------------
 

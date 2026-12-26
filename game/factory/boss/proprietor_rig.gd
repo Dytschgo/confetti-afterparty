@@ -193,6 +193,8 @@ func build() -> void:
 	_build_flock()
 	_build_arcs()
 	_build_claw_lightning()
+	if not low_graphics:
+		_merge_shadows()
 	_finale_burst = _make_burst(180 if low_graphics else 700)
 	add_child(_finale_burst)
 	_build_key_lights()
@@ -807,6 +809,11 @@ func _make_materials() -> void:
 		"PR_Fold": fold, "PR_Selvedge": edge,
 		"PR_Brass": _mat_brass, "PR_Signet": _mat_signet, "PR_Wing": _mat_wing,
 	}
+	if low_graphics:
+		# The lit edge draws a surface a second time. Low keeps it on the coat.
+		for paint: Material in _glb_mats.values():
+			if paint != _mat_coat:
+				paint.next_pass = null
 	# Paper caught in the furnace: festival colours that glow just enough to
 	# read against the dark grate.
 	for i in Meshes.FESTIVAL.size():
@@ -834,6 +841,54 @@ func _skin(node: Node) -> void:
 			mi.set_surface_override_material(i, _glb_mats[key])
 	if low_graphics:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## A finger joint has five materials and was drawn five times for its shadow.
+## Its shadow now comes from one plain shape. The shape is an internal child, so
+## it moves, hides and shatters with its part and no search finds it.
+func _merge_shadows() -> void:
+	var shapes := {}
+	for node in _collect_meshes(self):
+		var part := node as MeshInstance3D
+		if part == null or part.mesh == null or part.mesh.get_surface_count() < 2 \
+				or part.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+			continue
+		if not shapes.has(part.mesh):
+			shapes[part.mesh] = _shadow_shape(part)
+		var shade := MeshInstance3D.new()
+		shade.name = "Shade"
+		shade.mesh = shapes[part.mesh]
+		shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		part.add_child(shade, false, Node.INTERNAL_MODE_BACK)
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _shadow_shape(part: MeshInstance3D) -> ArrayMesh:
+	var points := PackedVector3Array()
+	var order := PackedInt32Array()
+	var thin := false
+	for i in part.mesh.get_surface_count():
+		var surface := part.mesh.surface_get_arrays(i)
+		var corners: PackedVector3Array = surface[Mesh.ARRAY_VERTEX]
+		var first := points.size()
+		points.append_array(corners)
+		if surface[Mesh.ARRAY_INDEX] == null:
+			for k in corners.size():
+				order.append(first + k)
+		else:
+			for k: int in surface[Mesh.ARRAY_INDEX]:
+				order.append(first + k)
+		var paint := part.get_active_material(i) as BaseMaterial3D
+		thin = thin or (paint != null and paint.cull_mode == BaseMaterial3D.CULL_DISABLED)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_INDEX] = order
+	var shape := ArrayMesh.new()
+	shape.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var paint := StandardMaterial3D.new()
+	if thin:
+		paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	shape.surface_set_material(0, paint)
+	return shape
 
 func _part(root: Node, part: String) -> Node3D:
 	return root.find_child(part, true, false) as Node3D

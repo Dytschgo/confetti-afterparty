@@ -590,7 +590,7 @@ func advance(delta: float) -> void:
 		elif Record.PARTS.has(_room) or _room==Record.EMBER:
 			_result += "   ·   %d of 3 won" % Record.count_done(_mask)
 	if not _ice_run():
-		_grant_booster(25)
+		_grant_booster(25+(_attempt.game.bonus() if _attempt.game.has_method("bonus") else 0))
 	var screen = _attempt.get("screen")
 	if screen and screen.has_method("result"):
 		screen.result(_result)

@@ -47,6 +47,7 @@ static var _meshes: Array[Mesh] = []
 var _face: Control
 var _held: Node
 var _since := 0
+var _taken := -1 # This picture belongs to a step from elsewhere.
 var _progress := 0.0
 var _shown := 0.0
 var _still := false
@@ -99,6 +100,15 @@ static func beat(label: String, now := false) -> void:
 		live._progress = minf(0.9, live._progress + 0.06)
 	if live and (now or Time.get_ticks_usec() - live._since > SLICE_USEC):
 		await live._draw_once()
+
+
+## The next picture for one heavy step from elsewhere, such as the shop that gets
+## ready behind the card. The building of the room skips that picture: both in
+## one made the card stand still for a tenth of a second.
+static func turn(tree: SceneTree) -> void:
+	if live:
+		live._taken = Engine.get_process_frames() + 1
+	await tree.process_frame
 
 
 ## The room builds itself in steps from here. Nothing in it runs until then.
@@ -260,6 +270,8 @@ func _ready() -> void:
 
 func _draw_once() -> void:
 	await get_tree().process_frame
+	while Engine.get_process_frames() == _taken:
+		await get_tree().process_frame
 	_since = Time.get_ticks_usec()
 
 

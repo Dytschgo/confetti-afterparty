@@ -169,26 +169,32 @@ func _floor_clue(tour: Tour) -> void:
 	eye.position = Vector3(0,1.64,8)
 	eye.rotation = Vector3.ZERO
 	var pose := eye.transform
+	var target := preload("res://game/campaign/passage_doors.gd").bearing(eye,hunt.sites[2])
 	t.check(hunt.reveal(2) and not hunt.reveal(0) and not hunt.reveal(1)
 		and hunt.objective(eye)=="Pick up a portrait · 0/3 found" and not hunt.prompt(eye)
-		and hunt.guidance(eye)==Vector2.ZERO,"name an uncovered portrait without an immediate distant arrow")
+		and target.is_normalized() and hunt.guidance(eye).is_equal_approx(target),
+		"the first uncovered portrait is pointed at straight away")
+	# With one in hand the player knows the look: the next arrow waits.
+	t.check(hunt.restore({"gallery_found":1,"gallery_mask":1}) and hunt.reveal(2)
+		and hunt.guidance(eye)==Vector2.ZERO,"later portraits get no immediate distant arrow")
 	for tick in 1199:
 		hunt.advance(1.0/60,true)
 	t.check(hunt.guidance(eye)==Vector2.ZERO,"nearby guidance only while making progress")
 	hunt.advance(1.0/60,true)
-	var target := preload("res://game/campaign/passage_doors.gd").bearing(eye,hunt.sites[2])
-	t.check(target.is_normalized() and hunt.guidance(eye).is_equal_approx(target)
-		and not hunt.interact(eye) and eye.transform==pose and hunt.snapshot()==stored,
+	t.check(hunt.guidance(eye).is_equal_approx(target)
+		and not hunt.interact(eye) and eye.transform==pose,
 		"20 s points to the only exposed portrait, without moving, aiming or lifting")
 	hunt.advance(0.1,false)
 	t.check(hunt.guidance(eye)==Vector2.ZERO,"a scan or full bag clears the distant arrow")
 	hunt.advance(21.0,true)
-	var cover := hunt.sites[0]
+	var cover := hunt.sites[1]
 	var top := Vector3(cover.x,1.64+field.footing(cover),cover.y)
 	t.check(field.pull(top,Vector3.DOWN,1,tour.radius())==1 and hunt.guidance(eye)==Vector2.ZERO
 		and hunt.objective(eye).begins_with("Pick up a portrait"),"one real paper pickup clears the remote cue")
 	hunt.advance(21.0,true)
-	t.check(hunt.restore(stored) and hunt.guidance(eye)==Vector2.ZERO,"a reload forgets the search timer")
+	t.check(hunt.restore({"gallery_found":1,"gallery_mask":1}) and hunt.reveal(2)
+		and hunt.guidance(eye)==Vector2.ZERO,"a reload forgets the search timer")
+	t.check(hunt.restore(stored),"empty hands again")
 	eye.transform = original
 
 func _gallery_cue(live: bool) -> void:

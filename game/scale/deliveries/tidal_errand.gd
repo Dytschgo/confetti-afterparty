@@ -464,11 +464,11 @@ func goal() -> String:
 			return "Vacuum the gold trail: $%s   ·   %d%%" % [money(worth()),100*caught/total]
 	return ""
 
-## A part of a set pays half as much a piece, so the line says both sums.
+## The count first: it is what changes while the player runs.
 func _set_goal(job: String, what: String) -> String:
 	if caught == 0:
 		return "%s: $%s   ·   0/%d" % [job,money(worth()),total]
-	return "%s: $%s, all %d pay $%s   ·   %d/%d" % [what,money(earned()),total,money(worth()),caught,total]
+	return "%s %d/%d   ·   all pay $%s" % [what,caught,total,money(worth())]
 
 ## The piece after the last one swept, and at the end whatever was missed.
 func next_piece() -> int:

@@ -9,6 +9,7 @@ const ShiftHUD = preload("res://ui/hud.gd")
 const Strip = preload("res://ui/ability_strip.gd")
 const Skills = preload("res://game/campaign/skill_registry.gd")
 const ThemeKit = preload("res://ui/ui_theme.gd")
+const Card = preload("res://ui/room_card.gd")
 const SCREENS := ["pause","settings","shop","door","places","freight"]
 var game: Journey
 var bar: Strip
@@ -73,9 +74,9 @@ func _warm_shop() -> void:
 	var script := await _read_script(tree, "res://ui/campaign_shop.gd")
 	if not is_inside_tree():
 		return
-	await tree.process_frame
+	await Card.turn(tree)
 	_ensure_shop(script)
-	await get_tree().process_frame
+	await Card.turn(tree)
 	if not shop.visible:
 		shop.warm_machine(game)
 	_prefetch_affordable()
@@ -83,8 +84,9 @@ func _warm_shop() -> void:
 	script = await _read_script(tree, "res://ui/campaign_menus.gd")
 	if not is_inside_tree():
 		return
+	await Card.turn(tree)
 	_ensure_menus(script)
-	await tree.process_frame
+	await Card.turn(tree)
 	if is_inside_tree() and mode.is_empty():
 		menus.rehearse(game)
 

@@ -258,7 +258,7 @@ func goal() -> String:
 	var done := _done()
 	if done < parts.size():
 		var prize := "$%s tip pot" % _money(pot) if pot else "fill the tip pot"
-		return "Clear the lit floor: %s   ·   %d/%d" % [prize,done,parts.size()]
+		return "Clear the lit floor %d/%d: %s" % [done,parts.size(),prize]
 	# The hall's own lines come first: the light show, then the games.
 	# The encore takes over when the floor is nearly clean enough for it.
 	if field.released < field.waves and field.floor_left() < field.total*(field.recipe.trigger(field.released)+0.15) \

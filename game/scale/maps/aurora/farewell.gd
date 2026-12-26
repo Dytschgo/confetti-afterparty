@@ -171,16 +171,20 @@ func length() -> float:
 
 ## While the halls light up one by one, the sky is all there is to do.
 func calling() -> bool:
-	return playing and _apart() > 0.5 and age < BEAT*(SIGNS.size()-1)+1.2
+	return playing and age < BEAT*(SIGNS.size()-1)+1.2
 
 ## The goal line for that time, with the count of halls shown so far.
 func words() -> String:
+	if _apart() < 0.5:
+		return "Step back: your halls return above"
 	if _rung == 0:
 		return "Turn to the Works: your halls return"
 	return "Watch your halls return   ·   %d/%d" % [_rung,SIGNS.size()]
 
 ## A spot on the ground below the crown, for the arrow.
 func below() -> Vector2:
+	if _apart() < 0.5:
+		return Vector2.INF
 	return Vector2(STAGE.x,STAGE.z)
 
 ## To the last picture at once, for whoever has seen enough.
@@ -228,6 +232,9 @@ func tick(delta: float) -> void:
 		_waited += delta
 		if not _looks() and _waited < PATIENCE and not host.automated:
 			delta = 0.0
+	# Close to the door the crown is hidden. The halls wait until it can be seen.
+	if _rung < SIGNS.size() and _apart() < 0.5 and not host.automated:
+		delta = 0.0
 	age = minf(length(),age+delta)
 	_phase += delta*(0.3 if _calm else 1.0)
 	var settle := (1.0-smoothstep(length()-1.8,length(),age))*_apart()

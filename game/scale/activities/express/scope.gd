@@ -117,8 +117,8 @@ func refresh() -> void:
 			var dist_left := maxf(0.0, (Trials.BAY_S_MIN + Trials.BAY_S_MAX) * 0.5 - g.cart_s)
 			_fill = 1.0 if g.won else clampf(g.cart_s / Trials.BAY_S_MIN, 0.0, 0.92)
 			var kmh := roundi(absf(g.cart_speed) * 3.6)
-			_detail = "STATION %3.0fm   ·   %2d KM/H   ·   ARCHES %d / %d" % [
-				dist_left, kmh, g.arch_passed, Trials.ARCH_STATIONS.size()
+			_detail = "STATION %3.0fm   ·   %2d KM/H   ·   MAIL %d / %d" % [
+				dist_left, kmh, g.mail_count(), Trials.MAIL_SPECS.size()
 			]
 			if not g.started:
 				reading = "Hold W to drive the Rail Collector up the alpine viaduct"
@@ -133,7 +133,7 @@ func refresh() -> void:
 				reading = "Mountain Station ahead   ·   Let go of W in the green bay"
 				_accent = MINT
 			else:
-				reading = "Steer around snow & confetti drifts through the aurora arches"
+				reading = "Steer for the mail parcels   ·   each makes the prize bigger"
 				_accent = AURORA
 	if g.feedback_left > 0.0 and not g.feedback.is_empty():
 		reading = g.feedback

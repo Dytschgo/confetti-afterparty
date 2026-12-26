@@ -109,9 +109,9 @@ func tick(delta: float) -> void:
 	if g.sailing:
 		g.sailing.tick(delta)
 
-func checkpoint() -> bool:
+func checkpoint(background := false) -> bool:
 	g.dirty = true
-	if g._checkpoint():
+	if g._checkpoint(background):
 		return true
 	g.pages.failure("Could not save. Your current game is still open.")
 	return false
@@ -132,7 +132,8 @@ func page(id: String, target := -1) -> void:
 	g.overlay.hide()
 	g.shopping = id=="shop"
 	g.pages.update_strip(false)
-	var saved := checkpoint()
+	# Written beside the picture: in one go it held the page back by 40 ms.
+	var saved := checkpoint(not g.automated)
 	var context: Dictionary = g._shot_context() if id=="shop" else {}
 	if id=="shop":
 		context.cast_radius_bonus = (1.0 if g.forge and g.forge.mask == 7 else 0.0) + (1.0 if g.orbital_clock and g.orbital_clock.awake else 0.0)
@@ -358,7 +359,7 @@ func interact() -> void:
 		return
 	if g.hunt and g.hunt.interact(g.eye):
 		refresh()
-		checkpoint()
+		g.save_beside()
 		return
 	if g.tidal_crossing and g.tidal_crossing.interact(g.eye):
 		return
@@ -380,7 +381,7 @@ func interact() -> void:
 	elif g.press and g.press.interact(p,-g.eye.global_basis.z):
 		g.sound.play_upgrade(1)
 		g._message(g.press.notice())
-		checkpoint()
+		g.save_beside()
 	elif g.port_dispatch and g.port_dispatch.endpoint(p)>=0:
 		if g.port_dispatch.endpoint(p)==1:
 			page("freight")
@@ -532,13 +533,16 @@ func _context_prompt() -> String:
 			if works>0:
 				return "Clean %s and hang %s" % [paper,"1 portrait" if works==1 else "%d portraits" % works]
 			return "Clean %s for %s" % [paper,door.destination]
+		if not g.field.live_count:
+			return "Clean Ember Foundry first" if _ember_first() else ""
 		return "%s left for %s" % [g.short_count(g.field.live_count),door.destination]
 	if g.tidal_crossing:
 		var sea: String = g.tidal_crossing.prompt(g.eye)
 		if sea:
 			return sea
 	if _selling_at_station():
-		return PassUI.sale_prompt(j,true) if j.collection else "E  Unload"
+		var sale: String = PassUI.sale_prompt(j,true) if j.collection else "E  Unload"
+		return "V  Collector    "+sale if j.collection and g.parked_collector else sale
 	if g.arcade:
 		var action: String = g.arcade.prompt()
 		if not action.is_empty():
@@ -726,8 +730,14 @@ func _job() -> Array:
 		if _cold_forge() and j.kit.level("shock")>=Tour.MAX_LEVEL and not g.doors.facing(g.eye):
 			return ["Stamp Shockwave at III: gold rings",
 				Callable() if _at_die() else Door.bearing.bind(g.eye,Forge.SITES[2]),true]
+		if _ember_first():
+			return ["Clean Ember Foundry: it opens this door",Callable(),true]
 		return ["Go to the lit door: "+_next_title(),g.doors.guidance.bind(g.eye),true]
 	return _floor_job()
+
+## An old save can have a clean Pavilion and a Foundry still full of paper.
+func _ember_first() -> bool:
+	return j.collection and j.current == Journey.Activities.ORBIT and not g.doors.forward.unlocked
 
 func _to(text: String, place: Vector2) -> Array:
 	return [text,Door.bearing.bind(g.eye,place) if place.is_finite() else Callable(),true]

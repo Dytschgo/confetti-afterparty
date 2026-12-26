@@ -174,7 +174,8 @@ func refresh(cleaned: int, total: int, gallery_ready := false, hung := -1) -> bo
 	unlocked = ready
 	_started = started
 	var progress := "<1%" if started and percent==0 else "%d%%" % percent
-	_status.text = "RETURN" if _returning else progress+" CLEAN"
+	# The name above is the next hall, so an open door does not say how clean.
+	_status.text = "RETURN" if _returning else ("OPEN" if ready else progress+" CLEAN")
 	if _portraits:
 		_hung = hung
 		_portraits.text = "%d/3 PORTRAITS" % hung

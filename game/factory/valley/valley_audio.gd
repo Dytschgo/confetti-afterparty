@@ -41,8 +41,9 @@ var _later: Array[Array] = [] # [seconds left, cue, pitch, trim]
 const AWAKEN := "res://assets/audio/boss/score_awaken.ogg"
 const AWAKEN_DIP_DB := 2.0
 var _awaken: AudioStreamPlayer
-## Wind over the mountains, in place of the hotel's room tone.
-const AIR := preload("res://assets/audio/encore/polar.wav")
+## A breeze in the woods and far water, in place of the hotel's room tone.
+## Made by scripts/audio/valley_air.py.
+const AIR := preload("res://assets/audio/valley/air.wav")
 const AIR_DB := -5.0
 var _air: AudioStreamPlayer
 
@@ -107,7 +108,6 @@ func build() -> void:
 	_air = AudioStreamPlayer.new()
 	_air.bus = &"Ambience"
 	_air.stream = AIR
-	_air.pitch_scale = 1.12
 	add_child(_air)
 	_air.play()
 	set_volume(volume)

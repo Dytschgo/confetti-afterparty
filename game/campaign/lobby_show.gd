@@ -195,7 +195,7 @@ func celebrate(id: StringName, sound: Node) -> String:
 
 func bell_in_reach(camera: Camera3D) -> bool:
 	var to := DESK_BELL - camera.global_position
-	return to.length() < BELL_REACH and to.normalized().dot(-camera.global_basis.z) > 0.965
+	return to.length() < BELL_REACH and to.normalized().dot(-camera.global_basis.z) > 0.93
 
 
 func ring(sound: Node) -> void:

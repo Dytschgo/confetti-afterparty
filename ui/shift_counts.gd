@@ -25,7 +25,9 @@ static func pair(value: int, limit: int, slot := false) -> String:
 		value = mini(value,limit)
 	var left := Metal.count(value)
 	var right := Metal.count(limit)
-	if left.length()+3+right.length() <= WIDTH or limit < MILLION:
+	# The room of the whole floor decides, or the total changes its look halfway.
+	var most := 2*right.length()+3 if not slot else left.length()+3+right.length()
+	if most <= WIDTH or limit < MILLION:
 		return left+" / "+right
 	# Large campaign floors have exact whole-million goals. Keep every
 	# pickup visible by abbreviating only the fixed side of the fraction.

@@ -490,7 +490,7 @@ func refresh(state: Dictionary, held: bool) -> void:
 	elif held:
 		objective = "Carry the dynamite to the core"
 	elif armed == 4 and destination != "station":
-		objective = ("Blow it all up: no way back") if at_plunger else "Go to the detonator on the square"
+		objective = "Blow it all up" if at_plunger else "Go to the detonator on the square"
 	if state.timed_unload:
 		objective = ""
 	state.merge({"room": "Confetti Works", "room_index": 11, "objective": objective, "prompt": prompt})
@@ -508,6 +508,7 @@ func refresh(state: Dictionary, held: bool) -> void:
 	# What the paper is worth in the fight, while more can still be fetched.
 	panel.tool_label.text = "Full load: %d shots for the fight" % full_shots if shots >= full_shots \
 			else "%d / %d shots for the fight" % [shots, full_shots]
+	(panel.tool_label.get_parent() as CanvasItem).visible = not (at_plunger and armed == 4)
 	_socket.visible = lock == null
 
 

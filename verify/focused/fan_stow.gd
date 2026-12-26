@@ -7,6 +7,13 @@ func _initialize() -> void:
 	super._initialize()
 	t = Fixture.new("fan-stow")
 
+## Facing the runway, E starts the gust at once.
+func _face_runway(h) -> void:
+	var way: Vector3 = Vector3(0,0,-2.6)-h.ledger.position
+	h.ledger.yaw = atan2(-way.x,-way.z)
+	h.update_pose()
+	t.check(h._faces_runway(),"runway ahead")
+
 func _route() -> bool:
 	var h = current_scene
 	if not _choose(h.ui,"StartButton"):
@@ -36,7 +43,7 @@ func _route() -> bool:
 		return false
 	var at := ClubField.FAN_PILE + Vector2(-0.7,0.8)
 	l.position = Vector3(at.x,0,at.y)
-	h.update_pose()
+	_face_runway(h)
 	_tap(KEY_C)
 	_tap(KEY_X)
 	var start: float = j.pace().seconds

@@ -83,6 +83,12 @@ func play(main: Node, checker: Callable, seconds_between_actions: float) -> bool
 	duck_seen = false
 	duck_gain_seen = 1.0
 	interact()
+	check.call(game.fan_time > 0.0 or game.fan_windup > 0.0, "the motor runs up while the runway is behind you")
+	# This demo steps the clocks itself, see counting_fan.
+	for i in 200:
+		if game.fan_time > 0.0:
+			break
+		game._physics_process(1.0/60.0)
 	if not check.call(game.fan_time > 0.0, "E at the pile starts the stage fan"):
 		return false
 	counting_fan = true

@@ -118,6 +118,9 @@ var collecting_last_tick := false
 var _dry_seconds := 0.0
 var _pickup_pressed := false
 var fan_time := 0.0
+## The motor runs up while the player turns round to the runway.
+var fan_windup := 0.0
+const FAN_WINDUP := 2.4
 enum Counter { AWAY, APPROACH, SUPPLIES, SELL, UNLOADING }
 var _counter_hint := Counter.AWAY
 var _counter_due := 0
@@ -980,7 +983,11 @@ func _physics_process(delta: float) -> void:
 		if narrator_voice.cancel_cue(&"hand_pickup"):
 			ledger.mark_narrator_seen(&"hand_pickup")
 		narrator_voice.queue_cue(&"station_unload", 0.25, true, false)
-	if fan_time > 0.0:
+	if fan_windup > 0.0:
+		fan_windup -= delta
+		if fan_windup <= 0.0 or _faces_runway():
+			start_fan()
+	elif fan_time > 0.0:
 		fan_time -= delta
 		if fan_time <= 0.0:
 			finish_fan()
@@ -1133,10 +1140,15 @@ func _process(delta: float) -> void:
 		if is_instance_valid(club):
 			club.point_at(camera.global_position,-camera.global_basis.z,delta)
 			club.tick(delta,room_music,sound,fan_time)
+			# The Ballroom brings the whole tour along. Read it well before the door.
+			if journey and ledger.fields[1].left * 4 <= ledger.fields[1].points.size():
+				Card.prepare(get_tree(), 2)
 			if club.sign_changed():
 				update_signs()
 		# The ledger records a completed blast, never a continuously powered fan.
-		if fan_time > 0.0 and is_instance_valid(venue.fan_rotor):
+		if fan_windup > 0.0 and is_instance_valid(venue.fan_rotor):
+			venue.fan_rotor.rotate_object_local(Vector3.BACK,delta*15.0*smoothstep(0.0,0.6,FAN_WINDUP-fan_windup))
+		elif fan_time > 0.0 and is_instance_valid(venue.fan_rotor):
 			ToolAnimation.spin_fan(venue.fan_rotor, delta, FAN_BLAST_DURATION - fan_time)
 		if is_instance_valid(venue.disco) and not low_graphics:
 			venue.disco.rotate_y(delta * 0.35)
@@ -1406,12 +1418,10 @@ func near_station() -> bool:
 # Reuse the Tour's turn cue. The station can be behind the player when the
 # first bag fills. Never steer the camera or point past a nearby interaction.
 func _hotel_bearing() -> Vector2:
-	if fan_time > 0.0 and club and not club.gusting:
+	if (fan_time > 0.0 or fan_windup > 0.0) and club and not club.gusting:
 		# Stand at the fan and the show is behind you. Point down the runway.
-		var lane := Vector2(0.0,-2.6)
-		var gaze := flat(-camera.global_basis.z).normalized()
-		if gaze.dot((lane-flat(camera.global_position)).normalized()) < 0.86:
-			return PassageDoor.bearing(camera,lane)
+		if not _faces_runway():
+			return PassageDoor.bearing(camera,Vector2(0.0,-2.6))
 	if fan_time > 0.0 or (journey and journey.kit.trying()) or ledger.unload_elapsed >= 0.0 or not finds.pending.is_empty() or near_door():
 		return Vector2.ZERO
 	if ledger.bag_full():
@@ -1473,7 +1483,7 @@ func collect(aimed: Vector2, bank_face: CampaignBank.Hit = null, packed_face: Pa
 			and aimed.distance_to(Field.REMOTE) < 0.36 and ledger.unload_elapsed < 0.0:
 		find_remote()
 		if ids.is_empty():
-			checkpoint()
+			_save_beside()
 	if ids.is_empty():
 		return
 	if journey:
@@ -1621,7 +1631,7 @@ func _advance_unload(delta: float) -> void:
 		notice_time = 0.0
 	else:
 		message("+%s   ·   Bag empty" % Metal.money(amount) if amount > 0 else "Bag empty   ·   %s held for next unload" % ledger.pending_text())
-	checkpoint()
+	_save_beside()
 
 func interact() -> void:
 	if journey:
@@ -1669,7 +1679,14 @@ func interact() -> void:
 		return
 	if ledger.room == 1 and ledger.remote and not ledger.fan and fan_time <= 0.0 and flat(ledger.position).distance_to(Field.FAN_PILE) < 3.0:
 		if ledger.fields[1].lane_obstructions() == 0:
-			start_fan()
+			if fan_windup > 0.0:
+				return
+			if club and not _faces_runway():
+				fan_windup = FAN_WINDUP
+				venue.lane_lights.show()
+				sound.play_ui(&"ui_click")
+			else:
+				start_fan()
 		else:
 			sound.play_ui(&"ui_denied")
 			message("The fan needs a clear runway  ·  %d left" % ledger.fields[1].lane_obstructions())
@@ -1688,6 +1705,7 @@ func change_room(next_room: int) -> void:
 		ledger.yaw = 0.0 if next_room == 1 else PI
 		ledger.pitch = -0.24
 	fan_time = 0.0
+	fan_windup = 0.0
 	await make_venue()
 	update_pose()
 	if next_room == 1 and not entered_dance:
@@ -1704,7 +1722,13 @@ func change_room(next_room: int) -> void:
 	if not journey:
 		checkpoint()
 
+## The switch stands with its back to the show.
+func _faces_runway() -> bool:
+	var way := Vector2(0.0,-2.6)-flat(camera.global_position)
+	return flat(-camera.global_basis.z).normalized().dot(way.normalized()) >= 0.86
+
 func start_fan() -> void:
+	fan_windup = 0.0
 	cleaner_voice.cancel_pending()
 	narrator_voice.cancel_pending()
 	fan_time = FAN_BLAST_DURATION
@@ -1748,7 +1772,7 @@ func finish_fan() -> void:
 			message("Sweep the marked lane to finish the shift.")
 		if not bench:
 			cleaner_voice.queue_line(&"fan", 0.40)
-		checkpoint()
+		_save_beside()
 
 func update_signs() -> void:
 	if journey:
@@ -1773,7 +1797,7 @@ func _on_narrator_started(id: StringName) -> void:
 	if ledger.mark_narrator_seen(id):
 		dirty = true
 		if started and not bench:
-			checkpoint()
+			_save_beside()
 
 func _on_narrator_skipped(id: StringName) -> void:
 	if ledger.mark_narrator_seen(id):
@@ -1784,8 +1808,8 @@ func message(text: String) -> void:
 	notice_time = Metal.notice_seconds(text)
 
 ## The routine save while sweeping. The disk can take a tenth of a second, so it
-## is written on the side, as in the Tour. Sales, finds, purchases, pause and exit
-## use checkpoint(), which waits for a write in progress.
+## is written on the side, as in the Tour. Purchases, pause and exit use
+## checkpoint(), which waits for a write in progress.
 func _autosave() -> void:
 	if not journey or not journey.collection or mode != "play" or campaign.unreadable or not campaign_error.is_empty():
 		checkpoint()
@@ -1794,6 +1818,15 @@ func _autosave() -> void:
 		dirty = false
 		if not journey.checkpoint({},true):
 			checkpoint()
+
+## A sale, a find or a cast saves at once, without stopping the picture.
+## One that comes while the last is still being written waits for its own.
+func _save_beside() -> void:
+	dirty = true
+	if journey and journey.autosaving():
+		checkpoint()
+	else:
+		_autosave()
 
 func _exit_tree() -> void:
 	if journey:
@@ -1925,7 +1958,10 @@ func objective_text() -> String:
 			return "One way   ·   Hotel cash stays"
 		return "Grand Tour at the rear doors"
 	if club:
-		return club.goal(fan_time > 0.0, _hotel_bearing() == Vector2.ZERO)
+		# The arrow leads to the station then, so the words do too.
+		if ledger.bag_full() and fan_time <= 0.0:
+			return "Unload at the station"
+		return club.goal(fan_time > 0.0 or fan_windup > 0.0, _hotel_bearing() == Vector2.ZERO)
 	if ledger.fan:
 		return "Sweep the marked fan lane"
 	if fan_time > 0.0:
@@ -2077,6 +2113,10 @@ func draw_ui() -> void:
 		if journey:
 			if mode=="play":
 				ShiftCounts.apply(ui.hud,journey.removed(),journey.TOTALS[journey.current],journey.kit.count,journey.kit.capacity())
+				if journey.kit.trying():
+					# The lent vacuum sells as it sweeps: a red FULL would say stop.
+					ui.hud.bag_value.text = "SELLS ITSELF"
+					ui.hud.bag_value.remove_theme_color_override("font_color")
 			pages.update_strip(mode=="play",scan.visible)
 
 func photo_path(index: int, name: String) -> String:
@@ -2169,7 +2209,7 @@ func _attach_journey() -> void:
 	campaign_error = journey.warning
 
 func _open_passage(destination: int) -> void:
-	if fan_time>0.0 or ledger.unload_elapsed>=0.0:
+	if fan_time>0.0 or fan_windup>0.0 or ledger.unload_elapsed>=0.0:
 		return
 	if journey.can_choose():
 		var last := journey.last_place()
@@ -2355,8 +2395,7 @@ func _cast_plugin_skill_hotel(key: Key, id: String) -> void:
 	_after_plugin_pickup_hotel(field, gate_before)
 	if ledger.bag_full():
 		sound.play_effect("full")
-	dirty = true
-	checkpoint()
+	_save_beside()
 	draw_ui()
 
 func _calm_effects() -> bool:
@@ -2492,7 +2531,7 @@ func _use_ability(key: Key) -> void:
 	if id != "shock":
 		if belt.activate(id):
 			sound.machine_cue(StringName(id),kit.level(id))
-			checkpoint()
+			_save_beside()
 		return
 	if ledger.bag_full():
 		_ability_hint(key, SkillCast.BAG_FULL)

@@ -30,9 +30,9 @@ const PROMPT_TALL := 44.0
 ## Wide enough for a key cap beside the icon.
 const ULTRA_WELL := Vector2(84, 60)
 const NEXT_WELL := Vector2(68, 48)
-const AMMO_WIDE := 156.0
+const AMMO_WIDE := 208.0
 const BOSS_WIDE := 600.0
-const BOSS_TALL := 52.0
+const BOSS_TALL := 60.0
 const HEALTH_WIDE := 316.0
 const CAPTION_WIDE := 510.0
 const CAPTION_SIZE := 18
@@ -680,7 +680,12 @@ func _paint_boss(c: Control, size: Vector2) -> void:
 	var poise := float(_view.get("poise", 100.0)) / maxf(1.0, float(_view.get("poise_max", 100.0)))
 	if staggered:
 		poise = float(_view.get("stagger_left", 0.0))
-	_bar(c, Rect2(bar.position + Vector2(0, 13), Vector2(bar.size.x, 4.0)), clampf(poise, 0.0, 1.0), 0.0, ThemeKit.AMBER)
+	# Named on the plate: nobody guessed what the thin amber line measured.
+	var row := bar.position + Vector2(0, 20)
+	var word := "Staggered" if staggered else "Stagger"
+	_say(c, plate, row.x, row.y, word, 13, ThemeKit.AMBER)
+	var from := _wide(_bold, "Staggered", 13) + 10.0
+	_bar(c, Rect2(row + Vector2(from, -3), Vector2(bar.size.x - from, 6.0)), clampf(poise, 0.0, 1.0), 0.0, ThemeKit.AMBER)
 
 ## Whether the camera holds him, on his own plate, and the key when it does not.
 func _paint_lock_state(c: Control, plate: Rect2, x: float, mid: float) -> void:
