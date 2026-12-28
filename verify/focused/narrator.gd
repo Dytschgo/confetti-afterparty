@@ -38,7 +38,7 @@ func run() -> void:
 	await check_reload_and_stage_guards()
 	await check_pause_and_resume()
 	await check_mute_controls()
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)
 
 func silent_wav(seconds := 2.0) -> AudioStreamWAV:

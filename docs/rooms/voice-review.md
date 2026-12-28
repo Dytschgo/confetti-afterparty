@@ -32,9 +32,11 @@ I ran the actual voice directors and MP3 players on a scripted clock in 0.1-seco
 
 - [Ocean Terminal · David](../../assets/audio/narrator/tour_2.mp3) says “Ocean Terminal. The last ship is waiting. Sadly, he's loading it.” This replaces the first-visit welcome and matches the liner at the quay. Voice peaked at −4.2 dBFS over the hoist and paper.
 - [Winter Garden · Nick](../../assets/audio/night_shift/garden_bloom.mp3) says “Leave the petals. Just for a minute.” About 0.6 s after the tree blooms, the delivery softens almost to a whisper. Voice peaked at −4.9 dBFS over the water and bloom at −11.8.
-- [Neon Arena · Nick](../../assets/audio/night_shift/arena_encore.mp3) says “I just did that bit.” He waits 0.6 s after the first shot of the first encore. Voice peaked at −5.3 dBFS while the cannon effects peaked at −12.6. The line stayed silent in the measured run because the quiet interval was still active. I separately staged an eligible turn to listen to it in the real hall.
+- **Neon Arena in this recording session.** Nick’s original “I just did that bit” stayed silent during the measured run because the quiet interval was still active. In a separate eligible turn his voice peaked at −5.3 dBFS while the cannon effects peaked at −12.6. The game has since retired that take.
 
-The two optional lines use the cleaner subtitle lane and gain. Ocean uses the narrator controls. Both duck the mix. The three finished lines used **412 characters** including direction tags across six takes on Eleven v4. The exact voice IDs, takes and levels are in the [narrator notes](../../assets/audio/narrator/PROVENANCE.md) and [cleaner notes](../../assets/audio/night_shift/PROVENANCE.md).
+The two optional lines in this run used the cleaner subtitle lane and gain. Ocean used the narrator controls. Both ducked the mix. The three finished lines used **412 characters** including direction tags across six takes on Eleven v4. The exact voice IDs, takes and levels are in the [narrator notes](../../assets/audio/narrator/PROVENANCE.md) and [cleaner notes](../../assets/audio/night_shift/PROVENANCE.md).
+
+**Neon Arena today.** The first cannon shot queues [Nick’s protest](../../assets/audio/night_shift/encore_protest.mp3) with a 0.6 s delay. If another line is playing, he waits for eight seconds of silence. [David explains the bonus](../../assets/audio/narrator/encore_bonus.mp3) at least two seconds after Nick finishes. Each speaker has a separate caption and gain. The exchange plays once per campaign.
 
 ## Effects heard again
 
@@ -48,4 +50,4 @@ I recorded the Master, World, Music, Voice and Ambience buses with the headless 
 
 All 35 distinct cases passed. There were 2,996 numbered checks plus the standalone voice checks. They include old saves, goals, tutorial order, connected speech and gallery travel, the new 25-check pacing case, all twelve watch-list cases and all five whole-game parts. The whole-game parts passed 847 checks. Godot reported resources still active at shutdown on some accelerated runs. The pacing test now allows the last audio buffer to drain. Gallery voice, goals and the last whole-game segment also passed on the real clock without those warnings.
 
-The Lobby still speaks more often during the tutorial. The Works has only one spoken arrival, and the two lines of the victory cutscene remain close together. I left those story choices in place. Neither new optional remark is guaranteed to play on a particular visit.
+The Lobby still speaks more often during the tutorial. The Works has only one spoken arrival, and the two lines of the victory cutscene remain close together. I left those story choices in place. The Winter Garden remark remains optional.

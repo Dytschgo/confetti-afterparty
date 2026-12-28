@@ -21,6 +21,12 @@ const GATES := [Vector2(3.8, 21), Vector2(-2.75, 46), Vector2(-5.4, 71),
 	Vector2(-1.2, 396)]
 const ARCHES := [1, 6, 11, 14]
 const CRUISE := 14.8
+const BOOST_COST := 0.5
+const CENTRE := 0.68
+const CLEAN_TIME := 0.55
+const WAKE_LENGTH := 11.0
+const WAKE_WIDTH := 1.45
+const PLACES := ["1st", "2nd", "3rd", "4th"]
 const BUOY_X := 2.72
 const CHANNEL := 8.6
 const RING_RADIUS := 1.62
@@ -74,6 +80,11 @@ var rival_boost := PackedFloat32Array([0.0, 0.0, 0.0])
 var rival_air := PackedFloat32Array([0.0, 0.0, 0.0])
 var rival_mistake := PackedFloat32Array([0.0, 0.0, 0.0])
 var race_time := 0.0
+var rival_finish := PackedFloat64Array([INF, INF, INF])
+var _next_roller := PackedInt32Array([2, 2, 2])
+var drafting := -1
+var streak := 0
+var clean_flash := 0.0
 
 func _init(index: int, quiet: bool, replay := false) -> void:
 	site = index
@@ -121,7 +132,10 @@ func advance(delta: float, axis: Vector2) -> void:
 		return
 	if won or elapsed == 0.0:
 		return
-	if not axis.is_zero_approx() and warning:
+	if site == Site.ISLAND and (axis.y > 0.0 or boost_left > 0.0):
+		feedback_left = 0.0
+		warning = false
+	elif site == Site.FREIGHT and warning and not axis.is_zero_approx():
 		feedback_left = 0.0
 	var count := ceili(elapsed * 120.0)
 	var dt := elapsed / count
@@ -129,13 +143,11 @@ func advance(delta: float, axis: Vector2) -> void:
 		if site == Site.FREIGHT:
 			_hoist(dt, Vector2(axis.x, -axis.y).limit_length())
 		elif not _sail(dt, axis, previous_age + (step + 1) * dt):
-			break
+			# A grounding releases the controls immediately. Keep the pack
+			# and clock running through the rest of this frame, even on Low.
+			axis = Vector2.ZERO
 		if won:
 			break
-	if site == Site.ISLAND and not won and (not warning or feedback_left <= 0.0):
-		warning = false
-		feedback = race_status() if speed > 0.0 else "W to launch · Space to boost"
-		feedback_left = INF
 
 # A bag waits at the turntable indefinitely. The operator can change
 # detents until it reaches the fork. A held key never routes the next bag.
@@ -292,20 +304,47 @@ func next_pair() -> Vector2:
 	return course[mini(score, goal() - 1)]
 
 func boost() -> void:
-	if not won and boost_meter >= 0.45 and boost_left <= 0.0:
-		boost_meter = maxf(0.0, boost_meter - 0.5)
-		boost_left = 1.95
+	if not won and boost_meter >= BOOST_COST and boost_left <= 0.0:
+		boost_meter -= BOOST_COST
+		boost_left = 1.35
 
-func race_status() -> String:
-	var place := 0
+func place() -> int:
+	var rank := 0
+	for i in rival_distance.size():
+		var ahead := rival_finish[i] < race_time if won else rival_distance[i] > distance
+		if ahead:
+			rank += 1
+	return rank
+
+func race_gap() -> String:
+	# When trailing, show the next boat to pass. In front, show the closest pursuer.
+	var ahead := INF
+	var behind := INF
 	for metres in rival_distance:
 		if metres > distance:
-			place += 1
-	var boost_text := "ACTIVE" if boost_left > 0.0 else "%d%%" % roundi(boost_meter * 100)
+			ahead = minf(ahead, metres - distance)
+		else:
+			behind = minf(behind, distance - metres)
+	if ahead < INF:
+		if ahead >= course[-1].y - distance:
+			return "%d finished" % place()
+		return "%d m to pass" % ceili(ahead)
+	return "%d m lead" % floori(behind)
+
+func race_status() -> String:
+	if won:
+		return "%s  ·  %.2f s" % [PLACES[place()], race_time]
 	var gap := next_pair() - Vector2(boat_x, distance)
 	var steer := "Ahead" if in_channel() else ("Left" if gap.x < 0 else "Right")
-	return "%s / 4 · BOOST %s · %s %d m" % [
-		["1st", "2nd", "3rd", "4th"][place], boost_text, steer, ceili(maxf(gap.y, 0.0))]
+	var mark := "Finish" if score == goal() - 1 else ("Arch" if score in arches else "Gate")
+	var power := "Boost ready" if boost_meter >= BOOST_COST else "Boost %d%%" % floori(boost_meter * 100)
+	if drafting >= 0:
+		power = "Wake  +charge"
+	elif boost_left > 0.0:
+		power = "Boost %.1f s" % (ceilf(boost_left * 10.0) / 10.0)
+	if clean_flash > 0.0:
+		power += "  ·  Centre ×%d" % streak
+	return "%s %d m  ·  %s  ·  %s" % [mark, ceili(maxf(gap.y, 0.0)), steer, power]
 
 func _pack(dt: float, top: float) -> void:
 	if speed == 0.0 and race_time == 0.0:
@@ -327,16 +366,16 @@ func _pack(dt: float, top: float) -> void:
 		var effort: float
 		match i:
 			0: # Fast starter who pushes hard on odd legs, occasionally drifts wide in sharp bends.
-				effort = 1.07 + 0.24 * (1.0 - smoothstep(0.08, 0.34, progress))
+				effort = 0.91 + 0.28 * (1.0 - smoothstep(0.08, 0.34, progress))
 				effort += 0.14 * sin(race_time * 1.42 + 0.3)
 				burst_wave = sin(d * 0.075 + 0.6)
 				error_wave = sin(race_time * 0.61 + 2.2) * cos(d * 0.048)
 			1: # Wave surfer who accelerates strongly out of rollers and mid-course arches.
-				effort = 1.13 + 0.15 * sin(d * 0.19 + 1.1) + 0.11 * sin(race_time * 0.86)
+				effort = 1.21 + 0.15 * sin(d * 0.19 + 1.1) + 0.11 * sin(race_time * 0.86)
 				burst_wave = sin(d * 0.068 + 2.4)
 				error_wave = sin(race_time * 0.53 + 4.1) * sin(d * 0.041)
 			_: # Late-charging closer who builds steam through the second half.
-				effort = 1.04 + 0.28 * smoothstep(0.36, 0.82, progress)
+				effort = 1.35 + 0.18 * smoothstep(0.36, 0.82, progress)
 				effort += 0.13 * sin(race_time * 1.12 + 2.4)
 				burst_wave = sin(d * 0.082 + 4.2)
 				error_wave = cos(race_time * 0.57 + 1.1) * sin(d * 0.052)
@@ -345,28 +384,33 @@ func _pack(dt: float, top: float) -> void:
 		rival_boost[i] = move_toward(rival_boost[i], 1.0 if boosting else 0.0, dt * 4.5)
 		rival_mistake[i] = move_toward(rival_mistake[i], 1.0 if mistake else 0.0, dt * 3.8)
 		effort += 0.24 * rival_boost[i] - 0.26 * rival_mistake[i]
-		# Mild rubber-banding: rivals never match player velocity 1:1, but stay in the race
-		# and ease gently near the harbour entrance so a clean casual run can win on try 1-2.
-		var gap := distance - d
-		var tow := 0.0
-		if gap > 12.0:
-			tow = clampf((gap - 12.0) * 0.14, 0.0, 6.2)
-		elif gap < -14.0:
-			tow = clampf((gap + 14.0) * 0.075, -2.8, 0.0)
-		var finish_ease := 1.0 - 0.12 * smoothstep(0.84, 0.98, progress) * float(gap < 0.0)
-		var pace := maxf(top * 0.68, top * effort * finish_ease + tow)
+		# These are course times to beat. A lead, a grounding or a stop at
+		# the player's helm must never change a cutter's engine or finish.
+		var pace := top * effort
 		rival_speed[i] = move_toward(rival_speed[i], pace, dt * (26.0 if i == 0 else 19.0))
 		rival_distance[i] = minf(finish + 2.0, d + rival_speed[i] * dt)
-		# Rivals visibly hop when crossing even-leg wave rollers.
-		var hop := 0.0
-		for leg in range(2, course.size(), 2):
-			var mark := feature_at(leg)
-			var delta_m := rival_distance[i] - mark.y
-			if delta_m >= 0.0 and delta_m < 8.5:
+		if d < finish and rival_distance[i] >= finish:
+			rival_finish[i] = race_time - (rival_distance[i] - finish) / rival_speed[i]
+		# Distance is monotonic. Only the next lip can launch this cutter.
+		rival_air[i] = 0.0
+		var leg := _next_roller[i]
+		if leg < course.size():
+			var delta_m := rival_distance[i] - feature_at(leg).y
+			if delta_m >= 8.5:
+				_next_roller[i] += 2
+			elif delta_m >= 0.0:
 				var u := delta_m / 8.5
-				hop = (0.38 if reduced else 0.82) * 4.0 * u * (1.0 - u)
-				break
-		rival_air[i] = hop
+				rival_air[i] = (0.38 if reduced else 0.82) * 4.0 * u * (1.0 - u)
+
+# Match the wake at the player's station, even around a bend. Charge
+# one tank at most, never stack wakes and never add speed automatically.
+func _wake() -> int:
+	for i in rival_distance.size():
+		var gap := rival_distance[i] - distance
+		if gap >= 3.0 and gap <= WAKE_LENGTH and rival_speed[i] > 4.0 and rival_air[i] <= 0.08:
+			if absf(boat_x - rival_x(i, distance)) <= WAKE_WIDTH:
+				return i
+	return -1
 
 func rival_x(index: int, metres: float) -> float:
 	# Independent racing lines between gates: inside apexes, outer sweepers, and wide drifts on mistakes.
@@ -411,8 +455,11 @@ func course_x(metres: float) -> float:
 	return previous.x
 
 func in_channel() -> bool:
+	return _fits_gate(boat_x)
+
+func _fits_gate(x: float) -> bool:
 	# Leave the buoy's collar, half a hull and extra room for a yawed bow.
-	return absf(boat_x - next_pair().x) <= BUOY_X - 1.04 - 0.44 * absf(sin(heading))
+	return absf(x - next_pair().x) <= BUOY_X - 1.04 - 0.44 * absf(sin(heading))
 
 func _moor() -> void:
 	var last: Vector2 = course[score - 1] if score else Vector2.ZERO
@@ -420,9 +467,12 @@ func _moor() -> void:
 	distance = last.y + (2.0 if score else 0.0)
 	speed = 0.0
 	heading = 0.0
+	streak = 0
 	_clear_power()
 
 func _clear_power() -> void:
+	drafting = -1
+	clean_flash = 0.0
 	boost_left = 0.0
 	surge = 0.0
 	boat_air = 0.0
@@ -450,13 +500,13 @@ func _surf(dt: float, before: Vector2) -> void:
 	var offset := absf(mark.x - x)
 	if score % 2 == 1:
 		if offset <= RING_RADIUS:
-			boost_left = minf(2.4, boost_left + 0.78)
-			boost_meter = minf(1.0, boost_meter + 0.30)
+			boost_left = minf(2.4, boost_left + 0.55)
+			boost_meter = minf(1.0, boost_meter + 0.23)
 			ring_flash = 0.45
 	elif offset <= ROLLER_WIDTH and speed > 4.0:
 		boat_air = ROLLER_HEIGHT * (0.35 if reduced else 1.0)
 		boat_vy = minf(5.8, speed * 0.34) * (0.45 if reduced else 1.0)
-		boost_meter = minf(1.0, boost_meter + 0.14)
+		boost_meter = minf(1.0, boost_meter + 0.10)
 
 # Same two wave trains as the stage water. Use them to drive both hull
 # trim and the cross-current felt at the helm.
@@ -466,9 +516,13 @@ static func wave(x: float, log_distance: float, now: float) -> float:
 
 func _sail(dt: float, axis: Vector2, now: float) -> bool:
 	var top := 13.2 if reduced else CRUISE
-	boost_left = maxf(0.0, boost_left - dt)
+	boost_left = 0.0 if axis.y < 0.0 else maxf(0.0, boost_left - dt)
+	clean_flash = maxf(0.0, clean_flash - dt)
+	drafting = -1
 	if boost_left <= 0.0 and speed > 2.0:
-		boost_meter = minf(1.0, boost_meter + dt * 0.115)
+		if axis.y > 0.0 and boat_air <= 0.0 and boost_meter < 1.0:
+			drafting = _wake()
+		boost_meter = minf(1.0, boost_meter + dt * (0.42 if drafting >= 0 else 0.055))
 	surge = lerpf(surge, float(boost_left > 0.0), 1.0 - exp(-dt * 11.0))
 	var driving := axis.y > 0.0 or (boost_left > 0.0 and axis.y == 0.0)
 	var carry := 0.26 * smoothstep(0.0, 0.28, splash_left)
@@ -490,16 +544,26 @@ func _sail(dt: float, axis: Vector2, now: float) -> bool:
 	var rock := score in arches and ahead < 3.35 and absf(boat_x - next_pair().x) > 4.04
 	if ahead > 0.0 and not rock:
 		return true
-	if rock or not in_channel():
+	# Judge the line crossing, not the end of the simulation step.
+	var crossing := boat_x
+	if ahead <= 0.0:
+		crossing = lerpf(before.x, boat_x, (next_pair().y - before.y) / (distance - before.y))
+	if rock or not _fits_gate(crossing):
 		misses += 1
 		_moor()
 		var reason := "Outside the arch" if rock else "Missed the buoys"
-		_tell(reason + "   ·   Press W to try again", true)
+		_tell(reason + "   ·   W or drag to relaunch", true)
 		return false
+	var clean := absf(crossing - next_pair().x) <= CENTRE
+	streak = streak + 1 if clean else 0
+	clean_flash = CLEAN_TIME if clean else 0.0
+	boost_meter = minf(1.0, boost_meter + (0.14 if clean else 0.05))
 	score += 1
-	boost_meter = minf(1.0, boost_meter + 0.14)
 	won = score == goal()
 	if won:
+		race_time += dt * ahead / (distance - before.y)
+		distance = course[-1].y
+		boat_x = crossing
 		speed = 0.0
 		_clear_power()
 		feedback = race_status()

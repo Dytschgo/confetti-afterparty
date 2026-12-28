@@ -47,14 +47,8 @@ void fragment() {
 }
 """
 
-const ORDER: Array[String] = [
-	"annihilator",
-	"solar_guillotine",
-	"chrono_singularity",
-	"typhoon_drones",
-	"prism_ricochet",
-	"phantom_express",
-]
+const Build = preload("res://game/campaign/boss_build.gd")
+const ORDER := Build.ULTRAS
 
 const ULTRAS := {
 	"annihilator": {
@@ -201,6 +195,7 @@ var _impact_overlay: ColorRect
 var _climax_cursor := 0
 var _climax_at := 0.0
 var _hit_cursor := 0
+var _effect := {}
 var _hazards_cleared := false
 var _stamina_granted := false
 
@@ -209,17 +204,9 @@ static func ids() -> Array[String]:
 	return ORDER.duplicate()
 
 
-## The fight brings the skills bound to Q, C and X, in that order. Shockwave,
-## Overdrive and Magnet have no Ultra. A belt without any still gets the
-## Annihilator, so nobody faces the Proprietor without a finisher.
+## Only equipped Ultras, in socket order. A utility belt may have none.
 static func loadout(belt: RefCounted) -> Array[String]:
-	var chosen: Array[String] = []
-	for id: String in belt.equipped_ids():
-		if ULTRAS.has(id) and belt.skill_level(id) > 0:
-			chosen.append(id)
-	if chosen.is_empty():
-		chosen.append(ORDER[0])
-	return chosen
+	return Build.new(belt).ultras
 
 
 static func spec(id: String) -> Dictionary:
@@ -277,8 +264,11 @@ func _sync_impact_overlay() -> void:
 
 
 ## Builds the effect of an Ultra ahead of its first cast.
+func prepared(id: String) -> bool:
+	return _pool.has(id) and is_instance_valid(_pool[id])
+
 func prepare(id: String, reduced_motion := false) -> bool:
-	if _pool.has(id) and is_instance_valid(_pool[id]):
+	if prepared(id):
 		return true
 	var vfx_script := _load_script(str(spec(id).get("script", "")))
 	var spawned = vfx_script.call("spawn", self, Vector3.ZERO, Vector3.ZERO, reduced_motion) if vfx_script else null
@@ -294,8 +284,8 @@ func prepare(id: String, reduced_motion := false) -> bool:
 
 ## Shows everything built so far at one point of its run, wherever the camera
 ## looks, so that it is drawn once behind the loading card. Below 0 puts it away.
-func rehearse(share: float, fade := 0.0) -> void:
-	# The HUD stays hidden during staging. Draw its zero-impulse shader on
+func rehearse(share: float, fade := 0.0, only := "") -> void:
+	# The impact overlay stays hidden. Draw its zero-impulse shader on
 	# one pixel of the world canvas so the first impact doesn't compile it.
 	if share >= 0.0 and fade == 0.0 and _impact_overlay and DisplayServer.get_name() != "headless":
 		var sample := ColorRect.new()
@@ -305,6 +295,8 @@ func rehearse(share: float, fade := 0.0) -> void:
 		add_child(sample)
 		RenderingServer.frame_post_draw.connect(sample.queue_free, CONNECT_ONE_SHOT)
 	for id: String in _pool:
+		if not only.is_empty() and only != id:
+			continue
 		var vfx: Node3D = _pool[id]
 		vfx.call("step_visual", maxf(0.0, share) * float(spec(id).duration))
 		vfx.visible = share >= 0.0
@@ -319,16 +311,23 @@ func rehearse(share: float, fade := 0.0) -> void:
 
 
 func launch(id: String, boss_pos: Vector3, arena_center: Vector3 = Vector3.ZERO,
-		reduced_motion := false) -> bool:
+		reduced_motion := false, effect := {}) -> bool:
 	var cfg: Dictionary = ULTRAS.get(id, {})
 	if cfg.is_empty():
 		return false
 	cancel()
+	_effect = effect
 	impact_reduced_motion = reduced_motion
 	if prepare(id, reduced_motion):
 		active_vfx = _pool[id]
 		if active_vfx:
+			# Scale around the impact point, even at the perimeter of the arena.
+			var tier := int(effect.get("tier", 6))
+			var span := 0.76 if tier <= 2 else 0.89 if tier <= 4 else 1.0
+			active_vfx.scale = Vector3.ONE * span
 			active_vfx.call("setup", boss_pos, arena_center, reduced_motion)
+			active_vfx.global_position += (boss_pos - arena_center) * (1.0 - span)
+			active_vfx.get("_impact").fit(tier, effect.get("mastered", false))
 			active_vfx.show()
 			_geometry = active_vfx.find_children("*", "GeometryInstance3D", true, false)
 			_lights = active_vfx.find_children("*", "Light3D", true, false)
@@ -364,19 +363,35 @@ func step(delta: float) -> Dictionary:
 			out["shake"] = float(active_vfx.call("camera_shake_intensity"))
 	var hits: Array = cfg.get("hits", [])
 	while _hit_cursor < hits.size() and elapsed >= float(hits[_hit_cursor][0]):
-		out["hits"].append(hits[_hit_cursor])
+		var hit: Array = hits[_hit_cursor]
+		if not _effect.is_empty():
+			# Never modify the authored hits, shared across casts and retries.
+			hit = hit.duplicate()
+			hit[1] *= _effect.power * 0.01
+			hit[2] = 0.0
+			match active_id:
+				"annihilator":
+					hit[2] = float(_effect.stagger) / hits.size()
+				"phantom_express":
+					hit[1] *= 1.0 + 0.01 * _effect.per_hit * _hit_cursor
+					if _hit_cursor >= hits.size() - _effect.clears:
+						out["clear_hazards"] = true
+				"typhoon_drones":
+					out["restore_stamina"] += float(_effect.restore) / hits.size()
+		out["hits"].append(hit)
 		_hit_cursor += 1
 	var clear_at := float(cfg.get("clears_hazards_at", -1.0))
 	if not _hazards_cleared and clear_at >= 0.0 and elapsed >= clear_at:
 		_hazards_cleared = true
 		out["clear_hazards"] = true
 	var restore_s := float(cfg.get("restore_stamina", 0.0))
-	if not _stamina_granted and restore_s > 0.0 and elapsed >= 1.5:
+	if _effect.is_empty() and not _stamina_granted and restore_s > 0.0 and elapsed >= 1.5:
 		_stamina_granted = true
 		out["restore_stamina"] = restore_s
 	var slow: Array = cfg.get("slow_window", [])
-	if slow.size() == 2 and elapsed >= float(slow[0]) and elapsed <= float(slow[1]):
-		out["slow_boss"] = true
+	if slow.size() == 2:
+		var start: float = float(slow[1]) - _effect.slow * Build.RATE if _effect.has("slow") else float(slow[0])
+		out["slow_boss"] = elapsed >= start and elapsed <= float(slow[1])
 	# Use the replay clock so a long frame emits every crossing, in order,
 	# without delaying the decay or changing the combat hit schedule.
 	var climaxes: Array = cfg["climaxes"]
@@ -484,6 +499,7 @@ func cancel() -> void:
 			active_vfx.set("hush", 1.0)
 		active_vfx.hide()
 	active_vfx = null
+	_effect = {}
 	active = false
 	active_id = ""
 	elapsed = 0.0

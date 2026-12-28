@@ -6,6 +6,7 @@ extends "res://verify/focused/room_gallery.gd"
 ##   python scripts/gpu_run.py -- --resolution 1600x900
 ##     --script res://verify/focused/orbital_props_gallery.gd --
 ##     --save-dir=<empty dir> --out=<dir> --room=6 [--low] [--only=tree,post]
+const Games = preload("res://verify/focused/games_open_close.gd")
 const PAPER_LAYER := preload("res://game/scale/view.gd").PAPER_LAYER
 const CLOCK := 11.0
 # name, eye, look-at, vertical field of view. Room metres.
@@ -41,39 +42,25 @@ var only: PackedStringArray = []
 
 
 func _run() -> void:
+	room = 6
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="): only = a.trim_prefix("--only=").split(",")
-	journey = _prepare()
-	set_meta("journey_session", journey)
-	game = load("res://game/scale/grand_tour.tscn").instantiate()
-	root.add_child(game)
-	current_scene = game
-	await _wait(2.0)
-	_unpause()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-	_freeze()
+	var sites: Array[int] = []
+	for site in 3:
+		if _wanted("game%d" % site):
+			sites.append(site)
+	await _run_props(Games, sites, _hall, _stage)
+
+
+func _hall() -> void:
 	game.room.map_view.advance(CLOCK)
 	for view: Array in HALL:
 		if _wanted(view[0]):
 			await _view(view[0], view[1], view[2], view[3])
-	for site in 3:
-		if _wanted("game%d" % site):
-			await _stage(site)
-	quit()
 
 
 func _wanted(label: String) -> bool:
 	return only.is_empty() or Array(only).any(func(key: String) -> bool: return label.contains(key))
-
-
-func _freeze() -> void:
-	game.set_process(false)
-	game.set_physics_process(false)
-	game.room.set_process(false)
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	for layer in game.find_children("*", "CanvasLayer", true, false):
-		(layer as CanvasLayer).hide()
 
 
 func _view(label: String, eye: Vector3, to: Vector3, fov: float) -> void:
@@ -92,28 +79,7 @@ func _view(label: String, eye: Vector3, to: Vector3, fov: float) -> void:
 	camera.free()
 
 
-## Keeps the game's own camera and prompts, at the same instant every run.
+## Keep the game's own camera at the same instant every run.
 func _stage(site: int) -> void:
-	var arcade = game.arcade
-	arcade._mask = (1 << site) - 1
-	var stand: Vector2 = arcade._floor.landmarks["site_%d" % site]
-	game.set_process(true)
-	game.set_physics_process(true)
-	_unpause()
-	game.eye.make_current()
-	game.eye.position = Vector3(stand.x, 1.64, stand.y)
-	game.eye.look_at(arcade._floor.targets[site])
-	await _wait(0.4)
-	arcade.try_enter()
-	var limit := Time.get_ticks_msec() + 8000
-	while (arcade._opening != 0 or not arcade._attempt) and Time.get_ticks_msec() < limit:
-		await process_frame
-	if not arcade._attempt:
-		print("ORBITAL site %d did not open: %s" % [site, game.notice])
-		return
-	await _wait(0.5)
-	_freeze()
 	game.room.map_view.advance(CLOCK)
 	await _shot("game%d" % site, true)
-	arcade.leave()
-	await _wait(0.4)

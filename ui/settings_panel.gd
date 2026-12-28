@@ -120,7 +120,7 @@ func _key_list(grid: GridContainer) -> void:
 			var key := Button.new()
 			key.name = "Key" + id.to_pascal_case()
 			key.add_theme_stylebox_override("normal", Quiet.chip_box(Kit.GRAPHITE_DEEP, Kit.STEEL))
-			key.add_theme_stylebox_override("hover", Quiet.chip_box(Color("243d3f"), Kit.TEAL_LIGHT))
+			key.add_theme_stylebox_override("hover", Quiet.chip_box(Color("0f4b54"), Kit.TEAL_LIGHT))
 			for state in ["pressed", "hover_pressed"]:
 				key.add_theme_stylebox_override(state, Quiet.chip_box(Kit.TEAL, Kit.IVORY))
 			var ring := Quiet.chip_box(Color.TRANSPARENT, Kit.TEAL_LIGHT, 2)
@@ -223,21 +223,7 @@ func open(title: String) -> void:
 	last_page = title
 	for id in _pages:
 		_pages[id].visible = id == title
-		var on: bool = id == title
-		for state in ["normal", "hover"]:
-			var box := Quiet.row_box(false, on or state == "hover")
-			box.content_margin_left = 8
-			box.content_margin_right = 8
-			if on:
-				box.border_color = Kit.TEAL_LIGHT
-				box.border_width_bottom = 3
-			_tabs[id].add_theme_stylebox_override(state, box)
-		var lit := Quiet.row_box(true)
-		lit.border_width_left = 0
-		lit.border_width_bottom = 3
-		lit.content_margin_left = 8
-		lit.content_margin_right = 8
-		_tabs[id].add_theme_stylebox_override("focus", lit)
+		Quiet.tab_look(_tabs[id], id == title)
 	_scroll.scroll_vertical = 0
 	# Only the key list is long enough for a scroll bar. Keep its words clear of it.
 	_stack.add_theme_constant_override("margin_right", 16 if title == "Controls" else 0)
@@ -249,7 +235,7 @@ func open(title: String) -> void:
 ## Rows fade out where the list goes on, so a half row never looks cut off.
 class Edge extends Control:
 	const DEEP := 34.0
-	const BACK := Color("222528")
+	const BACK := Color("04181f")
 	var list: ScrollContainer
 
 	func _init() -> void:
@@ -322,7 +308,7 @@ func _slider(grid: GridContainer, id: String, caption: String, key: String, lo: 
 	var ring := Kit.focus_box(Kit.TEAL_LIGHT, 8)
 	ring.set_expand_margin_all(2)
 	slider.draw.connect(func() -> void:
-		if slider.has_focus():
+		if slider.has_focus(true):
 			slider.draw_style_box(ring, Rect2(Vector2.ZERO, slider.size)))
 	slider.size_flags_horizontal = SIZE_EXPAND_FILL
 	slider.min_value = lo
@@ -485,5 +471,5 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if way:
 		var names := _tabs.keys()
 		open(names[posmod(names.find(page) + way, names.size())])
-		first().grab_focus()
+		Controls.focus(first())
 		get_viewport().set_input_as_handled()

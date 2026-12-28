@@ -17,7 +17,7 @@ func run() -> void:
 		for stage in [4,7,8]:
 			check_room(stage,low)
 			await process_frame
-	await create_timer(0.5).timeout
+	await Fixture.drain_audio(self, 0.5)
 	t.finish(self)
 
 func key(g: Game, code: Key) -> void:

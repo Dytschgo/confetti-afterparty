@@ -5,6 +5,7 @@ const Fixture = preload("res://verify/focused/fixture.gd")
 const TourAudio = preload("res://game/scale/tour_audio_director.gd")
 const Hotel = preload("res://game/campaign/voice_director.gd")
 const Boss = preload("res://game/factory/boss/boss_audio.gd")
+const NeonShow = preload("res://game/scale/deliveries/neon_show.gd")
 const STEP := 0.1
 var t := Fixture.new("voice-pace")
 var room := 0
@@ -14,6 +15,14 @@ var count := 0
 var run := 0
 var longest := 0
 var errors := PackedStringArray()
+
+# Only the room state used by the Neon cannons. Fire the real opening shot.
+class Arena extends Node3D:
+	var _audio: TourAudio
+	var tour: TourAudio.Tour
+	var field := {"live_count":0}
+	var arena_show: Node
+	var volume := 0.75
 
 class Works extends "res://game/factory/factory_host.gd":
 	func _ready() -> void:
@@ -41,8 +50,9 @@ func _test() -> void:
 			_finale(seconds)
 		print("SUMMARY %d %d %d %.2f %d" % [room,seconds,count,count*60.0/seconds,longest])
 		t.check(count > 0 and longest <= 2 and errors.is_empty(), "place %d pacing %s" % [i,errors])
-	_check_events()
-	_check_encore()
+	_check_bloom()
+	_check_encore(false)
+	_check_encore(true)
 	_check_ocean()
 	# The dummy device drains the final MP3 on wall time even with fixed FPS.
 	var until := Time.get_ticks_msec()+400
@@ -175,46 +185,46 @@ func _finale(seconds: int) -> void:
 		_sample(now,players)
 	host.free()
 
-func _check_events() -> void:
-	for id: StringName in [&"garden_bloom",&"arena_encore"]:
-		var host := Node.new()
-		root.add_child(host)
-		var a := TourAudio.new()
-		a.setup(host,null,{},a.on_story_line)
-		a.resume()
-		var tour := TourAudio.Tour.new()
-		tour.stage = 1 if id == &"garden_bloom" else 3
-		tour.removed = 1
-		a.enter_room(tour,0,false)
-		a.on_hall_event(id)
-		a.on_key_found()
-		a.cleaner.quiet_left = 0.0
-		a.on_collection(tour,false,false)
-		for i in 8:
-			a.tick(STEP,tour,0,false,0.75,null,null)
-		t.check(a.cleaner.speaker.playing and a.cleaner.story_id == id and not a.story.speaker.playing
-			and a.cleaner.story_caption() == a.cleaner.CAPTIONS[id] and a.music._ducked and a.sound._voice_active,
-			"%s takes the random slot with a caption and duck" % id)
-		var captions := TourAudio.Subtitles.new()
-		host.add_child(captions)
-		captions.update_voices(true,a.cleaner,a.commentator)
-		t.check(captions.visible and captions.line.text == a.cleaner.CAPTIONS[id] and captions.speaker.text == "Cleaner",
-			"%s shows the words on the live subtitle lane" % id)
-		a.cleaner.set_level(0.0)
-		t.check(a.cleaner.speaker.volume_db <= -79.9, "%s respects the cleaner slider" % id)
-		a.cleaner.clear()
-		a.tick(STEP,tour,0,false,0.75,null,null)
-		a.on_hall_event(id)
-		a.on_key_found()
-		a.tick(STEP,tour,7,false,0.75,null,null)
-		for i in 105:
-			a.tick(1.0,tour,7,false,0.75,null,null)
-		t.check(not a.speaking() and a.cleaner.pending_id == &"" and a.pace.optional(),
-			"%s and three simultaneous wins do not play later" % id)
-		host.free()
-
-func _check_encore() -> void:
+func _check_bloom() -> void:
+	var id := &"garden_bloom"
 	var host := Node.new()
+	root.add_child(host)
+	var a := TourAudio.new()
+	a.setup(host,null,{},a.on_story_line)
+	a.resume()
+	var tour := TourAudio.Tour.new()
+	tour.stage = 1
+	tour.removed = 1
+	a.enter_room(tour,0,false)
+	a.on_hall_event(id)
+	a.on_key_found()
+	a.cleaner.quiet_left = 0.0
+	a.on_collection(tour,false,false)
+	for i in 8:
+		a.tick(STEP,tour,0,false,0.75,null,null)
+	t.check(a.cleaner.speaker.playing and a.cleaner.story_id == id and not a.story.speaker.playing
+		and a.cleaner.story_caption() == a.cleaner.CAPTIONS[id] and a.music._ducked and a.sound._voice_active,
+		"%s takes the random slot with a caption and duck" % id)
+	var captions := TourAudio.Subtitles.new()
+	host.add_child(captions)
+	captions.update_voices(true,a.cleaner,a.commentator)
+	t.check(captions.visible and captions.line.text == a.cleaner.CAPTIONS[id] and captions.speaker.text == "Cleaner",
+		"%s shows the words on the live subtitle lane" % id)
+	a.cleaner.set_level(0.0)
+	t.check(a.cleaner.speaker.volume_db <= -79.9, "%s respects the cleaner slider" % id)
+	a.cleaner.clear()
+	a.tick(STEP,tour,0,false,0.75,null,null)
+	a.on_hall_event(id)
+	a.on_key_found()
+	a.tick(STEP,tour,7,false,0.75,null,null)
+	for i in 105:
+		a.tick(1.0,tour,7,false,0.75,null,null)
+	t.check(not a.speaking() and a.cleaner.pending_id == &"" and a.pace.optional(),
+		"%s and three simultaneous wins do not play later" % id)
+	host.free()
+
+func _check_encore(with_intro: bool) -> void:
+	var host := Arena.new()
 	root.add_child(host)
 	var a := TourAudio.new()
 	a.setup(host,null,{},a.on_story_line)
@@ -233,10 +243,17 @@ func _check_encore() -> void:
 	var heard: Array[StringName] = []
 	var players := [a.cleaner.speaker,a.story.speaker,a.commentator,a.voices.speaker]
 	ends.clear()
-	# The first shot lands while another player still owns the voice bus.
-	a.start_introduction(tour)
-	var intro_end := a.commentator.stream.get_length()
-	ends[a.commentator] = intro_end
+	host._audio = a
+	host.tour = tour
+	var show := NeonShow.new()
+	host.add_child(show)
+	show.setup(host,true,true,0)
+	show.figure = 0
+	var intro_end := 0.0
+	if with_intro:
+		a.start_introduction(tour)
+		intro_end = a.commentator.stream.get_length()
+		ends[a.commentator] = intro_end
 	var last := intro_end
 	var quiet_until := 0.0
 	var overlap := false
@@ -244,15 +261,22 @@ func _check_encore() -> void:
 	for tick in 1250:
 		var now := tick*STEP
 		_finish(now)
-		if tick in [0,1,150,250,1120]:
+		if tick == 0:
+			show._fire(0,[Vector2i(0,0)],true,false)
+			t.check(a.cleaner.pending_id == &"encore_protest" and is_equal_approx(a.cleaner.delay_left,0.6),
+				"the opening cannon queues the protest after 0.6 seconds")
+			a.on_key_found()
+			a.cleaner.quiet_left = 0.0
+			a.on_collection(tour,false,false)
+		if tick in [1,150,250,610,1120]:
+			if tick == 610:
+				tour.laps += 1
 			a.on_first_encore(tour)
 		if tick in [150,190,350,610]:
 			a.on_key_found()
 			a.on_collection(tour,false,false)
 		if tick == 350:
 			a.voices.place(0)
-		if tick == 610:
-			a.on_hall_event(&"arena_encore")
 		a.tick(STEP,tour,7 if tick >= 190 else 0,false,0.75,null,null)
 		if now > last and now < quiet_until and (a.pace.optional() or a.pace.guidance()):
 			early = true
@@ -265,18 +289,28 @@ func _check_encore() -> void:
 			a.caption_voices(captions,true)
 			print("ENCORE %.2f %.2f %s %s" % [now,now+player.stream.get_length(),captions.speaker.text,captions.line.text])
 			if id == &"encore_protest":
-				t.check(now >= intro_end+TourAudio.VoiceLines.PAIR_BREAK and player == a.cleaner.speaker
+				if with_intro:
+					t.check(now >= intro_end+TourAudio.VoiceLines.PAIR_BREAK,"the protest waits for a fresh turn")
+				else:
+					t.check(now+STEP >= 0.6 and now+STEP < 0.8,"the protest starts on time in a free turn")
+				t.check(player == a.cleaner.speaker and player.volume_db > -79.9 and a.music._ducked and a.sound._voice_active
 					and captions.visible and captions.speaker.text == "Cleaner" and captions.line.text == a.cleaner.STORY[id],
-					"the cleaner waits for a fresh turn and captions the protest")
+					"the cleaner captions the protest and ducks the mix")
+				a.cleaner.set_level(0.0)
+				t.check(player.volume_db <= -79.9,"the protest respects the cleaner slider")
 			if id == &"encore_bonus":
 				t.check(now-last >= TourAudio.VoiceLines.ANSWER_GAP and now-last < 3.0 and player == a.story.speaker
-					and captions.visible and captions.speaker.text == "Narrator" and captions.line.text == a.story.STORY[id],
+					and player.volume_db > -79.9 and a.music._ducked and a.sound._voice_active and captions.visible
+					and captions.speaker.text == "Narrator" and captions.line.text == a.story.STORY[id],
 					"the narrator captions the bonus after the answer gap")
+				a.story.set_level(0.0)
+				t.check(player.volume_db <= -79.9,"the bonus respects the narrator slider")
 				quiet_until = now+player.stream.get_length()+a.pace.rest
 			last = now+player.stream.get_length()
 			ends[player] = last
 	t.check(heard == [&"encore_protest",&"encore_bonus"] and not overlap,"one exchange, no overlap or legacy line: %s" % [heard])
 	t.check(quiet_until > 65.0 and not early and a.pace.optional() and a.pace.guidance(),"full quiet interval after the reply")
+	t.check(not a.speaking() and a.cleaner.pending_id == &"","no delayed repeat, key or simultaneous win cues")
 	t.check(a.journey.hotel.narrator_seen.has("encore_protest"),"the run remembers the exchange across scene changes")
 	host.free()
 

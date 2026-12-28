@@ -15,11 +15,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 from hero_foundry_orbital_aurora import (
     O, X, Y, Z, v, add, commit, export, radial, sweep, turn, disk, rod, ring,
-    bar, strut, tube, ball, star, grid, material,
-    gold, edge, copper, ink, jade, steel, yellow, ruby, glow_low, light)
+    bar, strut, tube, ball, grid, material,
+    gold, edge, copper, ink, jade, steel, yellow, glow_low)
 
 fired = material("Fired copper", "a5432b", .62, .34, .10)
-soot = material("Sooted iron", "2c2027", .35, .62, .04)
 brick = material("Fire clay", "7b3a30", .05, .85, .08)
 ports = material("Mica port", "ff9a35", .0, .35, 1.0)      # recoloured by the heat gauge
 melt = material("Crucible melt", "ffb13a", .0, .3, 2.2)    # replaced by the melt shader
@@ -32,6 +31,60 @@ mould = material("Mould slate", "3a3142", .25, .6, .05)
 
 PIVOT = 5.35      # trunnions above the floor
 RAIL = 8.79
+
+
+def fire_plate(c):
+    """A spun heat shield and twelve pressed flutes, seen through the burner."""
+    # Keep the centre clear of the stationary jets as the pot tips.
+    turn(c, -Y, [(1.025, .53), (1.075, .56), (1.135, .48),
+                 (1.182, .30), (1.19, .08)], fired, 48)
+    ring(c-Y*1.086, .53, .026, gold, Y, 48)
+    ring(c-Y*1.186, .235, .025, edge, Y, 32)
+    disk(c-Y*1.193, .207, .042, steel, Y, 24)
+    disk(c-Y*1.225, .132, .065, gold, Y, 8)
+    for i in range(12):
+        d = radial(tau*i/12, X, Z)
+        side = d.cross(Y)
+        # The folded spines cast alternating gold and copper facets.
+        for r, h, w, end_r, end_h, paint in [
+                (.38, 1.161, .076, .515, 1.11, edge),
+                (.697, .968, .084, .799, .871, gold)]:
+            shoulder = c+d*r-Y*h
+            root = c+d*(.249 if r < .5 else .545)-Y*(1.185 if r < .5 else 1.079)
+            pts = [root, shoulder-side*w, c+d*end_r-Y*end_h,
+                   shoulder+side*w, shoulder+d*.018-Y*.041]
+            add(pts, [(0, 1, 4), (1, 2, 4)], paint)
+            add(pts, [(2, 3, 4), (3, 0, 4)], copper)
+
+
+def gauge(c, glass):
+    # The shader measures fill in local Y. Recess each pane in its own
+    # arched, two-step copper surround, following the taper of the pot.
+    for k in range(20):
+        ray = radial(tau*(k+.5)/20, X, Z)
+        if abs(ray.z) > .90:
+            continue
+        side = Y.cross(ray)
+
+        def arch(w, offset):
+            outline = [(-w, -.29-w), (w, -.29-w), (w, -.10)]
+            outline += [(w*cos(i*pi/6), .10+w*sin(i*pi/6)) for i in range(7)]
+            outline.append((-w, -.10))
+            return [c+ray*(1.025+offset+min(0, y+.10)*.16)+side*x+Y*y for x, y in outline]
+
+        if glass:
+            # Split on the body's change of slope so triangulation cannot
+            # pull the middle of a hot window behind the copper shell.
+            add(arch(.09, 0), [(0, 1, 2, 10), tuple(range(2, 11))], ports)
+        else:
+            sweep([arch(.132, -.028), arch(.128, .012), arch(.115, .025)], gold, caps=False)
+            sweep([arch(.115, .025), arch(.088, .014), arch(.088, -.007)], fired, caps=False)
+            # A stamped diamond above each arch carries the rhythm up to the lip.
+            p = c+ray*1.01+Y*.495
+            kite = [p-Y*.123+ray*.013, p+side*.109, p+Y*.123-ray*.018, p-side*.109,
+                    p+ray*.061]
+            add(kite, [(0, 1, 4), (1, 2, 4)], fired)
+            add(kite, [(2, 3, 4), (3, 0, 4)], gold)
 
 
 def crucible():
@@ -67,8 +120,16 @@ def crucible():
         bar(v(0, 6.24, z), (.50, 1.86, .20), jade)
         for x in (-.27, .27):
             bar(v(x, 6.24, z), (.05, 1.86, .24), gold)
-        for k in range(5):
-            bar(v(0, 6.70-k*.22, z+s*.11), (.38-.05*k, .05, .05), gold)
+        # Riveted shoulder and a tapering enamel panel on each hanger.
+        normal = Z*s
+        panel = v(0, 6.31, z+s*.11)
+        for flank in (-1, 1):
+            strut(panel+X*flank*.204+Y*.49, panel+X*flank*.085-Y*.54, .038, .036, gold, normal)
+        for k in range(3):
+            p = panel+Y*(.23-k*.226)
+            for flank in (-1, 1):
+                strut(p+X*flank*(.125-.024*k)+Y*.095, p, .042, .043, edge, normal)
+        disk(panel+Y*.421, .083, .07, gold, Z, 8)
         disk(v(0, PIVOT, z), .40, .22, jade, Z, 32)
         ring(v(0, PIVOT, z+s*.11), .36, .04, gold, Z, 32)
         disk(v(0, PIVOT, z+s*.14), .15, .12, gold, Z, 20)
@@ -90,13 +151,9 @@ def crucible():
     for h, r, w, m in ((-.86, .80, .045, gold), (-.56, .95, .035, gold), (.30, 1.045, .055, gold),
                        (.66, .995, .035, edge), (.93, 1.09, .05, gold)):
         ring(c+Y*h, r, w, m, Y, 56)
-    # Fins between the ports and cast sun plaques front and back.
-    for k in range(20):
-        a = tau*k/20
-        ray = radial(a, X, Z)
-        if abs(ray.z) > .93:
-            continue
-        strut(c+ray*1.035-Y*.40, c+ray*1.045+Y*.22, .05, .05, gold, ray)
+    fire_plate(c)
+    gauge(c, False)
+    # Cast sun plaques front and back.
     for s in (-1, 1):
         face = c+Z*s*1.03-Y*.08
         disk(face, .40, .10, fired, Z, 36)
@@ -123,14 +180,7 @@ def crucible():
     tube(rows[-1], .035, edge, 8)
     commit("Pot", c)
     # Gauge windows fill with heat from below. One part, one material.
-    for k in range(20):
-        a = tau*(k+.5)/20
-        ray = radial(a, X, Z)
-        if abs(ray.z) > .90:
-            continue
-        side = Y.cross(ray)
-        outline = [(-.09, -.38), (.09, -.38), (.09, .10), (.063, .163), (0, .19), (-.063, .163), (-.09, .10)]
-        add([c+ray*(1.022 if y > -.2 else 1.0)+side*x+Y*y for x, y in outline], [tuple(range(7))], ports)
+    gauge(c, True)
     commit("Ports", c)
     disk(c+Y*.70, .87, .02, melt, Y, 40)
     commit("Melt", c)
@@ -156,53 +206,74 @@ def crucible():
     export("foundry_crucible")
 
 
+def rosette(glass):
+    """Twelve lancet-shaped cells, cut to the same template as their glass."""
+    for s in (-1, 1):
+        normal = Z*s
+        base = Z*(.02 if s > 0 else -.09)
+        for k in range(12):
+            ray = radial(tau*(k+.5)/12)
+            side = normal.cross(ray)
+            outline = [(.21, 0), (.30, -.062), (.48, -.106), (.58, -.085),
+                       (.667, 0), (.58, .085), (.48, .106), (.30, .062)]
+
+            def loop(scale, h):
+                return [base+ray*(.45+(x-.45)*scale)+side*y*scale+normal*h for x, y in outline]
+
+            if not glass:
+                sweep([loop(1.045, -.004), loop(1.025, .035), loop(.976, .046)], steel, caps=False)
+                sweep([loop(.976, .046), loop(.872, .029), loop(.872, .001)], gold, caps=False)
+                add(loop(.88, .002), [tuple(range(8))], ink)
+            else:
+                # Crown facets catch light even from directly below the magnet.
+                body, flash = [(g_rose, g_amber), (g_amber, g_honey), (g_honey, g_amber)][k % 3]
+                sweep([loop(.92, .01), loop(.926, .054), loop(.78, .084)], body, caps=False)
+                pts = loop(.78, .084)+[base+ray*.46+normal*.139]
+                add(pts, [(i, (i+1) % 8, 8) for i in (0, 1, 2, 3, 5, 6)], body)
+                add(pts, [(4, 5, 8), (7, 0, 8)], flash)
+        if glass:
+            disk(base+normal*.048, .184, .082, g_honey, Z, 32)
+        else:
+            ring(base+normal*.025, .195, .025, gold, Z, 36)
+            ring(base+normal*.026, .711, .023, steel, Z, 48)
+            disk(base+normal*.014, .155, .033, ink, Z, 24)
+
+
 def sun():
     """Origin at the centre of the disc. Mould first, then what each game adds."""
     turn(O, Z, [(-.09, .02), (-.09, .70), (-.05, .78), (.03, .78), (.05, .72), (.02, .66), (.02, .02)], mould, 56)
-    ring(O+Z*.05, .75, .022, steel, Z, 56)
-    for k in range(12):
-        a = tau*k/12
-        ray = radial(a)
-        strut(ray*.20+Z*.03, ray*.64+Z*.03, .022, .02, steel, Z)
-    ring(O+Z*.03, .20, .018, steel, Z, 32)
+    rosette(False)
     for x in (-.30, .30):
         rod(v(x, .70, 0), v(x, 1.02, 0), .028, ink, 8)
         ring(v(x, .74, 0), .05, .018, gold, Z, 14)
     commit("Mould")
-    # Glassworks: twelve petals of coloured glass on both faces, and an inner rose.
-    for s in (-1, 1):
-        lift = Z*(.055 if s > 0 else -.105)
-        for k in range(12):
-            a0, a1 = tau*(k+.10)/12, tau*(k+.90)/12
-            paint = (g_amber, g_rose, g_honey, g_amber)[k % 4]
-            pts = []
-            for r, a in ((.225, a0), (.225, a1), (.45, a1), (.62, (a0*.25+a1*.75)), (.67, (a0+a1)/2),
-                         (.62, (a0*.75+a1*.25)), (.45, a0)):
-                pts.append(radial(a)*r+lift+Z*s*.05*(1-((r-.45)/.26)**2))
-            face = tuple(range(len(pts)))
-            add(pts, [face if s > 0 else tuple(reversed(face))], paint)
-        disk(lift+Z*s*.02, .185, .05, g_honey, Z, 32)
+    rosette(True)
     commit("Glass")
-    # Sun Press: the golden frame with sixteen forged rays.
-    turn(O, Z, [(-.12, .70), (-.12, .80), (-.05, .84), (.03, .84), (.09, .80), (.09, .70), (.05, .69), (-.08, .69), (-.12, .70)], gold, 64)
-    ring(O+Z*.10, .755, .028, edge, Z, 64)
-    for k in range(16):
-        a = tau*k/16
+    # Sun Press: paired long and short rays in line with the recesses.
+    turn(O, Z, [(-.15, .70), (-.15, .80), (-.05, .84), (.03, .84), (.09, .80),
+                (.09, .70), (.05, .69), (-.11, .69)], gold, 72, True)
+    for z in (.092, -.152):
+        ring(Z*z, .744, .024, edge, Z, 48)
+    for k in range(24):
+        a = tau*k/24
         ray = radial(a)
         side = radial(a+pi/2)
-        tip = 1.02 if k % 2 == 0 else .95
+        tip = 1.02 if k % 2 else .915
         if abs(ray.x) < .5 and ray.y > .8:
             tip = .90
-        p = [ray*.82-side*.085, ray*.82+side*.085, ray*tip]
-        add([q+Z*.045 for q in p]+[q-Z*.06 for q in p]+[ray*.86+Z*.085],
-            [(0, 1, 6), (1, 2, 6), (2, 0, 6), (5, 4, 3), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)], gold)
-    for k in range(32):
-        ball(radial(tau*(k+.5)/32)*.80+Z*.085, .016, edge, 6)
+        p = [ray*.812-side*.083, ray*tip, ray*.812+side*.083]
+        pts = [q+Z*.022 for q in p]+[q-Z*.082 for q in p]+[ray*.849+Z*.089, ray*.849-Z*.149]
+        add(pts, [(0, 1, 6), (4, 3, 7)], edge)
+        add(pts, [(1, 2, 6), (2, 0, 6), (5, 4, 7), (3, 5, 7),
+                  (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)], gold)
+        for z in (.088, -.148):
+            disk(ray*.788+Z*z, .022, .024, edge, Z, 6)
     commit("Frame")
     # Crane: the heart that lights it.
     for s in (-1, 1):
-        disk(Z*(.10 if s > 0 else -.15), .135, .06, heart, Z, 32)
-        ring(Z*(.13 if s > 0 else -.18), .145, .02, gold, Z, 32)
+        centre = Z*(.12 if s > 0 else -.19)
+        turn(centre, Z*s, [(-.029, .136), (.04, .136), (.078, .094), (.091, .038)], heart, 24)
+        ring(centre+Z*s*.041, .146, .023, gold, Z, 32)
     commit("Heart")
     export("foundry_sun")
 

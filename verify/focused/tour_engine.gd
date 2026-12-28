@@ -149,5 +149,5 @@ func _run() -> void:
 		g.sound.stop_all()
 		g.queue_free()
 		await process_frame
-	await create_timer(0.55).timeout
+	await Fixture.drain_audio(self, 0.55)
 	t.finish(self)

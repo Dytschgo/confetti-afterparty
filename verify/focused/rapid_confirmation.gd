@@ -170,9 +170,12 @@ func _port_cues() -> bool:
 	await _tap(KEY_E)
 	if not t.check(g.pages.mode=="freight","east opens cargo menu") or not await _choose(g.pages.port,"DonateCargo"):
 		return false
-	if not await _choose(g.pages.port,"ConfirmDonation"):
-		return false
 	_advance_station(90,"gift")
+	# The counter shows the paper landing, then closes itself.
+	for i in 400:
+		if g.playing:
+			break
+		await process_frame
 	return t.check(g.playing and not g.save_failed and j.donated==1800 and j.kit.cash==balance
 		and not j.kit.count and not j.kit.pending() and _events.count(&"unload")==1 and not _events.has(&"money"),
 		"donation dispatches one sack but no payment")

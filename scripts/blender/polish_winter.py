@@ -171,18 +171,25 @@ PETALS = {"Blush": "ff96b2", "Rose": "f34583", "Snowdrop": "fff4ea", "Poppy": "f
 GREENS = [ink("1f7048"), ink("52963c"), ink("8fba42"), ink("2f8a58")]
 
 
-def petal(k, angle, rows, hue, throat, tip, droop=0.0):
-    """rows are (reach, half width, lift); a rounded, cupped petal."""
+def petal(k, angle, rows, hue, throat, tip, notch, twist):
+    """A folded blade. Roll one shoulder forward so petals overlap like a pinwheel."""
     d, s = V((cos(angle), sin(angle), 0)), V((-sin(angle), cos(angle), 0))
     start, pts, faces, cols = k.mark(), [], [], []
     for i, (r, w, z) in enumerate(rows):
         t = i / (len(rows) - 1)
-        c = mix(throat, hue, t * 2.2) if t < .46 else mix(hue, tip, (t - .46) * 1.5)
-        notch = .06 if i == len(rows) - 1 else 0
-        pts += [d * r - s * w + Z * z, d * (r - notch) + Z * (z - w * .24 - droop * t), d * r + s * w + Z * z]
-        cols += [c, shade(c, .93), c]
-        if i:
-            a = i * 3 - 3
+        c = mix(throat, hue, t * 1.9) if t < .53 else mix(hue, tip, (t - .53) * 2.1)
+        p = d * r + Z * (z + twist * t * t) + s * (.072 * t * t)
+        if not i:
+            pts.append(p)
+            cols.append(throat)
+            continue
+        shoulder = (s + Z * .23) * w
+        pts += [p - shoulder, p - d * (notch if t == 1 else 0) - Z * w * .33, p + shoulder]
+        cols += [shade(c, .88), mix(c, throat, .47 * sin(t * pi)), mix(c, tip, .24)]
+        if i == 1:
+            faces += [(0, 2, 1), (0, 3, 2)]
+        else:
+            a = len(pts) - 6
             faces += [(a, a + 1, a + 4, a + 3), (a + 1, a + 2, a + 5, a + 4)]
     k.poly(pts, faces, hue)
     for i, c in enumerate(cols):
@@ -192,22 +199,48 @@ def petal(k, angle, rows, hue, throat, tip, droop=0.0):
 def bloom(name, double, low):
     k = Paint()
     hue = ink(PETALS[name])
-    throat, tip = mix(hue, ink("a81f55"), .55), mix(hue, ink("fffaf2"), .42)
-    for i in range(5):
-        a = tau * i / 5
-        if low:
-            petal(k, a, [(.10, .06, .02), (.62, .36, .16), (.99, .19, .24)], hue, throat, tip)
-        else:
-            petal(k, a, [(.08, .05, .02), (.45, .29, .10), (.80, .37, .19), (1.0, .20, .23)], hue, throat, tip)
-    if double and not low:
-        for i in range(5):
-            petal(k, tau * (i + .5) / 5, [(.05, .04, .08), (.34, .22, .25), (.56, .15, .40)],
-                  shade(hue, .94), throat, tip)
-    k.turned((0, 0, .02), [(.17, 0, GOLD), (.15, .13, LAMP), (0, .20, LAMP)], 5 if low else 7, Z)
+    throat = mix(hue, ink("a31547") if name != "Snowdrop" else ink("ffac47"), .82)
+    tip = mix(hue, ink("fffaf2"), .56)
+    # Reach, spread and cup in the XY plane used by the thaw shader.
+    profiles = {
+        "Blush": (5, .07, [(.08,0,.03), (.40,.255,.16), (.73,.37,.24), (.90,.31,.25), (.99,.155,.21)]),
+        "Rose": (5, -.045, [(.07,0,.03), (.42,.34,.14), (.70,.465,.21), (.88,.34,.24), (.95,.18,.31)]),
+        "Snowdrop": (6, -.095, [(.07,0,.03), (.38,.20,.12), (.66,.27,.26), (.81,.18,.29), (.91,.072,.22)]),
+        "Poppy": (4, .04, [(.07,0,.03), (.39,.35,.13), (.69,.52,.24), (.88,.44,.27), (.97,.21,.20)]),
+    }
+    count, notch, rows = profiles[name]
+    for i in range(count):
+        a = tau * i / count
+        petal(k, a, rows[::2] if low else rows, shade(hue, 1 + .065 * sin(3.7 * i)), throat, tip,
+              notch, .065 * sin(2.5 * i))
+        if double and not low:
+            petal(k, a + pi / count, [(.08,0,.08), (.41,.26,.30), (.56,.14,.40)],
+                  hue, throat, tip, -.035, .042 * cos(2.1 * i))
+    # A single fluted pollen head with a luminous centre.
+    start = k.mark()
+    heart = .215 if double else .16
+    lobes = 5 if low or double else 6
+    pts = [Z * (heart + .09)]
+    for i in range(2 * lobes):
+        d = X * cos(pi * i / lobes) + UP * sin(pi * i / lobes)
+        pts.append(d * (.123 if i % 2 else .216) + Z * (heart + (.0 if i % 2 else .065)))
+    pts.append(Z * .012)
+    faces = []
+    for i in range(2 * lobes):
+        j = (i + 1) % (2 * lobes) + 1
+        faces += [(0, i + 1, j), (len(pts) - 1, j, i + 1)]
+        k.over[start + 1 + i] = ink("db7523", .067) if i % 2 else LAMP
+    k.poly(pts, faces, HONEY, False)
+    k.over[start] = ink("ffd75b", .067)
+    # Keep the corolla forward of the hosta blades as the beds open.
+    if name == "Rose":
+        for p in k.v:
+            p.z += .115
+    k.lathe((0, 0, 0), [(0, -.09), (.145, .17 if name == "Rose" else .05)], GREENS[0], 6, Z)
     return k.build(name + ("Low" if low else ""), sharp=0)
 
 
-def blade(k, base, way, up, length, width, col, arch, rows=4, fold=.35):
+def blade(k, base, way, up, length, width, col, arch, rows=4, fold=.35, twist=0):
     """An arching leaf with a creased midrib and a pointed tip."""
     side = way.cross(UP).normalized()
     start, pts, cols, faces = k.mark(), [], [], []
@@ -217,15 +250,27 @@ def blade(k, base, way, up, length, width, col, arch, rows=4, fold=.35):
         p = base + way * length * (.30 * t + .70 * t * t) + UP * up * (t * (1 + arch) - arch * t ** 2.4)
         lift = UP * w * fold
         c = mix(shade(col, .58), shade(col, 1.10), t * 1.25)
-        pts += [p - side * w + lift, p, p + side * w + lift]
-        cols += [c, shade(c, .84), shade(c, 1.09)]
+        if twist:
+            # A slight corkscrew exposes the pale margins on the hostas.
+            p += side * (twist * width * t * t)
+            across = side * w + UP * (twist * w * t)
+            edge = mix(c, ink("dbeb80"), (.45 if width > .10 else .17) * t)
+            pts += [p - across + lift, p, p + across + lift]
+            cols += [edge, shade(c, .73), shade(edge, 1.08)]
+        else:
+            pts += [p - side * w + lift, p, p + side * w + lift]
+            cols += [c, shade(c, .84), shade(c, 1.09)]
         if i:
             a = i * 3 - 3
             faces += [(a, a + 1, a + 4, a + 3), (a + 1, a + 2, a + 5, a + 4)]
-    pts.append(base + way * length + UP * up)
+    pts.append(base + way * length + UP * up + side * (twist * width))
     cols.append(shade(col, 1.24))
     a = rows * 3 - 3
     faces += [(a, a + 1, a + 3), (a + 1, a + 2, a + 3)]
+    if twist:
+        # Veins meet at a single point beneath the soil line.
+        pts, cols = [pts[1]] + pts[3:], [cols[1]] + cols[3:]
+        faces = [(0, 2, 1), (0, 3, 2)] + [tuple(i - 2 for i in f) for f in faces[2:]]
     k.poly(pts, faces, col)
     for i, c in enumerate(cols):
         k.over[start + i] = c
@@ -240,11 +285,15 @@ def fronds(variant, low):
         d = V((cos(a), 0, sin(a)))
         s = (i % 4) / 3
         if variant == 0:
-            blade(k, d * .03, d, .96 - .60 * s, .30 + .36 * s, .075 + .012 * (i % 3), GREENS[i % 4], .35 + .75 * s,
-                  2 if low else 4)
+            blade(k, d * .03, d, .745 - .385 * s, .30 + .36 * s, .075 + .012 * (i % 3), GREENS[i % 4], .35 + .75 * s,
+                  2 if low else 4, twist=.68 * cos(a * 2))
         else:
             blade(k, d * .02, d, .74 - .50 * s, .34 + .28 * s, .135 - .02 * (i % 2), GREENS[(i + 1) % 4],
-                  .55 + .75 * s, 2 if low else 4, .28)
+                  .55 + .75 * s, 2 if low else 4, .28, twist=.80 * cos(a * 2))
+    # Narrow upright shoots behind the blooms. Keep taller leaves close to
+    # the root axis, where they cannot reach through the outer petals.
+    for sign in (-1, 1):
+        blade(k, V(), X * sign, .99 + .06 * sign, .057, .047, GREENS[3], .16, 2, twist=sign * .38)
     return k.build(f"Fronds{variant}" + ("Low" if low else ""), sharp=0)
 
 
@@ -290,22 +339,33 @@ def lantern(low):
     k = Paint()
     seg = 8 if low else 12
     glass = [(.108, .072), (.136, .17), (.142, .26), (.128, .372)]
-    k.turned((0, 0, 0), [(.160, 0, BRONZE), (.166, .024, GOLD), (.150, .048, GOLD), (.112, .062, BRONZE),
+    k.turned((0, 0, 0), [(.160, 0, BRONZE), (.166, .024, GOLD), (.150, .048, DEEP), (.112, .062, EDGE),
                          (.106, .076, BRONZE)], seg)
     start = k.mark()
     k.lathe((0, 0, 0), glass, LAMP, seg)
     k.tint(start, lambda p: mix(LAMP, HONEY, abs(p.y - .22) / .16))
-    cap = [(.126, .366, GOLD), (.196, .374, GOLD), (.204, .392, JADE), (.150, .437, MALACHITE),
-           (.062, .488, GOLD), (.026, .505, GOLD), (.040, .530, GOLD), (.0, .570, GOLD)]
+    cap = [(.126, .366, BRONZE), (.196, .374, EDGE), (.204, .392, DEEP), (.144, .417, JADE),
+           (.062, .488, EDGE), (.026, .505, GOLD), (.040, .530, GOLD), (.0, .570, GOLD)]
+    # Raised gilded ribs divide the bell roof into six enamel leaves.
+    start = k.mark()
     k.turned((0, 0, 0), cap, seg)
-    glazing(k, glass if not low else [glass[0], glass[2], glass[3]], seg, 4 if low else 6, .009, .004)
+    for i in range(seg):
+        for j in (2, 3, 4):
+            if i % 2:
+                k.v[start + j * seg + i].y += .013 if j == 3 else -.005
+            elif not low and j == 3:
+                k.over[start + j * seg + i] = MALACHITE
+        if not low and not i % 2:
+            d = (k.v[start + 2 * seg + i] - UP * cap[2][1]).normalized()
+            k.tube([d * (r + .002) + UP * (y + .003) for r, y, _ in cap[2:5]], .006, GOLD, 3, caps=False)
+    glazing(k, [glass[0], glass[2], glass[3]], seg, 4 if low else 6, .009, .009)
     return k.build("Gaslights" + ("Low" if low else ""), sharp=50)
 
 
 def globe(low):
     k = Paint()
-    seg = 10 if low else 14
-    rows = 5 if low else 7
+    seg = 10 if low else 12
+    rows = 5 if low else 6
     # Glass sphere centred at -0.02, cap and hanging stem above it.
     k.turned((0, 0, 0), [(0, -.236, GOLD), (.022, -.222, GOLD), (.014, -.206, GOLD), (.052, -.194, BRONZE),
                          (.058, -.180, BRONZE)], seg)
@@ -319,7 +379,9 @@ def globe(low):
     k.turned((0, 0, 0), [(.108, .136, GOLD), (.140, .142, EDGE), (.144, .156, JADE), (.112, .186, MALACHITE),
                          (.050, .212, GOLD), (.036, .228, GOLD), (.036, .290, BRONZE), (0, .290, BRONZE)], seg)
     if not low:
-        glazing(k, ball, seg, 7, .0055, .003)
+        glazing(k, ball, seg, 6, .006, .003)
+        k.turned((0, 0, 0), [(.194, -.011, GOLD), (.208, -.003, DEEP),
+                              (.208, .015, EDGE), (.194, .022, GOLD)], seg)
     return k.build("PendantLamps" + ("Low" if low else ""), sharp=50)
 
 

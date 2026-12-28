@@ -72,5 +72,5 @@ func _probe() -> void:
 	var normal := _aim_case(base.path_join("normal"),false)
 	await process_frame
 	t.check(_aim_case(base.path_join("low"),true)==normal,"preset-independent collection")
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)

@@ -27,7 +27,7 @@ func _hints() -> void:
 	for stage in [6,7]:
 		_gate_example(stage)
 		await process_frame
-	await create_timer(0.3).timeout
+	await Fixture.drain_audio(self, 0.3)
 	t.finish(self)
 
 func _sample(stage: int, rank: int) -> Tour:

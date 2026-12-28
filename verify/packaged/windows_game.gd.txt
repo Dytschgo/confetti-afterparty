@@ -1,0 +1,235 @@
+extends Node
+## External autoload for scripts/verify_windows_game.py. Keep this as plain
+## text. The release template runs its own main scene and handles every key.
+
+const TRAIN := "phantom_express"
+const BOUND := ["", TRAIN, ""]
+var phase := OS.get_cmdline_user_args()[-1]
+var rendered := "--rendered" in OS.get_cmdline_user_args()
+var fresh := phase == "fresh"
+var first := {}
+
+
+func _ready() -> void:
+	if rendered:
+		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH, true)
+		RenderingServer.frame_post_draw.connect(_drawn)
+	_run.call_deferred()
+
+
+func _landmark(game) -> String:
+	if fresh and game.mode == "title":
+		return "title"
+	if fresh and game.mode == "shop" and game.pages.shop._tree_open and game.pages.shop._tree.slots[1].id == TRAIN:
+		return "skills"
+	if not fresh and game.mode == "play" and game.started:
+		return "lobby" if game.journey.kit.belt.ready(TRAIN) else "express"
+	return ""
+
+
+## Observe the first picture of each state, even when the key is still down.
+func _drawn() -> void:
+	if not (DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS)
+			and DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH)
+			and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE):
+		_check(false, "window isolation lost")
+		return
+	var game = get_tree().current_scene
+	var label := _landmark(game) if game else ""
+	if label and not first.has(label):
+		first[label] = Engine.get_frames_drawn()
+		_capture(label + "-first")
+
+
+func _capture(label: String) -> bool:
+	var image := get_viewport().get_texture().get_image()
+	if not image or image.is_empty() or image.get_size() != Vector2i(1280, 720):
+		return _check(false, "expected 1280x720 framebuffer for " + label)
+	var colors := {}
+	for y in range(20, 720, 40):
+		for x in range(20, 1280, 40):
+			colors[image.get_pixel(x, y).to_rgba32()] = true
+	var path := OS.get_executable_path().get_base_dir().path_join(label + ".png")
+	return _check(colors.size() >= 32 and image.save_png(path) == OK,
+			"%s 1280x720 frame %d, %d sampled colors" % [label, Engine.get_frames_drawn(), colors.size()])
+
+
+func _settled(label: String) -> bool:
+	await RenderingServer.frame_post_draw
+	if _landmark(get_tree().current_scene) != label or first.get(label, INF) >= Engine.get_frames_drawn():
+		return _check(false, "missing distinct frames for " + label)
+	return _capture(label + "-settled")
+
+
+func _check(ok: bool, description: String) -> bool:
+	print("PACK ", "ok " if ok else "FAIL ", description)
+	if not ok:
+		get_tree().quit(1)
+	return ok
+
+
+func _tap(code: Key) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.physical_keycode = code
+		event.pressed = down
+		Input.parse_input_event(event)
+		await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func _focused(name_id: String) -> bool:
+	var button := get_viewport().gui_get_focus_owner() as BaseButton
+	return button and button.name == name_id and button.is_visible_in_tree() and not button.disabled
+
+
+func _art(tree) -> bool:
+	for id: String in tree.nodes:
+		if id == "find":
+			continue
+		var picture: Texture2D = tree.nodes[id].Glow.art(id)
+		if not picture or picture.resource_path != "res://ui/art/skill_" + id + ".png" \
+				or picture.get_size() != Vector2(256, 256):
+			print("PACK missing medallion ", id)
+			return false
+	var wake: Texture2D = tree.detail._wake
+	return tree.nodes.size() == 13 and wake and wake.resource_path == "res://ui/art/wake_train.png" \
+			and wake.get_size() == Vector2(432, 204)
+
+
+func _run() -> void:
+	var home := OS.get_executable_path().get_base_dir()
+	var save := home.path_join("save")
+	var display := "Windows" if rendered else "headless"
+	if not _check(OS.has_feature("release") and OS.has_feature("template") and DisplayServer.get_name() == display
+			and AudioServer.get_driver_name() == "Dummy" and OS.get_user_data_dir().begins_with(home.path_join(phase) + "/")
+			and FileAccess.file_exists("res://project.binary") and not FileAccess.file_exists("res://project.godot")
+			and not FileAccess.file_exists("res://scripts/verify_windows_game.py")
+			and not FileAccess.file_exists("res://verify/packaged/windows_game.gd.txt"), phase + " isolated Windows release pack"):
+		return
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var game = get_tree().current_scene
+	if not _check(game and game.mode == "title" and game.journey and game.journey.collection
+			and game.ledger.save_dir == save.path_join("collection06-v3"), "title uses the isolated Collection save"):
+		return
+	if rendered:
+		var driver := RenderingServer.get_current_rendering_driver_name()
+		var method := RenderingServer.get_current_rendering_method()
+		var gpu := RenderingServer.get_video_adapter_name()
+		if not _check(driver == "vulkan" and method == "forward_plus" and gpu != "" and get_window().size == Vector2i(1280, 720),
+				"%s %s %s, Godot %s" % [driver, method, gpu, Engine.get_version_info().string]):
+			return
+		# Wait for the shop to return focus and the last title letter to land.
+		var banner = game.ui._party
+		while not game.pages.menus or (not banner.still and banner._time < banner._letters.back().wait + 0.5):
+			await get_tree().process_frame
+		if not _check(game.scene_file_path == "res://main.tscn" and banner.is_visible_in_tree()
+				and ResourceLoader.has_cached("res://ui/art/title_party.jpg"),
+				game.scene_file_path + " with res://ui/art/title_party.jpg"):
+			return
+		if fresh and not await _settled("title"):
+			return
+	var resume: Button = game.ui.get_button("ResumeButton")
+	var title := "New game" if fresh else "Continue"
+	if not _check(resume and resume.disabled == fresh and _focused("StartButton" if fresh else "ResumeButton")
+			and get_viewport().gui_get_focus_owner().text == title, "title focuses " + title):
+		return
+	await _tap(KEY_ENTER)
+	var journey = game.journey
+	var kit = journey.kit
+	if not _check(game.mode == "play" and game.started and journey.current == 0 and kit.cash == 0 and kit.level("vacuum") == 0,
+			"Lobby by hand, $0"):
+		return
+	if fresh:
+		await _tap(KEY_F)
+		if not _check(not game.scan.visible and journey.skill_points() == 2 and kit.level("find") == 0
+				and kit.level(TRAIN) == 0 and kit.belt.equipped_ids() == ["", "", ""], "2 SP, empty belt, F still locked"):
+			return
+	elif rendered:
+		# Confirm that the restored slot stays visible through a HUD refresh.
+		for i in 5:
+			await RenderingServer.frame_post_draw
+			if not game.pages.bar.is_visible_in_tree() or "C ready" not in game.pages.bar.accessibility_name:
+				_check(false, "missing C on the resumed HUD")
+				return
+		if not await _settled("lobby"):
+			return
+	await _tap(KEY_B)
+	var shop = game.pages.shop
+	if not _check(game.mode == "shop" and shop and shop.is_visible_in_tree() and not shop._tree_open
+			and shop._heads().map(func(b): return b.text) == ["Upgrades", "Skill tree"], "B opens Supplies on Upgrades"):
+		return
+	await _tap(KEY_PAGEDOWN)
+	var tree = shop._tree
+	if not _check(tree and tree.is_visible_in_tree() and _focused("Node_find"), "Page Down opens Skill tree on Find"):
+		return
+	if fresh:
+		if not _check(shop._points.text == "2 SP" and tree.state("find") == "ready" and tree.state(TRAIN) == "locked", "Find gates the train"):
+			return
+		await _tap(KEY_ENTER)
+		if not _check(kit.level("find") == 1 and journey.skill_points() == 1 and shop._points.text == "1 SP"
+				and tree.state(TRAIN) == "ready", "Enter unlocks Find for 1 SP"):
+			return
+	await _tap(KEY_UP)
+	if not _check(_focused("Node_" + TRAIN) and tree.selected == TRAIN and tree.detail._title.text == "Juggernaut Express"
+			and _art(tree), "Up selects Juggernaut Express, 12 medallions and train backdrop loaded"):
+		return
+	if fresh:
+		await _tap(KEY_ENTER)
+		if not _check(kit.level(TRAIN) == 1 and kit.belt.equipped_ids() == [TRAIN, "", ""] and journey.skill_points() == 0
+				and tree.train_button.disabled and tree.train_button.text == "Need 2 more SP", "Enter unlocks the train on Q, cannot afford level 2"):
+			return
+		await _tap(KEY_ENTER)
+		if not _check(kit.level(TRAIN) == 1 and journey.skill_points() == 0, "another Enter cannot overdraw SP"):
+			return
+		await _tap(KEY_C)
+	if not _check(kit.belt.equipped_ids() == BOUND and tree.slots[1].id == TRAIN and tree.slots[1].key == "C"
+			and kit.level("find") == 1 and kit.level(TRAIN) == 1 and tree.detail._level.text == "Level 1 / 6"
+			and journey.skill_points() == 0 and shop._points.text == "0 SP" and kit.cash == 0, phase + " Find 1, train 1 on C, 0 SP, $0"):
+		return
+	if rendered and fresh:
+		while tree.modulate.a < 1.0 or tree.nodes[TRAIN]._spark > 0 or tree.slots[1]._pop > 0:
+			await get_tree().process_frame
+		if not await _settled("skills"):
+			return
+	await _tap(KEY_ESCAPE)
+	await _tap(KEY_ESCAPE)
+	while game.mode == "shop" and shop._closing:
+		await get_tree().process_frame
+	if not _check(game.mode == "play", "Esc twice returns to the Lobby"):
+		return
+	if not fresh:
+		await _tap(KEY_F)
+		if not _check(game.scan.visible and game.scan.multimesh.visible_instance_count > 0, "F marks paper after reload"):
+			return
+		var before: int = game.ledger.fields[0].left
+		await _tap(KEY_Q)
+		if not _check(game.ledger.fields[0].left == before and kit.count == 0 and kit.belt.ready(TRAIN), "Q is now empty"):
+			return
+		await _tap(KEY_C)
+		var taken: int = before - game.ledger.fields[0].left
+		if not _check(taken > 0 and kit.count == taken and not kit.belt.ready(TRAIN),
+				"C sweeps %d pieces into the bag and starts cooldown" % taken):
+			return
+		if rendered:
+			var script := load("res://game/campaign/skills/phantom_express_vfx.gd")
+			var effect = game.get_children().filter(func(n): return n.get_script() == script)
+			if not _check(effect.size() == 1, "live Juggernaut Express effect"):
+				return
+			var train = effect[0]
+			while is_instance_valid(train) and train.elapsed < train.duration * 0.4:
+				await get_tree().process_frame
+			var model := "res://assets/props/skills/skill_phantom_express.glb"
+			if not _check(is_instance_valid(train) and train._train.is_visible_in_tree()
+					and train._train.scene_file_path == model, "active " + model) \
+					or not await _settled("express"):
+				return
+	await _tap(KEY_ESCAPE)
+	await _tap(KEY_UP)
+	if not _check(game.mode == "pause" and _focused("QuitButton"), "Esc, Up selects Quit game"):
+		return
+	await _tap(KEY_ENTER)
+	if _check(game.closing and not game.dirty, "Quit game saved and began shutdown"):
+		print("PACK PASS ", phase)

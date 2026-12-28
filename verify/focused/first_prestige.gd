@@ -148,5 +148,5 @@ func _prove() -> void:
 			and g.tour.cash==0 and g.tour.motor==0 and g.tour.bin==0 and g.tour.upgrades==gear and gear.values().min()==1
 			and g.field.live_count==3000000,"reload promotion, medal, fresh field and all six workshop fittings")
 		g.free()
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)

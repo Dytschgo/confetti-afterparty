@@ -3,6 +3,7 @@ extends SceneTree
 ## fixture constructs a field in memory without opening a campaign profile.
 const Fixture = preload("res://verify/focused/fixture.gd")
 const Pavilion = preload("res://game/scale/maps/orbital/layout.gd")
+const Scope = preload("res://game/scale/activities/orbital_scope.gd")
 const Plan = preload("res://game/campaign/hall_plan.gd")
 const Field = preload("res://game/scale/field.gd")
 const Station = preload("res://game/scale/service_station.gd")
@@ -29,7 +30,7 @@ func _run() -> void:
 	_routes(floor_area)
 	_paper(field)
 	for low in [false,true]:
-		_geometry(floor_area,low)
+		await _geometry(floor_area,low)
 	t.finish(self)
 
 func _walk(area: Plan.Surface, stops: Array[Vector2]) -> bool:
@@ -133,6 +134,15 @@ func _geometry(area: Plan.Surface, low: bool) -> void:
 	var scene := Pavilion.new()
 	root.add_child(scene)
 	scene.build(low,true)
+	await process_frame # Label3D lays out its text after entering the tree.
+	var plaques := scene.find_children("*","Label3D",true,false)
+	for i in Scope.TITLES.size():
+		var title: String = Scope.TITLES[i]
+		t.check(plaques.any(func(plate: Label3D):
+			var size := plate.get_aabb().size
+			return plate.position.is_equal_approx(area.targets[i]) and plate.text.replace("\n"," ") == title.to_upper() \
+				and size.x > 0 and size.x <= 1.03 and size.y <= 0.36),
+			title+" fits the frame at its own playable lectern")
 	var deck := scene.get_node("CelestialPaving") as MeshInstance3D
 	var vertices := deck.mesh.get_faces()
 	var surface := 0.0

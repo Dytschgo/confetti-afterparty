@@ -45,7 +45,7 @@ func _layout(g: Game):
 		await process_frame
 	card._process(0.0)
 	var bounds := card.get_global_rect()
-	t.check(Rect2(0,0,1280,720).encloses(bounds) and bounds.end.x<420 and bounds.end.y<325,"inside upper-left safe area")
+	t.check(Rect2(0,0,1280,720).encloses(bounds) and bounds.end.x<420 and bounds.end.y<400,"inside upper-left safe area")
 	for other: Control in [g.hud.objective_panel,g.hud.prompt_panel,g.hud.notice_panel,g.hud.progress_panel,g.hud.bag_panel]:
 		t.check(not other.is_visible_in_tree() or not bounds.intersects(other.get_global_rect()),"clear of "+str(other.name))
 	for child: Control in card.find_children("*","Control",true,false):

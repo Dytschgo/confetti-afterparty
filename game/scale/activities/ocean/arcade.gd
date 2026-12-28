@@ -11,6 +11,7 @@ var game: Trials
 var screen := Scope.new()
 var _view: Stage
 var _down := {}
+var _mouse_lane := 0.0
 var _reported := false
 var _last_score := 0
 
@@ -26,6 +27,20 @@ func setup(site: int, replay: bool, low: bool, reduced: bool, room: Node3D = nul
 	screen.setup(game, replay)
 
 func handle(event: InputEvent) -> bool:
+	if game.site == Trials.Site.ISLAND and not game.won:
+		if event is InputEventMouseButton:
+			# Separate holds so releasing the mouse never lifts a held key.
+			if event.pressed:
+				if event.button_index == MOUSE_BUTTON_MIDDLE:
+					game.boost()
+				elif event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+					_down[-event.button_index] = true
+					if event.button_index == MOUSE_BUTTON_LEFT:
+						_mouse_lane = game.boat_x
+			else:
+				_down.erase(-event.button_index)
+		elif event is InputEventMouseMotion and _down.has(-MOUSE_BUTTON_LEFT):
+			_mouse_lane = clampf(_mouse_lane + event.relative.x * 0.04, -Trials.CHANNEL, Trials.CHANNEL)
 	if not event is InputEventKey:
 		return false
 	if event.echo:
@@ -67,6 +82,14 @@ func _held(primary: Key, alternate: Key) -> int:
 func advance(delta: float) -> bool:
 	var axis := Vector2(_held(KEY_D, KEY_RIGHT) - _held(KEY_A, KEY_LEFT),
 		_held(KEY_W, KEY_UP) - _held(KEY_S, KEY_DOWN))
+	if _down.has(-MOUSE_BUTTON_LEFT):
+		if axis.x == 0.0:
+			axis.x = clampf((_mouse_lane - game.boat_x) / 2.4, -1.0, 1.0)
+		else:
+			_mouse_lane = game.boat_x
+		axis.y = 1.0
+	if game.site == Trials.Site.ISLAND and (_down.has(-MOUSE_BUTTON_RIGHT) or _held(KEY_S, KEY_DOWN)):
+		axis.y = -1.0
 	var misses := game.misses
 	game.advance(delta, axis)
 	if game.site == Trials.Site.ISLAND and game.misses != misses:

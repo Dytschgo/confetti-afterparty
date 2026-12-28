@@ -1,13 +1,18 @@
 extends SceneTree
 ## How long the Ember Foundry takes a steady player: walks to the nearest
 ## big heap, turns at a human rate, holds the vacuum, unloads when full.
-## The same bot on the old floor (--old: everything lies there from the start)
-## gives the scale. Uses the hall's own sweep, deliveries, bag and sale.
+## --old puts all paper down at once. Both floors use the same Collection
+## loadout and the hall's own sweep, deliveries, bag and sale.
 ##   godot --headless --audio-driver Dummy --script res://verify/focused/foundry_pace.gd -- \
 ##     --save-dir=<new dir> [--old] [--ride] [--motor=11]
 const Fixture = preload("res://verify/focused/fixture.gd")
 const Journey = preload("res://game/campaign/journey.gd")
+const Staged = preload("res://verify/fixtures/staged_skills.gd")
 const Hall = preload("res://game/scale/grand_tour.gd")
+# As in Training.migrate, the old tier VI Overdrive and Magnet become
+# rank II. Their four prerequisites also unlock Time Warp automatically.
+const BUILD := {"phantom_express":3,"typhoon_drones":3,"prism_ricochet":3,"chrono_singularity":3,
+	"overdrive":2,"magnet":2}
 const STEP := 1.0/20.0
 const TURN := 2.6
 var t := Fixture.new("foundry-pace")
@@ -23,31 +28,60 @@ var shun := {}
 var _key := Vector2i.ZERO
 
 func _initialize() -> void:
-	if DisplayServer.get_name() != "headless" or AudioServer.get_driver_name() != "Dummy":
+	if DisplayServer.get_name() != "headless" or AudioServer.get_driver_name() != "Dummy" \
+			or not Fixture.isolated_path(Fixture.arg("save-dir")):
 		quit(2)
 		return
 	_run.call_deferred()
 
-func _run() -> void:
-	var profile = load("res://game/campaign.gd").new()
-	profile.open(Fixture.arg("save-dir"),true)
-	var hotel = load("res://game/ledger.gd").new()
+## Training saves checkpoints. Reject a reused profile before opening it.
+static func create_save_dir(path: String) -> bool:
+	return path.is_absolute_path() and "://" not in path and not DirAccess.dir_exists_absolute(path) \
+			and not FileAccess.file_exists(path) and DirAccess.make_dir_recursive_absolute(path) == OK
+
+## Foundry, Express and Aurora skip straight to a hall.
+static func fresh_journey(path: String) -> Journey:
+	if not create_save_dir(path):
+		return null
+	var profile := Journey.Campaign.new()
+	profile.open(path,true)
+	var hotel := Journey.Ledger.new()
 	hotel.setup(4819,profile.hotel_path)
 	profile.check_hotel(hotel)
 	var j := Journey.new()
 	j.collection = true
-	j.open(profile,hotel)
-	j.begin()
+	if not j.open(profile,hotel) or not j.begin():
+		return null
 	j.visited = 2047
 	j.kit.cash = 475000000
-	var motor := int(Fixture.arg("motor")) if Fixture.arg("motor") else 11
-	# Everything the shop sells, as in both reviewed saves.
-	for item: Array in [["vacuum",1],["motor",motor],["bag",13],["pull",6],["speed",6],["wide",6],["walk",6],
-			["sprint",6],["overdrive",6],["magnet",6],["find",6],["empty",6]]:
-		for i: int in item[1]:
-			j.kit.buy(item[0])
 	hotel.settings.low_graphics = true
 	hotel.settings.volume = 0.0
+	return j
+
+## Express uses the same reviewed equipment and never casts Q, C or X either.
+static func stage(path: String, motor: String) -> Journey:
+	if not motor.is_valid_int() or int(motor) < 0:
+		printerr("Invalid --motor=",motor)
+		return null
+	var j := fresh_journey(path)
+	if not j:
+		return null
+	var gear := {"vacuum":1,"motor":int(motor),"bag":13,"pull":6,"speed":6,"wide":6,"walk":6,"sprint":6,"empty":6}
+	if not Staged.equipment(j,gear) or not Staged.prepare(j,BUILD):
+		return null
+	for slot in 3:
+		if not j.fit_skill("",slot):
+			return null
+	return j
+
+func _run() -> void:
+	var j := stage(Fixture.arg("save-dir"),Fixture.arg("motor","11"))
+	if not j:
+		printerr("Could not prepare Foundry loadout. A new absolute --save-dir is required.")
+		quit(1)
+		return
+	var motor := j.kit.level("motor")
+	print("PACE Foundry motor=%d SP=%d ranks=%s" % [motor,j.skill_rewards().spent,j.kit.belt.training])
 	j._select(8)
 	set_meta("journey_session",j)
 	hall = Hall.new()

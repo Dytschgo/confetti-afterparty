@@ -55,7 +55,7 @@ def _arg(flag, default=None):
 
 
 OUT_DIR = Path(_arg("--out", str(ROOT / "game" / "factory" / "boss" / "assets"))).resolve()
-RENDER_DIR = _arg("--render")
+RENDER_DIR = Path(_arg("--render")).resolve() if _arg("--render") else None
 VERIFY = "--verify" in ARGS
 NAME = "cleaner_avatar"
 
@@ -859,10 +859,10 @@ def build_head():
     # Sculpt the broad cheek plane, recessed sockets, bridge, alae and muzzle
     # into the skin itself, keeping a continuous silhouette in profile.
     profile = catmull([(1.546,.019,.084,-.043),(1.555,.045,.099,.001),
-                       (1.58,.066,.108,.045),(1.612,.077,.109,.075),
-                       (1.645,.084,.106,.092),(1.682,.086,.101,.097),
-                       (1.717,.09,.102,.093),(1.747,.082,.094,.083),
-                       (1.778,.053,.064,.051),(1.79,.019,.025,.02)],5)
+                       (1.58,.068,.108,.045),(1.612,.081,.109,.075),
+                       (1.645,.088,.106,.097),(1.682,.089,.101,.104),
+                       (1.717,.09,.102,.103),(1.747,.082,.094,.093),
+                       (1.778,.053,.064,.065),(1.79,.019,.025,.02)],5)
 
     def gaussian(x,y,w,h):
         return math.exp(-((x/w)**2+(y/h)**2))
@@ -871,7 +871,7 @@ def build_head():
         w,f,b = sample(profile,y)
         a = abs(x)
         z = f*max(0,1-(a/w)**2.32)**.431
-        z += (.008*gaussian(a-.047,y-1.646,.028,.022)
+        z += (.011*gaussian(a-.047,y-1.646,.028,.022)
               -.009*gaussian(a-.035,y-1.673,.024,.014)
               +.006*gaussian(a-.035,y-1.696,.032,.01)
               +.016*gaussian(x,y-1.66,.012,.042)
@@ -883,7 +883,8 @@ def build_head():
         return Vector((x,y,-z-lift))
 
     rings = []
-    for y,w,f,b in profile:
+    # Save the fine spacing for the features. The dome under the cap is hidden.
+    for y,w,f,b in profile[:31]+profile[32::3]+[profile[-1]]:
         row = []
         for i in range(48):
             t = tau*i/48
@@ -933,9 +934,9 @@ def build_head():
     # a defined root and a ridge catching light along its curl.
     hair = Mesh()
     rng = random.Random(1907)
-    hair.ellipsoid((0,1.688,.029),(.094,.105,.084),HAIR,20,12)
-    for j,(count,height,spread,rad) in enumerate(((10,1.616,1.18,.078),
-            (13,1.649,1.47,.095),(15,1.676,2.04,.097),(14,1.696,2.02,.092))):
+    hair.ellipsoid((0,1.688,.032),(.097,.105,.091),HAIR,18,10)
+    for j,(count,height,spread,rad) in enumerate(((10,1.616,1.18,.088),
+            (13,1.649,1.40,.104),(15,1.676,2.04,.105),(14,1.696,2.02,.099))):
         for k in range(count):
             a = spread*(2*k/(count-1)-1)+rng.uniform(-.049,.049)
             n = Vector((sin(a),0,cos(a)))
@@ -957,8 +958,10 @@ def build_head():
                      taper=lambda t:.17+.83*sin(t*pi))
     # Compress roots into the band. The exposed curls fan out below its rim.
     def tuck(x,y,z):
-        f = min(1,max(0,(y-1.674)/.035))
-        return x*(1-.165*f),y,z*(1-.165*f)
+        # Follow the sloping hatband round the nape, and clear the ear rims.
+        f = min(1,max(0,(y-1.67+.106*z)/.031))
+        ear = gaussian(abs(x)-.10,y-1.648,.032,.023)*gaussian(z,0,.027,1.)
+        return x*(1-.25*f-.23*ear),y,z*(1-.28*f)
     hair.v = [tuck(*v) for v in hair.v]
     emit("HairMesh",hair,"Head",sharp=62)
 
@@ -975,10 +978,16 @@ def build_head():
     band = [crown(*p) for p in ((.104,1.701,.012),(.108,1.705,.012),
             (.108,1.745,.014,.0008),(.112,1.762,.016))]
     cap.loft(band,EDGE,True,True)
-    top = [crown(*p) for p in ((.107,1.751,.014),(.116,1.756,.018,.0014),
-           (.121,1.765,.019),(.12,1.777,.021),(.111,1.791,.026),
-           (.091,1.809,.025),(.056,1.825,.016),(.023,1.838,.006))]
+    # A softly sprung crown, with six shaped wool sections meeting at the button.
+    # Keep the rear silhouette round from Nick's over-the-shoulder camera.
+    top = [crown(*p) for p in ((.107,1.751,.014),(.117,1.756,.017,.0014),
+           (.124,1.765,.018),(.126,1.776,.019),(.124,1.790,.019),
+           (.116,1.806,.017),(.102,1.821,.015),(.084,1.833,.012),
+           (.061,1.842,.008),(.034,1.847,.004),(.009,1.849,.001))]
     cap.loft(top,"NK_Cap",True,True)
+    for i in (3,10,17,23,30,37):
+        line(cap,[ring[i] for ring in top[2:]],.00165,LAPEL,4)
+    turned(cap,(0,1.849,-.005),Y,[(-.003,.009),(.001,.010),(.004,.007),(.005,.004)],BRASS,12)
     for row,r,mat in ((band[1],.0026,THREAD),(top[2],.0026,LAPEL),(band[2],.0019,BRASS)):
         line(cap,row,r,mat,5,True)
     rows = []
@@ -988,7 +997,7 @@ def build_head():
         for i in range(25):
             a = 1.39*(i/12-1)
             w = .099+(.007+.051*cos(a)**2)*t
-            row.append((w*sin(a),1.713+.013*cos(a)-.012*t-.005*t*t,-.006-w*1.09*cos(a)))
+            row.append((w*sin(a),1.716+.013*cos(a)-.008*t-.004*t*t,-.006-w*1.09*cos(a)))
         rows.append(row)
     cap.sheet(rows,.005,"NK_CapPeak")
     line(cap,rows[-1],.0026,IRON)

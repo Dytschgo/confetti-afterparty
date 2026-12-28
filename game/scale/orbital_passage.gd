@@ -4,6 +4,7 @@ extends Node3D
 const TITLE := "Orrery Annex"
 const CLUE := "Clear three star labs"
 const REWARD_NAME := "Gravity Lens"
+const Trials = preload("res://game/scale/orrery_trials.gd")
 const LENS := preload("res://assets/props/rebuild/hotel_gravity_lens.glb")
 
 const INK := Color("171b37")
@@ -81,7 +82,7 @@ func setup(low: bool, instruments := false) -> void:
 	_finish.roughness = 0.55
 	_begin()
 	_gallery()
-	_labs()
+	_labs(instruments)
 	_mount("StarLabs")
 	_begin()
 	# The centre spindle is high enough to clear the Lens and the camera.
@@ -246,7 +247,9 @@ func _guard(a: Vector3, b: Vector3, ink: Color) -> void:
 	_beam(a+Vector3.UP*0.81,b+Vector3.UP*0.81,0.075,ink)
 	_beam(a+Vector3.UP*0.39,b+Vector3.UP*0.39,0.035,FRAME)
 
-func _labs() -> void:
+func _labs(instruments: bool) -> void:
+	# The maintenance route labels the exhibits, the playable annex names the games.
+	var names := Trials.NAMES if instruments else ["Ice Belt", "Eclipse", "Twins"]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 349729
 	for face in 4:
@@ -285,7 +288,9 @@ func _labs() -> void:
 		_box(centre+Vector3.UP*1.83,Vector3(3.63,0.62,0.13),INK,axes)
 		for y in [1.53,2.13]:
 			_box(centre+Vector3.UP*y,Vector3(3.7,0.039,0.15),dye,axes)
-		_label(["02   ECLIPSE","01   ICE BELT","","03   TWINS"][face],centre+Vector3.UP*1.83+axes.z*0.08,axes,dye)
+		var site := 0 if face==1 else (1 if face==0 else 2)
+		var plate := "%02d   %s" % [site+1,names[site].to_upper()]
+		_label(plate,centre+Vector3.UP*1.83+axes.z*0.08,axes,dye)
 		_ring(centre,1.29,0.056,GOLD,axes*Basis(Vector3.RIGHT,PI/2))
 		for i in 16:
 			var spoke := axes*Basis(Vector3.BACK,i*TAU/16.0)
@@ -294,7 +299,6 @@ func _labs() -> void:
 			_orb(centre,0.74,[GOLD,CORAL,MILK,CORAL,GOLD])
 		elif face==1:
 			_orb(centre,0.63,[FRAME,CYAN,IRIS,MILK,IRIS,CYAN])
-		var site := 0 if face==1 else (1 if face==0 else 2)
 		_workstation(site,centre,axes,dye)
 		_instrument(site,centre,axes,dye)
 	_box(Vector3(0,7.2,-5.5),Vector3(19.5,0.2,16.92),INK)

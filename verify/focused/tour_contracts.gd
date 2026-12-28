@@ -29,7 +29,7 @@ func _run() -> void:
 		_late_promotion(stage)
 		await process_frame
 	# Let the Dummy mixer release one-shot audio before tearing down the tree.
-	await create_timer(0.3).timeout
+	await Fixture.drain_audio(self, 0.3)
 	t.finish(self)
 
 func _room(path: String) -> Game:
@@ -155,7 +155,7 @@ func _station_and_travel(version: int) -> void:
 	g.eye.position = Vector3(0, 1.64, 8)
 	_key(g, KEY_B)
 	t.check(g.shopping and g.commentator.playing and not g.commentator.stream_paused, "Supplies lets the introduction finish")
-	g._workbench("bag")
+	g._workbench()
 	t.check(g.commentator.stream == clip and not g.commentator.stream_paused, "refresh preserves the playing stream")
 	_key(g, KEY_B)
 	var intro_path := g.origin_path

@@ -3,6 +3,7 @@ extends "res://ui/deco_scope.gd"
 ## Lighthouse Island shares the Deco safe area and keycaps with the terminal.
 const Trials = preload("trials.gd")
 const Metal = preload("res://ui/ui_theme.gd")
+const Pictures := preload("res://ui/shows/ocean.gd")
 const INK := Color("072236f5")
 const STEEL := Color("48697a")
 const MILK := Color("fff2d9")
@@ -20,9 +21,9 @@ const AIM := [
 	"Race the rival cutters to Lighthouse Island"
 ]
 const KEYS := [
-	"A / Click  Sun   ·   W / M-Click  Sail   ·   D / R-Click  Anchor   ·   Scroll  Turn lever",
+	"A / Click  Sun   ·   W / M-Click  Sail   ·   D / R-Click  Anchor",
 	"WASD  Move crane   ·   Space / Click  Lower",
-	"W  Throttle   ·   A / D  Steer   ·   Space / Shift  Boost   ·   S  Brake"
+	"WASD / Drag  Drive   ·   Space / M-Click  Boost   ·   S / R-Click  Brake"
 ]
 const DONE := ["All six cases dispatched", "Shortcut open", "Lighthouse Island reached"]
 var _title := Metal.font(700, false, 1)
@@ -38,6 +39,7 @@ var _result := ""
 var _anim_time := 0.0
 var _wind_phase := 0.0
 var _last_knots := -1
+var _race_log := ""
 
 func result(message: String) -> void:
 	_result = message
@@ -46,6 +48,7 @@ func result(message: String) -> void:
 func setup(trial: Trials, replay: bool) -> void:
 	_game = trial
 	_replay = replay
+	_deco_still = trial.reduced
 	set_process(trial.site == Trials.Site.ISLAND)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -67,7 +70,7 @@ func refresh() -> void:
 	if g.won:
 		_accent = GREEN
 		message = _result if not _result.is_empty() else (("Replay complete   ·   " + DONE[g.site]) if _replay else DONE[g.site])
-		_action = "E / Enter  Return to Ocean Terminal"
+		_action = "E / Enter  Return"
 	elif g.feedback_left > 0.0:
 		message = g.feedback
 		_accent = CORAL if g.warning else GREEN
@@ -76,18 +79,22 @@ func refresh() -> void:
 			Trials.Site.DEPARTURES: message = _sorter()
 			Trials.Site.FREIGHT: message = _crane()
 			Trials.Site.ISLAND: message = _pilot()
-	# At reduced motion there is no animation clock to repaint speed changes
-	# between two identical distance/boost announcements.
-	if g.site == Trials.Site.ISLAND and g.reduced and _last_knots != _knots():
+	var log_changed := false
+	if g.site == Trials.Site.ISLAND:
+		var log_line := g.race_status() if g.won else "%s  ·  %s" % [Trials.PLACES[g.place()], g.race_gap()]
+		log_changed = log_line != _race_log or (g.reduced and _last_knots != _knots())
+		_race_log = log_line
 		_last_knots = _knots()
-		queue_redraw()
-	if _status == message and old == _accent and _score == g.score:
+	# The cue moves on its own, whether or not the words change.
+	queue_redraw()
+	if not log_changed and _status == message and old == _accent and _score == g.score:
 		return
 	_status = message
 	_score = g.score
 	accessibility_name = "%s. %s. %d of %d. %s. %s. %sEscape to leave." % [
 		Trials.NAMES[g.site], AIM[g.site], _score, g.goal(), _status, _action, "" if g.won else "R to retry. "]
-	queue_redraw()
+	if g.site == Trials.Site.ISLAND:
+		accessibility_name += " " + _race_log
 
 func _sorter() -> String:
 	var g := _game
@@ -124,18 +131,11 @@ func _crane() -> String:
 
 func _pilot() -> String:
 	var g := _game
-	var course := "On course"
+	if g.speed == 0.0:
+		return "Hold W or drag to launch   ·   Gate centres, rings and wakes refill boost"
 	if g.in_channel():
 		_accent = GREEN
-	else:
-		course = "Steer left" if g.next_pair().x < g.boat_x else "Steer right"
-	if g.speed == 0.0:
-		course = "Hold W to set off   ·   " + course
-	var race := g.race_status() if g.has_method("race_status") else ""
-	if not race.is_empty():
-		return "%s   ·   %s" % [race, course]
-	var mark := "the arch" if g.score in Trials.ARCHES else "the buoys"
-	return "%s   ·   %d m to %s" % [course, ceili(g.next_pair().y - g.distance), mark]
+	return g.race_status()
 
 func _draw() -> void:
 	if not _game or size.x <= 0.0 or size.y <= 0.0:
@@ -145,13 +145,47 @@ func _draw() -> void:
 		_draw_island()
 		return
 	var badge := deco_badge(index, Trials.NAMES[index].to_upper(), STEEL.lightened(0.35), _replay, GOLD)
-	var exits := deco_exits("Esc  Leave" if _game.won else "R  Retry   ·   Esc  Leave", STEEL.lightened(0.35))
+	var exits := deco_exits("Esc  Leave" if _game.won else "H  How to   ·   R  Retry   ·   Esc  Leave", STEEL.lightened(0.35))
 	var count := _game.goal()
 	var fill := 1.0 if _game.won else float(_score) / float(maxi(1, count))
-	deco_header(badge.end.x, exits.position.x, AIM[index], count, fill, GREEN,
-		"%d / %d" % [_score, count], MILK, STEEL.lightened(0.35))
+	deco_progress(badge.end.x, exits.position.x, ["case", "crate"][index], _score, count, fill, GREEN, STEEL.lightened(0.35))
 	var strip := deco_controls(_action, _accent)
-	deco_status(_status, _accent, strip.position.y, 21)
+	if _game.won:
+		deco_won(_result, strip.position.y)
+	elif index == Trials.Site.DEPARTURES:
+		_cue_sorter(strip.position.y)
+	else:
+		_cue_crane(strip.position.y)
+
+
+## 1 while a success is shown, -1 while a mistake is, 0 in between.
+func _verdict() -> int:
+	if _game.feedback_left <= 0.0 or _game.feedback.begins_with("Ready"):
+		return 0
+	return -1 if _game.warning else 1
+
+
+## The sign on the case and the key of its chute.
+func _cue_sorter(above: float) -> void:
+	var g := _game
+	var tag := g.tag()
+	var right := g.lever == tag or g.belt == Trials.Belt.SEND
+	deco_cue([["draw", 36.0, func(at: Vector2) -> void: Pictures.emblem(self, tag, at, 17.0)],
+		["icon", "arrow", Color(MILK, 0.6), 20.0], ["key", ["A", "W", "D"][tag], not right],
+		["icon", "check", GREEN if right else Color(MILK, 0.15), 22.0]], GREEN if right else GOLD, above, 230.0, mini(0, _verdict()))
+
+
+## The keys that bring the load over its box, the swing, and the key to lower it.
+func _cue_crane(above: float) -> void:
+	var g := _game
+	var gap := g.pad() - g.cargo if g.crane == Trials.Crane.CARRY else Vector2.ZERO
+	var side := signf(gap.x) if absf(gap.x) > Trials.FIT.x else 0.0
+	var high := signf(gap.y) if absf(gap.y) > Trials.FIT.y else 0.0
+	var over: bool = g.crane == Trials.Crane.CARRY and g.fitted()
+	var ready: bool = over and g.steady()
+	deco_cue([["key", "A", side < 0.0], ["key", "D", side > 0.0], ["key", "W", high < 0.0], ["key", "S", high > 0.0],
+		["icon", "swing", GOLD if over and not ready else Color(MILK, 0.25), 26.0], ["key", "Space", ready]],
+		GREEN if ready else GOLD, above, 330.0, _verdict())
 
 
 func _draw_island() -> void:
@@ -161,13 +195,28 @@ func _draw_island() -> void:
 	_draw_wind(deck)
 	_draw_pennant(deck.position)
 	_draw_gates(deck.position.y)
-	var exits := deco_parse("Esc  Leave" if _game.won else "R  Retry   ·   Esc  Leave")
+	var exits := deco_parse("Esc  Leave" if _game.won else "H  How to   ·   R  Retry   ·   Esc  Leave")
 	var width := _deco_row_w(exits, 13, 15) + 32.0
 	var pill := Rect2(deck.end.x - width, deck.position.y, width, 38.0)
 	deco_plate(pill, DECO_BRASS)
 	_deco_row(exits, pill.position.x + 16.0, pill.get_center().y, 13, 15, GOLD)
 	_draw_orders(deck, helm.x - HELM_RADIUS - 16.0)
+	if _game.clean_flash > 0.0 and not _game.reduced:
+		_draw_confetti(helm)
 	_draw_helm(helm)
+
+
+# A clean gate throws paper out of the brass rim, clear of the racing line.
+func _draw_confetti(hub: Vector2) -> void:
+	var t := 1.0 - _game.clean_flash / Trials.CLEAN_TIME
+	for i in 16:
+		var seed := i * 2.4 + _score
+		var direction := Vector2.from_angle(PI + fposmod(seed, PI))
+		var at := hub + direction * (87.0 + (46.0 + 32.0 * sin(seed)) * t)
+		at.y += 94.0 * t * t - 77.0 * t
+		var ink: Color = [GOLD, GREEN, CORAL, MILK][i % 4]
+		var tip := Vector2.from_angle(seed + 8.0 * t) * 7.0
+		draw_line(at, at + tip, Color(ink, 1.0 - t * t), 3.5, true)
 
 
 func _draw_orders(deck: Rect2, right: float) -> void:
@@ -177,24 +226,20 @@ func _draw_orders(deck: Rect2, right: float) -> void:
 	while px > 12 and _deco_row_w(keys, 13, px) + 36.0 > room:
 		px -= 1
 	var width := _deco_row_w(keys, 13, px) + 36.0
-	var words := Controls.say(_status)
-	var fit := deco_fit(_dial, words, 18, room - 40.0)
-	var message_w := _dial.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, fit).x
-	var status_w := clampf(message_w + 40.0, 206.0, room)
-	var mid := minf(deck.get_center().x, right - maxf(width, status_w) * 0.5)
+	var mid := minf(deck.get_center().x, right - maxf(width, 230.0) * 0.5)
 	var strip := Rect2(mid - width * 0.5, deck.end.y - 42.0, width, 42.0)
 	deco_plate(strip, DECO_BRASS)
 	_deco_row(keys, strip.position.x + 18.0, strip.get_center().y, 13, px, GOLD)
-	var status := Rect2(mid - status_w * 0.5, strip.position.y - 38.0, status_w, 32.0)
-	deco_plate(status, _accent, DECO_DEEP, 8.0, false)
-	deco_text(mid, status.end.y - 10.0, words, _dial, fit, _accent, status_w - 30.0, 11, 0)
+	if _game.won:
+		deco_won(_result, strip.position.y, mid)
+	elif _verdict() < 0:
+		deco_cue([], _accent, strip.position.y, 230.0, -1, mid)
+	elif _game.speed == 0.0:
+		deco_cue([["key", "W", true], ["mouse", 1, true]], GOLD, strip.position.y, 230.0, 0, mid)
 
 
 func _draw_pennant(origin: Vector2) -> void:
-	var place := 0
-	for rival in _game.rival_distance:
-		if rival > _game.distance:
-			place += 1
+	var place := _game.place()
 	var trim: Color = PLACE_INKS[place]
 	var pole := origin + Vector2(7, 7)
 	var foot := pole + Vector2(0, 88)
@@ -238,12 +283,14 @@ func _draw_pennant(origin: Vector2) -> void:
 		bottom[i].y -= 5.0
 	draw_polyline(top.slice(0, 18), Color(trim, 0.7), 1.2, true)
 	draw_polyline(bottom.slice(7), Color(trim, 0.7), 1.2, true)
-	deco_text(pole.x + 43.0, pole.y + 50.0, ["1st", "2nd", "3rd", "4th"][place], _title, 32, trim, 64.0, 18, 2)
+	deco_text(pole.x + 43.0, pole.y + 50.0, Trials.PLACES[place], _title, 32, trim, 64.0, 18, 2)
 	deco_text(pole.x + 99.0, pole.y + 50.0, "/ 4", _dial, 25, MILK, 42.0, 16, 2)
+	var plate := Rect2(foot + Vector2(5, -3), Vector2(140, 30))
+	deco_plate(plate, trim, DECO_DEEP, 6.0, false)
+	var reading := "%.2f s" % _game.race_time if _game.won else _game.race_gap()
+	deco_text(plate.get_center().x, plate.end.y - 9.0, reading, _dial, 17, MILK, 126.0, 12, 0)
 	if _replay:
-		var tag := Rect2(foot + Vector2(5, -3), Vector2(140, 22))
-		deco_plate(tag, DECO_BRASS, DECO_DEEP, 5.0, false)
-		deco_text(tag.get_center().x, tag.end.y - 7.0, "OPTIONAL REPLAY", _title, 11, GOLD, 126.0, 10, 0)
+		Glyph.paint(self, "again", Rect2(plate.end + Vector2(8, -26), Vector2(22, 22)), GOLD)
 
 
 func _draw_gates(top: float) -> void:
@@ -391,7 +438,7 @@ func _draw_wind(deck: Rect2) -> void:
 		var origin := Vector2(deck.end.x if right else deck.position.x, deck.end.y if lower else deck.position.y)
 		var inward := Vector2(-1 if right else 1, -1 if lower else 1)
 		# Route the gusts under the pennant and exits, and over the helm.
-		var offset := 48.0 if right else 104.0
+		var offset := 48.0 if right else (166.0 if _replay else 132.0)
 		if lower:
 			offset = 204.0 if right else 8.0
 		origin.y += inward.y * offset

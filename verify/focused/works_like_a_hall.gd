@@ -4,6 +4,7 @@ extends SceneTree
 ## the same machine, and compares what the player feels.
 ##   --headless --audio-driver Dummy --script res://verify/focused/works_like_a_hall.gd -- --save-dir=<new>
 const Tests = preload("res://verify/focused/fixture.gd")
+const Staged = preload("res://verify/fixtures/staged_skills.gd")
 const Campaign = preload("res://game/campaign.gd")
 const Ledger = preload("res://game/ledger.gd")
 const Journey = preload("res://game/campaign/journey.gd")
@@ -35,9 +36,8 @@ func _journey(room: int) -> Journey:
 	j.begin()
 	j.visited = 2047
 	j.kit.cash = 475_000_000
-	for item: Array in [["vacuum", 1], ["motor", 6], ["bag", 8], ["walk", 2], ["sprint", 2], ["pull", 2]]:
-		for i: int in item[1]:
-			j.kit.buy(item[0])
+	var target := {"vacuum": 1, "motor": 6, "bag": 8, "walk": 2, "sprint": 2, "pull": 2}
+	t.check(Staged.equipment(j, target), "fit the same Motor VI build for room %d" % room)
 	j._select(room)
 	return j
 

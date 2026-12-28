@@ -13,7 +13,7 @@ func _run() -> void:
 	await process_frame
 	var ok := _front_desk() and await _reopen() and await _visit(2) and _full_cycle()
 	if ok:
-		ok = await _visit(4) and _ocean_sales() and _mail_retry(0) and _mail_retry(1) and await _reopen()
+		ok = await _visit(4) and _ocean_sales() and _mail_retry(0) and await _reopen()
 	if ok:
 		ok = await _visit(6) and _annex_cast() and t.check(
 				not cues.has(&"full"),"service-only Q clear does not announce a full sale bag") and await _reopen()
@@ -30,7 +30,7 @@ func _run() -> void:
 			player.stop()
 		current_scene.queue_free()
 	await process_frame
-	await create_timer(0.5).timeout
+	await Fixture.drain_audio(self, 0.5)
 	t.finish(self)
 
 func _visit(room: int) -> bool:
@@ -140,7 +140,7 @@ func _station_approach(g) -> bool:
 	_tap(KEY_E)
 	var hint: Dictionary = g.view_state()
 	if not t.check(held>0 and not g.near_station() and g.ledger.unload_elapsed<0 and k.cash==cash and k.count==held
-			and hint.prompt=="Move closer to sell · "+quote+" pending" and hint.notice=="","E denied outside, quoted amount without stale toast"):
+			and hint.prompt=="Move closer to sell" and hint.notice=="","E denied outside, quoted amount without stale toast"):
 		return false
 	for down in [true,false]:
 		var event := InputEventKey.new()
@@ -160,8 +160,8 @@ func _station_approach(g) -> bool:
 	g._process(1.0/60.0)
 	var hud = g.ui.hud
 	return t.check(g.ledger.unload_elapsed>=0 and k.count==held and k.cash==cash and not hud.prompt_panel.is_visible_in_tree()
-			and hud.unload_caption.is_visible_in_tree() and hud.unload_caption.text=="Unloading • stay in range"
-			and hud.unload_value.is_visible_in_tree() and not hud.notice_panel.visible,"one combined progress panel during the timed sale")
+			and hud.unload_caption.is_visible_in_tree() and hud.unload_caption.text=="Unloading"
+			and hud.unload_value.is_visible_in_tree() and hud.toasts.words.is_empty(),"one combined progress panel during the timed sale")
 
 func _front_desk() -> bool:
 	var g = current_scene
@@ -190,13 +190,13 @@ func _front_desk() -> bool:
 		return false
 	var station := Vector3(-4.3,0,6)
 	var hud = g.ui.hud
-	var quote: String = hud.pending_label.text
+	var quote: int = k.pending()
 	var fill: float = hud.bag_meter.target
 	g.ledger.position = Vector3.ZERO
 	g._physics_process(0.1)
 	g._process(1.0/60.0)
 	t.check(not hud.unload_panel.visible and fill>0 and hud.bag_meter.target==fill
-			and hud.pending_label.text==quote and quote=="+%s pending"%Metal.money(picked),
+			and k.pending()==quote and quote==picked,
 			"cancelling unload hides the transfer immediately and keeps the loaded bag and quote")
 	t.check(g.ledger.unload_elapsed<0 and k.cash==cash and k.count==picked and not j.pace().cash_paid,
 			"abandoned unloading has no sale and keeps the Q pickup")
@@ -210,14 +210,14 @@ func _front_desk() -> bool:
 			"retry begins a fresh single transfer at zero")
 	g._physics_process(duration-0.003)
 	g._process(0.1)
-	t.check(hud.unload_value.text=="99%" and hud.bag_meter.target==fill and hud.pending_label.text==quote,
+	t.check(hud.unload_value.text=="99%" and hud.bag_meter.target==fill and k.pending()==quote,
 			"last cancellable tick keeps the pending quote and never shows a completed sale")
 	_tap(KEY_E)
 	t.check(duration<2.8 and not j.pace().cash_paid and k.count==picked,"Easy Empty remains unpaid just before settlement")
 	g._physics_process(0.013)
 	g._process(1.0/60.0)
 	t.check(not hud.unload_panel.visible and hud.bag_meter.shown==0.0 and hud.bag_meter.target==0.0
-			and hud.cash_label.text==Metal.money(cash+picked) and hud.pending_label.text!=quote,
+			and hud.cash_label.text==Metal.money(cash+picked) and not k.pending(),
 			"sale switches the meter, credit and prompt together on the first refreshed frame")
 	_tap(KEY_E)
 	g._physics_process(0.1)
@@ -254,9 +254,11 @@ func _ocean_sales() -> bool:
 	_tap(KEY_E)
 	if not t.check(g.pages.mode=="freight" and j.pace().cash_paid==1 and k.cash==cash+1,"mail counter opening grants no sale"):
 		return false
-	if not _choose(g.pages.port,"SellCargo"):
-		return false
-	t.check(due>0 and k.cash==cash+due and j.pace().cash_paid==due and not k.count,"east Port Mail counts the Q freight once")
+	# The mail ship takes gifts only. The bag is sold at the station.
+	_tap(KEY_ESCAPE)
+	_at(g,0,8.2)
+	_tap(KEY_E)
+	t.check(due>0 and k.cash==cash+due and j.pace().cash_paid==due and not k.count,"the station counts the Q freight once")
 	# Odd-sized cargo lots must also settle exactly.
 	k.deposit(1371)
 	due += k.pending()
@@ -291,8 +293,6 @@ func _mail_retry(side: int) -> bool:
 	k.deposit(17)
 	var due: int = k.pending()
 	_tap(KEY_E)
-	if side==1 and not _choose(g.pages.port,"SellCargo"):
-		return false
 	if not t.check(not k.count and k.cash==cash+due and mail.bag.elapsed==0.0 and mail.paid,
 			"first mail sale launches the sack at chute %d" % side):
 		return false
@@ -308,15 +308,6 @@ func _mail_retry(side: int) -> bool:
 		return false
 	var quote: int = k.pending()
 	_tap(KEY_E)
-	if side==1:
-		for i in 48:
-			g._physics_process(1.0/60.0)
-		if not t.check(g.pages.mode=="freight" and not g.playing and mail.bag.elapsed==elapsed
-				and k.count==lot and k.cash==cash+due and j.pace().cash_paid==booked+due,
-				"east confirmation pauses the toss without settling the second lot"):
-			return false
-		if not _choose(g.pages.port,"SellCargo"):
-			return false
 	due += quote
 	if not t.check(g.playing and not k.count and k.cash==cash+due and j.pace().cash_paid==booked+due
 			and mail.bag.elapsed==0.0 and mail.paid and mail.lamps[side].emission.is_equal_approx(Port.SENT)

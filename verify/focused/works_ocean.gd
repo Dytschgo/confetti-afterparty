@@ -62,14 +62,140 @@ func _run() -> void:
 				Trials.Site.ISLAND: _sail(a)
 			_ticks(a, 125)
 			t.check(a.game.won and a.game.score == a.game.goal() and edges == 1
-				and a.screen.accessibility_name.contains("Return to Ocean Terminal"),
+				and a.screen.accessibility_name.contains("Return"),
 				label + " completes with exactly one report")
 			t.check(_tap(a, KEY_E) and _tap(a, KEY_ENTER) and _tap(a, KEY_ESCAPE)
 				and not _tap(a, KEY_R) and not a.advance(0.0) and a.transform == host_pose,
 				label + " stays complete until the host handles departure")
 			a.free()
 	_test_boat_race_dynamics()
+	_test_fair_pace()
+	_test_wake_and_charge()
+	_test_finish_order()
+	_test_mouse_helm()
 	t.finish(self)
+
+func _test_fair_pace() -> void:
+	# Same start and clock, with the player parked on opposite sides of the pack.
+	# Include the last straight, where an unseen slowdown used to decide places.
+	var behind := Trials.new(Trials.Site.ISLAND, false)
+	var ahead := Trials.new(Trials.Site.ISLAND, false)
+	behind.race_time = STEP
+	ahead.race_time = STEP
+	ahead.distance = Trials.GATES[-1].y - 1.0
+	var largest := 0.0
+	for step in 3600:
+		behind._pack(STEP / 4, Trials.CRUISE)
+		ahead._pack(STEP / 4, Trials.CRUISE)
+		for i in 3:
+			largest = maxf(largest, absf(behind.rival_distance[i] - ahead.rival_distance[i]))
+	t.check(largest < 0.01 and behind.rival_distance[0] >= Trials.GATES[-1].y,
+		"rivals keep their own pace from start to finish regardless of player gap (%.2f m)" % largest)
+	var grounded := Trials.new(Trials.Site.ISLAND, false)
+	var clear := Trials.new(Trials.Site.ISLAND, false)
+	for g: Trials in [grounded, clear]:
+		g.distance = g.next_pair().y - 0.1
+		g.speed = Trials.CRUISE
+		g.boat_x = 0.0 if g == grounded else g.next_pair().x
+		g.advance(0.25, Vector2.DOWN)
+	t.check(grounded.misses == 1 and grounded.speed == 0.0 and clear.score == 1
+		and grounded.rival_distance == clear.rival_distance and grounded.race_time == clear.race_time,
+		"a miss during a long frame stops only the player and costs the full elapsed time")
+
+func _test_wake_and_charge() -> void:
+	for quiet: bool in [false, true]:
+		var wake := Trials.new(Trials.Site.ISLAND, quiet)
+		var clear := Trials.new(Trials.Site.ISLAND, quiet)
+		for g: Trials in [wake, clear]:
+			g.boost_meter = 0.0
+			g.speed = 12.0
+			g.rival_speed[1] = 12.0
+		clear.boat_x = -6.0
+		for i in 5:
+			wake.advance(STEP, Vector2.DOWN)
+			clear.advance(STEP, Vector2.DOWN)
+		t.check(wake.drafting == 1 and clear.drafting == -1 and wake.boost_meter > clear.boost_meter + 0.04
+			and is_equal_approx(wake.speed, clear.speed) and is_equal_approx(wake.distance, clear.distance),
+			"riding a wake earns charge without moving the boat for you (reduced %s)" % quiet)
+		wake.boost_meter = 0.49
+		wake.boost()
+		t.check(wake.boost_left == 0.0 and is_equal_approx(wake.boost_meter, 0.49),
+			"below the half-tank mark a tap spends nothing")
+		wake.boost_meter = 0.5
+		wake.boost()
+		wake.advance(STEP, Vector2.DOWN)
+		t.check(wake.boost_left > 0.0 and wake.boost_meter == 0.0 and wake.drafting == -1,
+			"a charge is exactly half a tank and cannot refill from the wake while boosting")
+		wake.advance(0.5, Vector2.UP)
+		wake.advance(STEP, Vector2.ZERO)
+		t.check(wake.boost_left == 0.0 and wake.speed == 0.0, "braking cuts boost without an automatic relaunch")
+	var centre := Trials.new(Trials.Site.ISLAND, false)
+	var edge := Trials.new(Trials.Site.ISLAND, false)
+	for g: Trials in [centre, edge]:
+		g.boat_x = g.next_pair().x + (1.2 if g == edge else 0.0)
+		g.distance = g.next_pair().y - 0.05
+		g.speed = Trials.CRUISE
+		g.boost_meter = 0.1
+		g.advance(STEP, Vector2.DOWN)
+	t.check(centre.score == 1 and edge.score == 1 and centre.streak == 1 and edge.streak == 0
+		and centre.boost_meter > edge.boost_meter + 0.07, "centre lines bank more boost than grazing the buoy")
+	centre.retry()
+	t.check(centre.streak == 0 and centre.clean_flash == 0.0 and centre.score == 1,
+		"retry keeps the checkpoint and drops the chain")
+
+func _test_finish_order() -> void:
+	# Both hulls cross inside one 120 Hz step. The faster rival ends further
+	# forward in both cases, but only wins if its bow actually crossed first.
+	for rival_first: bool in [true, false]:
+		var g := Trials.new(Trials.Site.ISLAND, false)
+		g.score = g.goal() - 1
+		g.race_time = 20.0
+		g.boat_x = g.next_pair().x
+		g.speed = 12.0
+		g.distance = g.next_pair().y - 0.06
+		g.rival_speed[2] = 24.0
+		g.rival_distance[2] = g.next_pair().y - (0.08 if rival_first else 0.15)
+		g.advance(STEP, Vector2.DOWN)
+		var time := g.race_time
+		g.advance(1.0, Vector2.DOWN)
+		t.check(g.won and g.place() == int(rival_first) and g.race_time == time
+			and absf(time - 20.005) < 0.0002 and g.distance == g.next_pair().y,
+			"photo finish orders by crossing time and freezes the log (rival first %s)" % rival_first)
+
+func _button(a: Arcade, button: MouseButton, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = pressed
+	a.handle(event)
+
+func _test_mouse_helm() -> void:
+	var a := Arcade.new()
+	root.add_child(a)
+	a.setup(Trials.Site.ISLAND, false, true, true)
+	var g := a.game
+	_button(a, MOUSE_BUTTON_LEFT, true)
+	var move := InputEventMouseMotion.new()
+	move.relative = Vector2(95, 0)
+	a.handle(move)
+	_ticks(a, 17)
+	t.check(g.boat_x > 1.0 and g.speed > 5.0, "drag opens throttle and steers the cutter")
+	_button(a, MOUSE_BUTTON_MIDDLE, true)
+	_button(a, MOUSE_BUTTON_MIDDLE, false)
+	_ticks(a, 2)
+	t.check(g.boost_left > 0.0, "middle click boosts during a drag")
+	_button(a, MOUSE_BUTTON_RIGHT, true)
+	_ticks(a, 26)
+	t.check(g.speed == 0.0, "mouse brake wins over held throttle")
+	a.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_ticks(a, 10)
+	t.check(g.speed == 0.0, "losing focus clears the mouse helm")
+	_tap(a, KEY_R)
+	_button(a, MOUSE_BUTTON_LEFT, true)
+	_ticks(a, 95)
+	t.check(g.misses == 1 and g.speed == 0.0 and g.distance == 0.0,
+		"holding a drag through a miss cannot relaunch the cutter")
+	_button(a, MOUSE_BUTTON_LEFT, false)
+	a.free()
 
 func _sort(a: Arcade, replay: bool) -> void:
 	var g := a.game
@@ -242,9 +368,8 @@ func _test_boat_race_dynamics() -> void:
 	# Full harbour run with simple competent autopilot hitting boost, current rings, and wake rollers.
 	var race := Arcade.new()
 	root.add_child(race)
-	race.setup(Trials.Site.ISLAND, false, false, false)
+	race.setup(Trials.Site.ISLAND, false, false, false, race)
 	var sim := race.game
-	sim.use_harbour()
 	_key(race, KEY_W, true)
 	var rudder := 0
 	var max_rival_x_spread := 0.0
@@ -307,6 +432,12 @@ func _test_boat_race_dynamics() -> void:
 		_key(race, KEY_A if rudder < 0 else KEY_D, false)
 	t.check(sim.won and sim.misses == 0,
 		"simple boat autopilot completes full harbour race cleanly without misses")
+	t.check(sim.goal() == 32 and sim.place() == 0 and sim.race_time > 0.0,
+		"taking rings and rollers can win the full harbour race")
+	race.screen.result("Return to the hall")
+	t.check(race.screen.accessibility_name.contains("1st") and race.screen.accessibility_name.contains("Return to the hall")
+		and race.screen.accessibility_name.contains("%.2f s" % sim.race_time),
+		"host reward keeps the placing and finish time")
 	t.check(max_rival_x_spread > 2.5 and max_rival_dist_spread > 4.0 and mistake_seen,
 		"boat rivals take varied independent lines and make small mistakes")
 	t.check(place_changes >= 2,

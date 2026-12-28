@@ -398,6 +398,17 @@ def companions():
     for s, label in ((-1, "L"), (1, "R")):
         m.wire(lambda t: (s*(.34+.12*sin(4*t)), .12*t*t-.12*sin(3*t), -.65-.68*t),
                lambda t: .14-.1*t, teal, 14)
+        # Pale rolled edges along the feeding horns and paired gill slits
+        # following the underside, visible when the ray banks above the lens.
+        m.wire(lambda t: (s*(.22+.12*sin(4*t)+.09*t), .12*t*t-.12*sin(3*t), -.65-.68*t),
+               lambda t: .025-.015*t, leaf, 12)
+        for j in range(5):
+            def gill(t):
+                x = .08+.28*t
+                z = -.46+.118*j+.055*sin(pi*t)
+                r = sin(.06+3.02*(z+1.02)/2.12)
+                return (s*x, -.24*r**.64*sqrt(1-(x/(.67*r**.52))**2), z)
+            m.wire(gill, lambda t: .004+.009*sin(pi*t), teal, 8, 5)
         m.egg((s*.44, .055, -.76), (.076, .075, .081), honey)
         m.egg((s*.49, .067, -.787), (.046, .045, .057), dark)
         fin = Part()
@@ -411,22 +422,48 @@ def companions():
         fin.mount("Wing"+label, manta, (s*.37, 0, 0))
     m.mount("RayBody", manta)
     tortoise = root("Turtle")
-    shell = finish("Hawksbill", "945334")
+    shell = finish("Hawksbill", "482925")
     jade = finish("Sea jade", "61b580")
     ochre = finish("Scute", "d89147")
     m = Part()
     m.egg((0, 0, 0), (.54, .285, .702), shell, 32)
     m.egg((0, -.068, 0), (.533, .24, .68), ochre, 24)
-    for j in range(3):
-        for k in (-1, 0, 1):
-            x, z = .28*k, (j-1)*.35
-            y = .28*sqrt(1-(x/.54)**2-(z/.70)**2)
-            m.egg((x, y-.035, z), (.148, .078, .191), ochre, 9)
+    # Overlapping scutes conform to the carapace. Each plate has a dark
+    # seam, honey-coloured growth rings and a raised chestnut centre.
+    amber, chestnut, straw = map(dye, ("ebaa52", "8b3c26", "ffd58b"))
+    def scute(cx, cz, width, depth, rotation=0, edge=False):
+        def plate(t, a):
+            u = round(5*t)
+            span = (.96, 1, .91, .75, .64, .16)[u]
+            dx, dz = width*span*sin(a), depth*span*cos(a)
+            x = cx+dx*cos(rotation)+dz*sin(rotation)
+            z = cz+dz*cos(rotation)-dx*sin(rotation)
+            r = max(1, sqrt(x*x+z*z)/.995)
+            x, z = x/r, z/r
+            y = .285*sqrt(max(0,1-x*x-z*z))+(-.045,.008,.021,.023,.028,.044)[u]
+            color = (chestnut, amber, straw if edge else amber, chestnut, amber, chestnut)[u]
+            return ((x*.54, y, z*.702), color)
+        m.loft(5, 6, plate, skin)
+    for j in range(-2,3):
+        scute(0, j*.332, .37-.035*abs(j), .219)
+    for s in (-1,1):
+        for j in (-1.5,-.5,.5,1.5):
+            scute(s*(.55-.07*abs(j)), j*.31, .272, .227, s*j*.20)
+    for j in range(24):
+        a = tau*j/24
+        scute(.874*sin(a), .874*cos(a), .132, .113, a, True)
     m.egg((0, -.035, -.68), (.142, .12, .24), jade, 14)
     m.egg((0, .008, -.84), (.203, .171, .209), jade, 20)
+    m.egg((0, -.052, -.987), (.116, .062, .096), ochre, 14)
+    m.wire(lambda t: ((t-.5)*.21, -.053+.012*sin(pi*t), -1.02-.064*sin(pi*t)),
+           .007, dark, 12, 5)
     for s, label in ((-1, "L"), (1, "R")):
+        m.egg((s*.152, .053, -.91), (.052, .064, .067), ochre, 12)
         m.egg((s*.161, .053, -.91), (.047, .047, .053), dark, 14)
         m.egg((s*.192, .069, -.938), (.009, .009, .012), light, 7)
+        m.egg((s*.043, .042, -1.038), (.011, .009, .008), dark, 7)
+        for j in range(4):
+            m.egg((s*(.11+.026*j), .142-.043*j, -.817), (.029,.016,.037), kelp, 8)
         for front in (True, False):
             p = (s*.306, -.067, -.31 if front else .35)
             f = Part()

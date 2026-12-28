@@ -59,7 +59,7 @@ func _run_cases(path: String) -> void:
 	_bellows(path.path_join("bellows"))
 	await process_frame
 	_express(path.path_join("express"))
-	await create_timer(0.35).timeout
+	await Fixture.drain_audio(self, 0.35)
 	t.finish(self)
 
 func _trace(path: String) -> void:

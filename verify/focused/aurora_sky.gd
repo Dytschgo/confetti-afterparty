@@ -24,7 +24,7 @@ func _run() -> void:
 	for calm in [false,true]:
 		_finale(calm)
 	_events()
-	await create_timer(0.3).timeout
+	await Fixture.drain_audio(self, 0.3)
 	t.finish(self)
 
 func _field() -> Journey.Field:

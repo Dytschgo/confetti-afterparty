@@ -34,7 +34,7 @@ func run() -> void:
 	var path := Fixture.arg("save-dir")
 	if t.check(not path.is_empty(), "runner passed an isolated --save-dir"):
 		await check_game_wiring(path)
-	await create_timer(0.5).timeout
+	await Fixture.drain_audio(self, 0.5)
 	t.finish(self)
 
 func step(seconds: float) -> void:

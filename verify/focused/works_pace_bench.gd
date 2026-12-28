@@ -12,9 +12,14 @@ var sales := 0
 
 func _run() -> void:
 	var j := _aurora_done()
-	for id in ["motor", "motor", "motor", "motor", "motor", "speed", "speed", "wide", "pull", "bag", "bag", "bag", "bag", "bag", "bag", "bag", "bag", "bag"]:
-		j.kit.cash = 400_000_000
-		j.kit.buy(id)
+	if not j:
+		t.finish(self)
+		return
+	# Five motors and nine bag levels beyond the Aurora fixture.
+	j.kit.cash = 400_000_000
+	if not Staged.equipment(j, {"motor": 7, "speed": 2, "wide": 1, "pull": 2, "bag": 10}):
+		quit(1)
+		return
 	j.kit.cash = 60_000_000
 	set_meta("factory_launch", {"mode": "valley", "save_dir": save, "confetti": 0, "journey": j, "campaign_return": true})
 	host = Host.instantiate()

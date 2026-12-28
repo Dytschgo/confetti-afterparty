@@ -18,11 +18,6 @@ const CONTROLS := [
 	"Space  Strike",
 	"A / D  Trolley   ·   W / S  Hoist   ·   Space  Magnet",
 ]
-const TIPS := [
-	"The warm groove shows how far the glass will run.",
-	"The turntable brings each seam round. Strike as it meets the hammer's marker.",
-	"The load swings with the trolley. Ease off and let it settle before setting down.",
-]
 const NEXT := [
 	"Next   ·   forge its golden frame at the Sun Press",
 	"Next   ·   carry the finished disc to the Sunfire",
@@ -47,6 +42,7 @@ func setup(model: Trials, again: bool, reduced := false) -> void:
 	_game = model
 	_replay = again
 	_quiet = reduced
+	_deco_still = reduced
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	refresh()
@@ -84,7 +80,7 @@ func refresh() -> void:
 			reading = "Replay complete   ·   %s" % Trials.REWARDS[g.site]
 		else:
 			reading = "%s   ·   %s" % [Trials.REWARDS[g.site],NEXT[g.site]]
-		_action = "E  Return to the foundry"
+		_action = "E  Return"
 		_lit = true
 	_glow = lerpf(_glow,1.0 if _lit else 0.0,0.35 if _quiet else 0.18)
 	if _status != reading:
@@ -137,14 +133,63 @@ func _crane(g: Trials) -> String:
 func _draw() -> void:
 	if _game == null or size.x < 16.0 or size.y < 16.0:
 		return
-	var index := _game.site
+	var g := _game
+	var index := g.site
 	var accent := EMBER.lerp(GOLD,_glow)
 	var badge := deco_badge(index,String(Trials.NAMES[index]).to_upper(),EDGE,_replay,GOLD)
-	var exits := deco_exits("Esc  Leave" if _game.won else "Esc  Leave",EDGE)
+	var exits := deco_exits("Esc  Leave" if g.won else "H  How to   ·   Esc  Leave",EDGE)
 	var n: int = Trials.SLOTS[index]
-	var tip: String = "" if _game.won else TIPS[index]
-	deco_header(badge.end.x,exits.position.x,Trials.OBJECTIVES[index],n,_game.progress(),GOLD,
-		tip,MUTED,EDGE,SLOT)
+	var share := g.progress()
+	deco_progress(badge.end.x,exits.position.x,["glass","hammer","magnet"][index],floori(share*n+0.001),n,share,GOLD,EDGE)
 	var strip := deco_controls(_action,accent)
-	var hint := deco_caption(REPLAY if _replay else FIRST_VISIT,MUTED,strip.position.y)
-	deco_status(_status,accent.lightened(0.18),hint.position.y,21)
+	if g.won:
+		deco_won(_result,strip.position.y)
+	else:
+		_cue(strip.position.y,accent)
+
+## The next step, without words: the key that helps now is lit.
+func _cue(above: float, accent: Color) -> void:
+	var g := _game
+	var verdict := 0
+	if g.feedback_left > 0.0:
+		var said := g.feedback
+		if "forged" in said or said.begins_with("Disc held"):
+			verdict = 1
+		elif said.begins_with("The glass") or said.begins_with("It skidded") or said.begins_with("Off the ring") or said.begins_with("A touch"):
+			verdict = -1
+	match g.site:
+		Trials.Site.GLASS:
+			if g.busy():
+				deco_cue([["icon","flame",GOLD],["bar",g.cast if g.open and g.flow >= g.channel.size() else clampf(g.flow/maxf(1.0,g.channel.size()),0.0,1.0),EMBER,190.0]],GOLD,above,300.0,verdict)
+				return
+			var goal := Vector2i(g.blocked%Trials.COLS,g.blocked/Trials.COLS) if g.blocked >= 0 else g.cursor
+			var way := goal-g.cursor
+			deco_cue([["key","A",way.x < 0],["key","D",way.x > 0],["key","W",way.y < 0],["key","S",way.y > 0],
+				["key","Space",not g.open and way == Vector2i.ZERO],["key","F",g.open]],accent,above,300.0,verdict)
+		Trials.Site.PRESS:
+			deco_cue([["bar",g.closeness(),GOLD if _lit else EMBER,190.0,1.0-g.window()/0.9,1.0],["key","Space",_lit]],accent,above,300.0,verdict)
+		Trials.Site.CRANE:
+			var h := g.hook()
+			var side := 0.0
+			var low := 0.0
+			var act := false
+			var hang := false
+			if not g.carrying:
+				if absf(h.x-g.disc.x) > Trials.GRAB_REACH:
+					side = signf(g.disc.x-h.x)
+				elif g.magnet_gap() > Trials.GRAB_GAP:
+					low = 1.0
+				else:
+					act = true
+			else:
+				var dx := h.x-Trials.SEAT.x
+				if absf(dx) > Trials.SEAT_TOLERANCE:
+					side = -signf(dx)
+				elif g.tip_speed() > Trials.SETTLED:
+					hang = true
+				elif g.drop_height() > Trials.RELEASE_HEIGHT:
+					low = 1.0
+				else:
+					act = true
+			deco_cue([["key","A",side < 0.0],["key","D",side > 0.0],["key","W",false],["key","S",low > 0.0],
+				["icon","swing",GOLD if hang else Color(IVORY,0.25),26.0],["key","Space",act]],accent,above,330.0,verdict)

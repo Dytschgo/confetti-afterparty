@@ -15,6 +15,7 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
 [gui]
+common/show_focus_state_on_pointer_event=0
 ; Labels outside ThemeKit (3D signs, loading cards) match the menus.
 theme/custom_font="res://ui/default_font.tres"
 

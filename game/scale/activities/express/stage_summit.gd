@@ -9,7 +9,6 @@ const SUMMIT = preload("res://assets/props/minigames/express_summit.glb")
 const STOP = preload("res://assets/props/rebuild/express_summit_stop.glb")
 const JUNCTION = preload("res://assets/props/minigames/express_junction.glb")
 const Trials = preload("res://game/scale/activities/express/trials.gd")
-const MouseKeys = preload("res://game/scale/activities/mouse_keys.gd")
 
 const TREAD_RADIUS := 0.37
 const CRANK_THROW := 0.195
@@ -47,11 +46,6 @@ var _bay_sign: Label3D
 var _distant_train: Node3D
 var _station_minute: Node3D
 var _station_hour: Node3D
-
-
-## Mouse: hold left click for the air brake, exactly like holding Space.
-func _input(event: InputEvent) -> void:
-	MouseKeys.forward(self, event, {MOUSE_BUTTON_LEFT: KEY_SPACE})
 
 
 func setup(stage, trial: Trials, low: bool, reduced: bool) -> void:

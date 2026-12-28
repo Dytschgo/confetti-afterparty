@@ -113,6 +113,9 @@ func _run() -> void:
 	b._ultra_charge = 100.0
 	b.cycle_ultra()
 	await _shot("08_switch", 0.3)
+	for i in 3:
+		b.cycle_ultra()
+		await _shot("08_ready_%d" % i, 0.5)
 	b.cast_ultra()
 	await _shot("09_ultra", 1.2)
 	await create_timer(8.0).timeout
@@ -133,6 +136,8 @@ func _run() -> void:
 	b._phase = 2
 	b.apply_test_damage_boss(5000.0)
 	await _shot("14_felled", 1.4)
-	b.hud().show_victory({"time_seconds":312.0, "flasks_used":3, "confetti_spent":125000000})
-	await _shot("15_victory", 0.3)
+	b.hud().show_victory({"time_seconds":312.0, "damage_dealt":2200.0, "damage_by":{"blade":1034.0, "gun":288.0, "riposte":330.0, "annihilator":310.0, "prism_ricochet":148.0, "phantom_express":90.0}})
+	await _shot("15_victory", 2.2)
+	b.hud().show_victory({"time_seconds":1754.0, "tries":28, "half":true, "second_try":true, "damage_dealt":2200.0, "damage_by":{"blade":1910.0, "gun":290.0}}, true)
+	await _shot("16_victory_crown", 2.2)
 	quit()

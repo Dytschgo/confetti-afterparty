@@ -24,16 +24,16 @@ func warm() -> void:
 
 func hotel(item: StringName, level: float, spent: bool, replay := false) -> void:
 	if item == &"skate":
-		_open(SKATE.instantiate(), "Disco Skate", "+10% speed, +15 bag", "You walk and sprint faster in every hall from now on. The bag holds 15 more pieces, too.", level, true, replay)
+		_open(SKATE.instantiate(), "Disco Skate", "+10% speed, +15 bag", "", level, true, replay)
 	elif spent:
-		_open(REMOTE.instantiate(), "Stage Remote", "Stage fan activated", "The fan swept the paper into the marked lane. Its work here is done.", level, true, replay)
+		_open(REMOTE.instantiate(), "Stage Remote", "Stage fan activated", "", level, true, replay)
 	else:
-		_open(REMOTE.instantiate(), "Stage Remote", "Stage fan unlocked", "Clear the striped runway, then press E beside the fan to blow the pile into one lane.", level, true, replay)
+		_open(REMOTE.instantiate(), "Stage Remote", "Stage fan unlocked", "Clear the striped runway, then press E beside the fan.", level, true, replay)
 
 func guest_key(key: Node3D, stage: int, tip: int, level: float, dialogue: bool, replay := false,
 		on_floor := false, new_slot := false, upgrade_text := "", campaign := false) -> void:
 	if campaign or not upgrade_text.is_empty():
-		var title := "%s — Room\u00a0%d" % [KeyLore.title(stage),101+stage]
+		var title := KeyLore.title(stage)
 		var hint := KeyLore.hint(stage)
 		var banner := "Key returned · +1 bag slot"
 		if not replay:
@@ -81,11 +81,12 @@ func _fit_key_card() -> void:
 				height = 86
 			&"Heading":
 				size = 22
-				line.position.y = 198
+				line.position.y = 188
 				height = 58
 			&"BodyDark":
-				line.position.y = 262
-				height = 140
+				line.position.y = 246
+				height = 150
+				line.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 				size = 18
 			_:
 				continue

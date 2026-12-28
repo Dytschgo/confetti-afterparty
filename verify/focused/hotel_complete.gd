@@ -17,15 +17,21 @@ static func run_lobby(h) -> bool:
 			and ledger.bag == 0 and ledger.level("vacuum") == 0 and await _ready_for_input(h), "fresh playable lobby"):
 		return false
 	for upgrade in ["vacuum", "width"]:
-		var price: int = Ledger.UPGRADES[upgrade][2][0]
+		var item: String = Ledger.Supplies.HOTEL.get(upgrade, upgrade)
+		var price := ledger.kit.price(item)
+		if not h.expect(price > 0 and ledger.kit.level(item) == 0, "first cash quote for " + item):
+			return false
 		if not await _clean(h, 0, field.points.size(), func(): return ledger.cash + ledger.pending >= price):
 			return false
 		if not await h.unload():
 			return false
 		var before := ledger.cash
-		if not await h.buy(upgrade) or not h.expect(ledger.level(upgrade) == 1 and ledger.cash == before - price, "paid " + upgrade):
+		if not await h.buy(upgrade):
 			return false
-		print("HOTEL bought ", upgrade, " for $", price, " with ", field.left, " remaining")
+		h.paid[item] = before - ledger.cash
+		if not h.expect(ledger.kit.level(item) == 1 and h.paid[item] == price, "paid quote for " + item):
+			return false
+		print("HOTEL bought ", upgrade, " for $", h.paid[item], " with ", field.left, " remaining")
 		if h.game.mode == "shop":
 			await h.tap(KEY_ESCAPE)
 	if not await _clean(h, 0, field.points.size(), func(): return field.left == 0):
@@ -33,7 +39,8 @@ static func run_lobby(h) -> bool:
 	if not await h.unload():
 		return false
 	print("HOTEL lobby 520/520, $", ledger.cash)
-	return h.expect(ledger.cleared[0] and ledger.gate_open() and ledger.cash == 520 + 150 + LOBBY_TIPS - 108 - 85, "paid full lobby")
+	return h.expect(ledger.cleared[0] and ledger.gate_open() and h.game.lobby.done[LobbyShow.CART]
+			and h.game.lobby.done[LobbyShow.TAG] and h.tips == LOBBY_TIPS, "paid bell cart and brass tag")
 
 static func run_club(h) -> bool:
 	var ledger: Ledger = h.game.ledger
@@ -41,8 +48,11 @@ static func run_club(h) -> bool:
 	if not h.expect(ledger.room == 1 and field.left == 1380 and not ledger.fan and not ledger.remote \
 			and not ledger.relic and ledger.cleared[0] and ledger.bag == 0 and await _ready_for_input(h), "fresh playable club"):
 		return false
-	var start_cash := ledger.cash
+	var start_tips: int = h.tips
 	if not await _clean(h, field.relic_begin, field.pile_begin, func(): return ledger.relic):
+		return false
+	if ledger.kit.collection and not h.expect(not ledger.remote and h.game.journey.skill_points() == 4,
+			"the Skate alone does not pay the set"):
 		return false
 	if not await _clean(h, field.remote_begin, field.relic_begin, func(): return ledger.remote):
 		return false
@@ -60,9 +70,10 @@ static func run_club(h) -> bool:
 		return false
 	if not h.expect(ledger.lane_left() == 0 and field.left > 37, "lane clear, loose paper still to collect"):
 		return false
-	print("HOTEL fan lane cleared, ", field.left, " loose remaining")
-	if h.game.mode == "ending" and not await h.click_button("ResumeButton"):
+	if ledger.kit.collection and not h.expect(h.game.journey.skill_points() == 6 and h.game.journey.skill_rewards().sets == 2,
+			"Skate and Remote pay the set before the room is clear"):
 		return false
+	print("HOTEL fan lane cleared, ", field.left, " loose remaining")
 	if not await _gusts(h, field):
 		return false
 	if not await _clean(h, 0, field.points.size(), func(): return field.left == 0):
@@ -70,7 +81,7 @@ static func run_club(h) -> bool:
 	if not await h.unload():
 		return false
 	print("HOTEL club 1380/1380, $", ledger.cash)
-	return h.expect(ledger.cleared[1] and ledger.cash == start_cash + 1380 * (1 if ledger.kit else 2) + 350 + CLUB_TIPS, "paid full club")
+	return h.expect(ledger.cleared[1] and h.game.club.tiles_done and h.tips - start_tips == CLUB_TIPS, "paid glass tiles")
 
 ## Points the fan where the arrow leads, and sweeps what it blows together.
 static func _gusts(h, field: Field) -> bool:
@@ -102,8 +113,13 @@ static func _ready_for_input(h) -> bool:
 		await h.frames(2)
 		if game.finds.current:
 			await h.tap(KEY_ENTER)
-	return await h.wait_until(func(): return not game.photo_busy and not game.finds.current \
+	return await h.wait_until(func(): return not game.finds.current \
 		and game.finds.pending.is_empty(), 120) and game.mode == "play"
+
+static func _finds(game) -> int:
+	if game.ledger.room == 0:
+		return game.lobby.tips() - game.lobby.lent
+	return CLUB_TIPS if game.club.tiles_done else 0
 
 static func _clean(h, first: int, end: int, done: Callable, runway := false, only := PackedInt32Array()) -> bool:
 	var ledger: Ledger = h.game.ledger
@@ -124,13 +140,27 @@ static func _clean(h, first: int, end: int, done: Callable, runway := false, onl
 		if not h.expect(best >= 0, "missing eligible paper [%d, %d)" % [first, end]):
 			return false
 		var before := field.left
+		var cash := ledger.cash
+		var finds := _finds(h.game)
+		var demo: int = h.game.lobby.lent if ledger.room == 0 else 0
 		if not await _pull(h, field, best):
 			return h.expect(false, "blocked ID %d at %s from %s, %d left, mode %s" % [
 				best, field.points[best], h.position2(), field.left, h.game.mode])
+		# Only a find, a direct sale by the lent vacuum or the final scrap
+		# can change cash during a pull. Station sales have their own receipt.
+		var direct: int = h.game.lobby.lent - demo if ledger.room == 0 else 0
+		var tip := _finds(h.game) - finds
+		var bonus := ledger.cash - cash - direct - tip
+		if not h.expect(bonus == (0 if field.left else [150, 350][ledger.room]),
+				"pickup paid $%d after $%d direct sale and $%d tips, %d left" % [bonus, direct, tip, field.left]):
+			return false
+		h.direct_sales += direct
+		h.tips += tip
+		h.clears += bonus
 		if ledger.room == 1 and before > 37 and field.left <= 37:
 			h.marks.hotel_last_sweep = {"before": before, "after": field.left, "target": best}
 			print("HOTEL crossed last 37: ", before, " -> ", field.left, " remaining, no Find")
-		if not h.expect(await _ready_for_input(h) or h.game.mode == "ending", "return to play after pickup"):
+		if not h.expect(await _ready_for_input(h), "return to play after pickup"):
 			return false
 	return true
 

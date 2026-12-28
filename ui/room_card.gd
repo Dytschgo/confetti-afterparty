@@ -1,4 +1,7 @@
 extends CanvasLayer
+
+## The camera tour and settling frames are over. Start a timed entrance now.
+signal uncovering
 ## The way from one room to the next. A moving card covers the change: it reads
 ## the next room's files one at a time, lets go of the old room, waits while the
 ## new one builds itself in small steps, draws it once from every side and opens.
@@ -64,6 +67,8 @@ var _since := 0
 var _taken := -1 # This picture belongs to a step from elsewhere.
 var _progress := 0.0
 var _shown := 0.0
+var _fade_out := 0.0
+var _elapsed := 0.0
 var _still := false
 var _close_asked := false
 var _saved := Callable()
@@ -321,11 +326,11 @@ func _show(room: int) -> void:
 func _rebuild(scene: Node, room: int, work: Callable) -> void:
 	_show(room)
 	scene.process_mode = Node.PROCESS_MODE_DISABLED
-	await _fade(1.0, 0.16)
+	await _fade_in()
 	marks.append(["card", Time.get_ticks_usec()])
 	_progress = 0.3
 	if not await _is_saved():
-		await _give_up(scene)
+		_give_up(scene)
 		return
 	marks.append(["saved", Time.get_ticks_usec()])
 	# Nobody sees the old room behind the card, so nobody waits for its pictures.
@@ -347,8 +352,7 @@ func _give_up(old: Node) -> void:
 		_failed.call()
 	if _close_asked:
 		get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)
-	await _fade(0.0, 0.2)
-	queue_free()
+	_fade_out = 0.2
 
 
 func _change(path: String, room: int) -> void:
@@ -358,7 +362,7 @@ func _change(path: String, room: int) -> void:
 	_leaving = old
 	if old:
 		old.process_mode = Node.PROCESS_MODE_DISABLED
-	await _fade(1.0, 0.16)
+	await _fade_in()
 	marks.append(["card", Time.get_ticks_usec()])
 	prepare(tree, room)
 	if room >= WORKS:
@@ -373,7 +377,7 @@ func _change(path: String, room: int) -> void:
 		await _draw_once()
 	marks.append(["files", Time.get_ticks_usec()])
 	if not await _is_saved():
-		await _give_up(old)
+		_give_up(old)
 		return
 	marks.append(["saved", Time.get_ticks_usec()])
 	if is_instance_valid(old):
@@ -381,7 +385,13 @@ func _change(path: String, room: int) -> void:
 	marks.append(["old gone", Time.get_ticks_usec()])
 	_progress = 0.55
 	await _draw_once()
-	var scene: Node = (load(path) as PackedScene).instantiate()
+	var source := load(path) as PackedScene
+	var scene: Node = source.instantiate()
+	if path == HALL:
+		# Every hall uses this same tiny scene. Keep its template cached
+		# while the hall is live so travelling again does not immediately
+		# start another threaded read of the scene we just opened.
+		scene.set_meta(&"hall_template", source)
 	marks.append(["scene", Time.get_ticks_usec()])
 	await _draw_once()
 	tree.root.add_child(scene)
@@ -410,14 +420,14 @@ func _open(scene: Node) -> void:
 		if calm >= 3:
 			break
 	live = null
+	uncovering.emit()
 	get_tree().auto_accept_quit = scene.scene_file_path == FACTORY
 	if _close_asked:
 		# The same way the engine asks.
 		get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)
 		if get_tree().auto_accept_quit:
 			get_tree().quit()
-	await _fade(0.0, 0.28)
-	queue_free()
+	_fade_out = 0.28
 
 
 ## The first picture of a hall makes the graphics card prepare its materials.
@@ -448,17 +458,24 @@ func _let_go(old: Node) -> void:
 	await _draw_once()
 
 
-func _fade(to: float, seconds: float) -> void:
-	var from := _face.modulate.a
+func _fade_in() -> void:
+	const SECONDS := 0.16
 	var at := 0.0
-	while at < seconds:
+	while at < SECONDS:
 		await _draw_once()
 		at += minf(get_process_delta_time(), 0.05)
-		_face.modulate.a = lerpf(from, to, smoothstep(0.0, 1.0, minf(1.0, at / seconds)))
+		_face.modulate.a = smoothstep(0.0, SECONDS, at)
 
 
 func _process(delta: float) -> void:
 	_shown = lerpf(_shown, _progress, 1.0 - exp(-6.0 * delta))
+	# Once the scene is playable, a window close can be the last frame.
+	# The outgoing card owns the fade, with no suspended scene change.
+	if _fade_out > 0.0:
+		_elapsed += minf(delta, 0.05)
+		_face.modulate.a = 1.0 - smoothstep(0.0, _fade_out, _elapsed)
+		if _elapsed >= _fade_out:
+			queue_free()
 
 
 ## Quiet rays, a few falling scraps, the name and one line.

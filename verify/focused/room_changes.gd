@@ -35,7 +35,7 @@ func _run() -> void:
 				t.check(last[what]-first[what] <= LIMITS[what],"room %d: %s stay level (%.1f, then %.1f after %d visits)" % [room,what,first[what],last[what],seen[room].size()])
 	if current_scene:
 		current_scene.free()
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)
 
 func _settle() -> void:

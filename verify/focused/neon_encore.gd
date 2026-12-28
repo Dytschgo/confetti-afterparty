@@ -15,8 +15,10 @@ func _run() -> void:
 	hall = _hall(t.work_dir("prizes"),5,false)
 	if hall:
 		_prizes(hall)
+		_solo_boundary(hall)
+		_solo_shop(hall)
 		hall.free()
-	await create_timer(0.3).timeout
+	await Fixture.drain_audio(self, 0.3)
 	t.finish(self)
 
 func _figures() -> void:
@@ -174,12 +176,124 @@ func _prizes(hall: Hall) -> void:
 				if not floor._stand(p):
 					blocked.append(p.snappedf(0.1))
 		t.check(blocked.is_empty(),"the runner's line is free %s" % [blocked.slice(0,6)])
-	var cash: int = hall.tour.cash
 	show.won(0,hall)
-	prize._wait = 0.0
-	prize._process(0.05)
+	prize._process(prize.DELAY)
 	t.check(prize.active == 0,"the drum solo starts")
-	hall.tour.removed += 2000000
+	var cash := hall.tour.cash
+	t.check(not hall.tour.collect(hall.tour.capacity()+1) and hall.tour.cash == cash,"a rejected pickup earns no bonus")
+	_solo_pickup(hall,2000000,1500000)
+	t.check(prize.active < 0 and not hall.journey.boosts.has(prize.SOLO_BOOST) and hall.tour.unload() == 2000000,
+			"the badge and bonus stop at 1.5M pieces, the sale pays for all of them")
+
+func _solo_boundary(hall: Hall) -> void:
+	var prize = hall.arena_show._prize
+	var boosts := hall.journey.boosts
+	hall.arena_show.won(0,hall)
+	prize._process(prize.DELAY)
+	var step := 1.0/60.0
+	for tick in 1799:
+		hall.journey.tick(step)
+	t.check(boosts.has(prize.SOLO_BOOST),"the badge is live one physics tick before 30 seconds")
+	_solo_pickup(hall,10,10)
+	# Physics advances the badge before collection. No render frame between sweeps.
+	var cash := hall.tour.cash
+	hall.journey.tick(step)
+	t.check(not boosts.has(prize.SOLO_BOOST),"the badge expires on tick 1,800")
+	t.check(hall.tour.collect(hall.field.gather(hall.eye.position,10)) and hall.tour.cash == cash,
+			"the sweep at exactly 30 seconds earns no bonus")
+	hall.journey.tick(step)
+	t.check(hall.tour.collect(hall.field.gather(hall.eye.position,10)) and hall.tour.cash == cash,
+			"the next physics tick cannot pay after expiry even before another frame")
+	prize._process(prize.SOLO)
+	t.check(hall.tour.unload() == 30 and prize.active < 0,"all three sweeps sell normally after the solo")
+
+func _solo_pickup(hall: Hall, pieces: int, bonus: int) -> void:
+	var cash := hall.tour.cash
+	var n := hall.field.gather(hall.eye.position,pieces)
+	t.check(n == pieces and hall.tour.collect(n),"pick up %d pieces during the solo" % pieces)
+	hall.arena_show._prize._process(0.05)
+	t.check(hall.tour.cash-cash == bonus,"%d pieces at %d cents earn a $%d bonus, got $%d" % [
+			pieces,hall.journey.kit.cents_per_piece(),bonus,hall.tour.cash-cash])
+
+# Let the hall handle these keys without advancing a frame between them.
+func _tap(hall: Hall, code: Key) -> void:
+	hall.automated = false
+	for down in [true,false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.physical_keycode = code
+		event.pressed = down
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+	hall.automated = true
+
+func _buy_tips(hall: Hall) -> bool:
+	_tap(hall,KEY_B)
+	var row := hall.pages.shop.find_child("Buy_tips",true,false) as Button
+	if not t.check(hall.shopping and row and row.is_visible_in_tree() and not row.disabled,"B opens the Tip Jar offer"):
+		return false
+	var prize = hall.arena_show._prize
+	var left := hall.journey.boosts.remaining(prize.SOLO_BOOST)
+	prize._process(prize.SOLO)
+	t.check(prize.active == 0 and hall.journey.boosts.remaining(prize.SOLO_BOOST) == left,"shopping pauses the solo")
+	row.pressed.emit()
+	_tap(hall,KEY_B)
+	return t.check(hall.playing and not hall.save_failed,"save the purchase and return to the solo")
+
+func _solo_shop(hall: Hall) -> void:
+	var kit := hall.journey.kit
+	var prize = hall.arena_show._prize
+	hall.arena_show.won(0,hall)
+	prize._process(prize.DELAY)
+	_solo_pickup(hall,1000000,1000000)
+	t.check(hall.tour.unload() == 1000000 and hall.tour.bin == 0,"sell the first million before buying Tip Jar")
+	var cash := hall.tour.cash
+	if not _buy_tips(hall):
+		return
+	t.check(hall.tour.cash == cash-120 and kit.cents_per_piece() == 110,"buy Tip Jar I for $120")
+	_solo_pickup(hall,10,11)
+	t.check(hall.tour.unload() == 11,"the next ten pieces still sell at $1.10")
+	prize._process(prize.SOLO)
+	t.check(prize.active == 0 and hall.journey.boosts.has(prize.SOLO_BOOST),"render time alone cannot spend the badge")
+	hall.journey.tick(prize.SOLO)
 	prize._process(0.05)
-	t.check(hall.tour.cash-cash == prize.SOLO_LIMIT*hall.journey.kit.cents_per_piece()/100,"double pay stops at its limit")
-	t.check(prize.active < 0,"and ends the spotlight")
+	t.check(prize.active < 0 and prize._paid == 1000011,"the solo ends with exactly $1,000,011 in bonuses")
+
+	# Keep the bag through two upgrades. Only the normal sale reprices it.
+	hall.arena_show.won(0,hall)
+	prize._process(prize.DELAY)
+	_solo_pickup(hall,3,3)
+	t.check(hall.journey.buy("tips"),"buy Tip Jar II")
+	_solo_pickup(hall,2,2)
+	t.check(hall.journey.buy("tips"),"buy Tip Jar III")
+	_solo_pickup(hall,2,3)
+	cash = hall.tour.cash
+	hall.journey.tick(prize.SOLO)
+	prize._process(prize.SOLO)
+	t.check(prize._paid == 8 and hall.tour.cash == cash,"$3.30 + $2.40 + $2.60 pays $8 once")
+	t.check(hall.tour.unload() == 9 and kit.carry == kit.DOLLAR/10,"the seven held pieces sell for $9.10")
+	hall.arena_show.won(0,hall)
+	prize._process(prize.DELAY)
+	_solo_pickup(hall,3,3)
+	t.check(prize._paid == 3 and hall.tour.unload() == 4 and kit.carry == 0,
+			"a new solo drops its old 30 cents and preserves the sale's 10 cents")
+
+	# Fire Q and open B through the hall controls in the same frame.
+	if not t.check(hall._checkpoint() and hall.journey.train_skill("find") and hall.journey.train_skill("annihilator")
+			and kit.belt.equipped_id(0) == "annihilator","equip Annihilator on Q"):
+		return
+	var aim := hall.field.nearest(hall.eye.position)
+	hall.eye.position = aim+Vector3(0,1.6,1)
+	hall.eye.look_at(aim)
+	cash = hall.tour.cash
+	var price := kit.price("tips")
+	var before := hall.tour.removed
+	var frame := Engine.get_process_frames()
+	_tap(hall,KEY_Q)
+	var taken := hall.tour.removed-before
+	if not _buy_tips(hall):
+		return
+	t.check(Engine.get_process_frames() == frame and taken >= 10 and kit.cents_per_piece() == 140,
+			"Q collects %d pieces and B buys Tip Jar IV in the same frame" % taken)
+	prize._process(0.05)
+	t.check(hall.tour.cash == cash-price+(90+taken*130)/100,"Q keeps the $1.30 rate and the solo's 90 cents")

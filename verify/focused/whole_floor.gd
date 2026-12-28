@@ -173,18 +173,23 @@ class Route:
 	# the counter. Pass both along the open floor in front of them.
 	const APRON := 6.15
 	func _walk_express(at: Vector2) -> void:
-		for solid: Rect2 in [Rect2(-3.20,6.70,1.16,1.18),Rect2(2.60,6.70,1.90,2.60)]:
+		for solid: Rect2 in [Rect2(2.04,6.70,1.16,1.18),Rect2(-4.50,6.70,1.90,2.60)]:
 			if solid.has_point(at):
 				# Beside it, so the paper behind stays in sight.
 				at.x = solid.position.x-0.4 if at.x < solid.get_center().x else solid.end.x+0.4
 		var here := _pos()
-		if maxf(here.y,at.y) > APRON and absf(here.x-at.x) > 0.3:
+		var behind := at.y > 7.8 and at.x > 1.8 and at.x < 3.4
+		if maxf(here.y,at.y) > APRON and (absf(here.x-at.x) > 0.3 or behind):
 			if here.y > APRON:
 				# Step back to the middle of the bay before going north.
 				if absf(here.x) < 5.0:
-					_leg(Vector2(clampf(here.x,-1.8,2.3) if here.x < 2.6 and here.x > -3.2 else here.x,here.y))
+					_leg(Vector2(clampf(here.x,-2.3,1.8) if here.x < 3.2 and here.x > -2.6 else here.x,here.y))
 				_leg(Vector2(_pos().x,APRON))
-			_leg(Vector2(at.x,APRON))
+			# Paper straight behind the sign: up beside it, then across.
+			var lane := 1.8 if behind else at.x
+			_leg(Vector2(lane,APRON))
+			if lane != at.x:
+				_leg(Vector2(lane,at.y))
 		_leg(at)
 
 	func _deposit() -> void:

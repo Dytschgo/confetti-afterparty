@@ -58,6 +58,9 @@ var _level := 1.0
 var _ducked := false
 ## Part of the room's music that is heard, for places inside a room.
 var share := 1.0
+## The title screen: nothing else sounds there, so the song may.
+var front := false
+const FRONT_LIFT := 1.9
 var _active := false
 var _gain := 0.0
 var _intensity := 0.0
@@ -132,7 +135,7 @@ func _process(delta: float) -> void:
 	for i in _weights.size():
 		_weights[i] = move_toward(_weights[i], 1.0 if _slots[i] == _room else 0.0, fade)
 	var target_gain := MAX_GAIN * _level if _active else 0.0
-	target_gain *= share
+	target_gain *= FRONT_LIFT if front else share
 	if _ducked:
 		target_gain *= float(DUCKS.get(_room, DUCK_GAIN))
 	# Make space for dialogue quickly and bring the music back in gently.

@@ -8,23 +8,10 @@ const Journey = preload("res://game/campaign/journey.gd")
 
 func run() -> void:
 	t = Fixture.new("placement")
-	var path := Fixture.arg("save-dir")
-	if not path.is_absolute_path() or DirAccess.dir_exists_absolute(path) or FileAccess.file_exists(path) \
-			or DisplayServer.get_name()!="headless" or AudioServer.get_driver_name()!="Dummy":
-		game.finds.free()
-		game.free()
-		quit(2)
-		return
-	root.add_child(game.finds)
-	game.camera = Camera3D.new()
-	root.add_child(game.camera)
 	_hotel(t.work_dir("fresh"))
 	_resume(t.work_dir("connected"))
 	for seed_value in [4819,5816,6813]:
 		_sunrise(seed_value)
-	game.camera.free()
-	game.free()
-	t.finish(self)
 
 func _hotel(path: String) -> void:
 	var ledger := game.ledger

@@ -71,7 +71,7 @@ uniform float pulse;
 void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	// Forward-pointing chevron (-Z is UV.y = 0 -> p.y = -1).
-	float v = abs(p.y + 0.55 * abs(p.x) - 0.08);
+	float v = abs(p.y - 0.55 * abs(p.x) + 0.18);
 	float aa = max(0.02, fwidth(v));
 	float bar = (1.0 - smoothstep(0.14, 0.14 + aa, v)) * (1.0 - smoothstep(0.76, 0.88, abs(p.x)));
 	float outer = exp(-v * 6.5) * (1.0 - smoothstep(0.70, 0.96, abs(p.x)));
@@ -183,10 +183,9 @@ func build() -> void:
 			paint.albedo_color = Color.WHITE.lerp(RIVAL_INKS[i], 0.42)
 			rival.set_surface_override_material(0, paint)
 		# Crisp colored racing pennant on top of each rival mast for instant readability
-		var flag := MeshInstance3D.new()
 		var q := BoxMesh.new()
 		q.size = Vector3(0.06, 0.24, 0.56)
-		flag.mesh = q
+		var flag := part("RacingFlag%d" % i, q, true, rival)
 		var fm := StandardMaterial3D.new()
 		fm.albedo_color = RIVAL_INKS[i]
 		fm.emission_enabled = true
@@ -194,24 +193,25 @@ func build() -> void:
 		fm.emission_energy_multiplier = 0.55
 		flag.material_override = fm
 		flag.position = Vector3(0.0, 1.82, 0.28)
-		rival.add_child(flag)
+		flag.rotation.y = 0.6
 		_rival_flags.append(flag)
 		_rivals.append(rival)
 	model.free()
+	# The wake is a driving lane, including with motion effects disabled.
+	var fleck := PlaneMesh.new()
+	fleck.size = Vector2(0.46, 0.98)
+	_foam.shader = Shader.new()
+	_foam.shader.code = WAKE_FOAM
+	_rival_foam = _foam.duplicate() as ShaderMaterial
+	for i in 3 * 12:
+		var fleck_piece := part("Spray%d" % i, fleck, true)
+		fleck_piece.material_override = _rival_foam
+		_spray.append(fleck_piece)
 	if not game.reduced:
-		var fleck := PlaneMesh.new()
-		fleck.size = Vector2(0.46, 0.98)
-		_foam.shader = Shader.new()
-		_foam.shader.code = WAKE_FOAM
 		for i in (20 if low else 40):
 			var piece := part("Wake%d" % i, fleck, true)
 			piece.material_override = _foam
 			_wake.append(piece)
-		_rival_foam = _foam.duplicate() as ShaderMaterial
-		for i in 3 * 12:
-			var fleck_piece := part("Spray%d" % i, fleck, true)
-			fleck_piece.material_override = _rival_foam
-			_spray.append(fleck_piece)
 		# Pool the droplets in one draw, in hull space so the fan banks
 		# with the cutter. No particles or independent animation clocks.
 		var drop := SphereMesh.new()
@@ -624,21 +624,35 @@ func _race_boats() -> void:
 		var r_pitch := 0.03 + r_boost * 0.08 + hop * 0.22
 		var r_roll := (-turn * 0.26 + r_err * 0.16 * sin(clock * 7.0 + i)) if not game.reduced else 0.0
 		boat.rotation = Vector3(r_pitch, -turn, r_roll)
-		if game.reduced:
+		_racing_wake(i, x, d, fade)
+
+func _racing_wake(i: int, x: float, d: float, fade: float) -> void:
+	var visible_wake := game.rival_speed[i] > 4.0 and game.rival_air[i] <= 0.08 \
+		and d > game.distance - 4.0 and d < game.distance + 45.0 and fade < 1.0
+	var previous := Vector2(x, d)
+	for j in 6:
+		var left := _spray[i * 12 + j * 2]
+		var right := _spray[i * 12 + j * 2 + 1]
+		left.visible = visible_wake
+		right.visible = visible_wake
+		if not visible_wake:
 			continue
-		for j in 12:
-			var fleck := _spray[i*12 + j]
+		# Follow the same bend and width used by the charge check. Blend
+		# out the cosmetic passing offset within the first three metres.
+		var back := lerpf(1.3, Trials.WAKE_LENGTH, j / 5.0)
+		var metres := d - back
+		var line := game.rival_x(i, metres)
+		var at := Vector2(lerpf(x, line, smoothstep(0.0, 3.0, back)), metres)
+		var tangent := previous - at
+		previous = at
+		var fan := lerpf(0.55, Trials.WAKE_WIDTH, smoothstep(0.0, 3.0, back))
+		for side in 2:
+			var fleck := left if side == 0 else right
+			var sx := at.x + (-fan if side == 0 else fan)
 			fleck.transparency = fade
-			fleck.visible = boat.visible and hop <= 0.08 and game.rival_speed[i] > 0.1 and absf(game.distance - d) < 65.0
-			if not fleck.visible:
-				continue
-			var side := 1.0 if j % 2 else -1.0
-			var back := 1.0 + floorf(j * 0.5) * 0.42 + fposmod(d, 0.42)
-			var at := Vector2(x, d) + Vector2(side * (0.44 + back * (0.22 + r_boost * 0.08)), -back).rotated(-turn)
-			fleck.position = Vector3(at.x, swell(at.x, at.y) + 0.05, -at.y)
-			fleck.rotation.y = -turn + side * 0.23
-			fleck.scale.x = (0.82 + r_boost * 0.55) - (back - 1.0) * 0.22
-			fleck.scale.z = 1.0 + r_boost * 0.55
+			fleck.position = Vector3(sx, swell(sx, metres) + 0.07, -metres)
+			fleck.rotation.y = -atan2(tangent.x, tangent.y)
+			fleck.scale = Vector3(1.5 if game.drafting == i else 1.0, 1.0, tangent.length() * 1.25)
 
 func _float_boat(at: Vector2, forward: Vector2) -> void:
 	var pitch := 0.0

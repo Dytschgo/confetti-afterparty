@@ -110,5 +110,5 @@ func _power_route() -> void:
 					"matched paper, camera, cadence and exact purchase delta")
 				t.check(second.ready_tick<first.ready_tick and second.taken>first.taken and second.clip!=first.clip,
 					"the upgrade earns Q sooner, takes more and plays a distinct sound")
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)

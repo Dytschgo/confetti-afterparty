@@ -193,19 +193,32 @@ func _mixed(base: int, perks: bool) -> void:
 		and is_equal_approx(c.stride.stamina,k.stride.stamina) and c.transfer_armed and c.transfer_left == 4.0,
 		"active C/X, paid Q charge, stamina and armed Easy Empty survive")
 	var next := _record(converted,Journey.Records.AURORA)
-	if not t.check(next.kit.get("collection") == 2 and Venue.valid_manifest(next),
-		"the v2 kit and validated venue envelope travel together"):
+	if not t.check(next.kit.get("collection") == Journey.Kit.COLLECTION_FORMAT and Venue.valid_manifest(next),
+		"the current kit and validated venue envelope travel together"):
 		return
+	var v2 := next.duplicate(true)
+	v2.kit.collection = 2
+	v2.kit.erase("motor_steps")
+	v2.kit.levels.erase("luck")
+	v2.hotel.levels.erase("luck")
+	var migrated := _read(v2)
+	t.check(migrated!=null and migrated.kit.level("luck")==0 and migrated.kit.motor_steps==0 \
+		and migrated.kit.level("motor")==c.level("motor") and migrated.kit.power()==c.power() \
+		and migrated.kit.pending()==c.pending() and migrated.kit.cash==c.cash,"pre-Luck Collection retains its motor, full bag and wallet without unearned finds")
+	var malformed := next.duplicate(true)
+	malformed.kit.levels.erase("luck")
+	malformed.hotel.levels.erase("luck")
+	_rejected(malformed,"a damaged current save cannot claim the old Luck default")
 	var missing := next.duplicate(true)
 	missing.erase("venues")
-	_rejected(missing,"a v2 kit cannot masquerade as an untagged legacy bag")
+	_rejected(missing,"a Collection kit cannot masquerade as an untagged legacy bag")
 	var stripped := next.duplicate(true)
 	stripped.kit.erase("collection")
 	_rejected(stripped,"a tagged route cannot smuggle in a legacy kit")
 	var reopened := _read(next)
 	if not t.check(reopened != null and reopened.current == 4 and reopened.tour.stage == 2 \
 		and reopened.rooms["4"].columns == d.rooms["4"].columns and reopened.milestone.lifetime == d.marks.lifetime \
-		and reopened.kit.capacity() == total and reopened.kit.pending() == due,"cold v2 read is idempotent"):
+		and reopened.kit.capacity() == total and reopened.kit.pending() == due,"cold read is idempotent"):
 		return
 	var after := reopened.kit
 	t.check(reopened.tour.unload() == due and after.cash == 7000000+due and after.carry == 998900 \

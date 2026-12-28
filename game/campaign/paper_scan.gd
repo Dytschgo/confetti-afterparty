@@ -5,7 +5,7 @@ const PaperView = preload("res://game/paper_view.gd")
 const Bank = preload("res://game/buried/campaign_bank.gd")
 const Packed = preload("res://game/buried/packed_pile.gd")
 const Field = preload("res://game/scale/field.gd")
-const DURATION := 8.0
+const DURATION := preload("res://game/campaign/skill_ring.gd").FIND_SECONDS
 const PATCH := 1.6
 const HALF_PATCH := 0.5 * (PATCH / Field.PITCH) ** 2
 const SPARSE := 192
@@ -27,13 +27,16 @@ uniform float equipment_depth;
 varying vec2 local;
 varying float corners;
 varying float wave;
+varying flat float kind;
 void vertex() {
 	vec3 center = MODELVIEW_MATRIX[3].xyz;
 	float distance_z = -center.z;
+	kind = INSTANCE_CUSTOM.x;
 	corners = VERTEX.z;
 	wave = reduced ? 0.5 : 0.5+0.5*cos(4.2*age-0.55*length(MODEL_MATRIX[3].xz));
 	float size = mix(6.6,13.0,sparse) * mix(1.05,0.86,smoothstep(5.0,19.0,distance_z));
 	size *= 1.0 + sparse*0.07*(wave-0.5);
+	size *= kind > 0.5 ? 1.32 : 1.0;
 	local = VERTEX.xy;
 	// The lower tip sits just above the paper. Offset both layers in
 	// screen space before changing depth so their edges project together.
@@ -53,6 +56,14 @@ void fragment() {
 	float coverage = 1.0-smoothstep(edge-aa,edge+aa,line);
 	float breaks = smoothstep(0.18-aa,0.18+aa,abs(p.x-p.y));
 	vec3 mint = mix(vec3(0.065,0.88,0.88),vec3(0.64,1.0,0.97),smoothstep(0.12,0.64,local.y));
+	if (kind > 0.5) {
+		mint = kind > 1.5 ? vec3(1.5,0.84,0.16) : vec3(1.25,0.34,0.82);
+		// A dot for a tall pile, a cross for gold, also readable in greyscale.
+		float center = kind > 1.5 ? max(min(p.x,p.y)-0.075,max(p.x,p.y)-0.33) : length(p)-0.17;
+		float fill = 1.0-smoothstep(-aa,aa,center);
+		line = mix(line,0.0,fill);
+		coverage = max(coverage,fill);
+	}
 	ALBEDO = mix(mint,vec3(0.008,0.055,0.085),smoothstep(ink-aa,ink+aa,line));
 	ALPHA = coverage*opacity*mix(0.72+0.10*wave,1.0,sparse)*mix(1.0,0.82*breaks,corners);
 }
@@ -71,6 +82,9 @@ var _live := 0
 var _flying := false
 var _settling := false
 var _count := 0
+var _phase := 0
+var _luck := 0
+var _kind := 0
 
 func _init() -> void:
 	hide()
@@ -93,6 +107,7 @@ func _init() -> void:
 	quad.surface_set_material(0,_ink)
 	multimesh = MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_custom_data = true
 	multimesh.mesh = quad
 	multimesh.instance_count = CAPACITY
 	multimesh.visible_instance_count = 0
@@ -111,16 +126,20 @@ func clear() -> void:
 	_flying = false
 	_settling = false
 
-func scan_hotel(papers: Papers, terrain: RefCounted = null, low := false, view: PaperView = null) -> int:
+func scan_hotel(papers: Papers, terrain: RefCounted = null, low := false, view: PaperView = null,
+		phase := 0) -> int:
 	clear()
+	_phase = phase
 	_papers = papers
 	_bank = terrain as Bank
 	_packed = terrain as Packed
 	_view = view
 	return _start(low)
 
-func scan_field(field: Field, low := false) -> int:
+func scan_field(field: Field, low := false, phase := 0, luck := 0) -> int:
 	clear()
+	_phase = phase
+	_luck = luck
 	_field = field
 	_index_field()
 	return _start(low)
@@ -168,6 +187,7 @@ func _refresh() -> void:
 
 func _mark(at: Vector3) -> void:
 	multimesh.set_instance_transform(_count,Transform3D(Basis.IDENTITY,at))
+	multimesh.set_instance_custom_data(_count,Color(_kind,0,0,0))
 	_count += 1
 
 # Index only exposed columns, once per scan or shutter change. Ranges
@@ -192,6 +212,38 @@ func _index_field() -> void:
 		multimesh.instance_count = capacity
 		multimesh.visible_instance_count = 0
 
+static func _foil_visible(field: Field, c: int, luck: int) -> bool:
+	if field.finishes and field.finishes.tags[c] == Field.Finish.GOLD:
+		return true
+	if not field.gold_foil or luck <= 0:
+		return false
+	# Match the top fold's dye in ridge.gdshader. Foil payouts still belong
+	# to the ordinary pickup ledger and do not change when looking or scanning.
+	var h := (field.first[c]+field.remaining[c]-1) ^ (field.seed_value & 0x7fffffff)
+	h = ((h ^ (h >> 16))*0x7feb352d) & 0xffffffff
+	h = ((h ^ (h >> 15))*0x846ca68b) & 0xffffffff
+	h ^= h >> 16
+	return h%100 < luck
+
+# Prefer a real crest and, on Master, a visible gold fold. Sample a bounded
+# number of columns in full patches on refresh, then mark every last scrap.
+func _featured(ids: PackedInt32Array, first: int, last: int) -> int:
+	var peak := ids[first]
+	for i in range(first,last+1,maxi(1,(last-first)/8)):
+		var c := ids[i]
+		if _field.remaining[c] <= 0:
+			continue
+		if _phase >= 2 and _foil_visible(_field,c,_luck):
+			return c
+		if _field.remaining[c] > _field.remaining[peak]:
+			peak = c
+	return peak
+
+func _highlight(at: Vector3, dense: bool, gold := false) -> void:
+	_kind = 2 if _phase >= 2 and gold else (1 if _phase >= 1 and dense else 0)
+	_mark(at)
+	_kind = 0
+
 func _mark_field() -> void:
 	var remaining := _field.remaining
 	var edges := PackedInt32Array()
@@ -210,11 +262,12 @@ func _mark_field() -> void:
 			_patches[key] = ids.slice(first,last+1)
 		if first > last:
 			continue
-		edges.append(ids[first])
+		var lead := _featured(ids,first,last) if _phase else ids[first]
+		edges.append(lead)
 		# In a full carpet the opposite corner nearly coincides with the
 		# next patch's lead diamond. Show both ends as gaps open in a patch.
 		if last > first and last-first < HALF_PATCH:
-			edges.append(ids[last])
+			edges.append(ids[first] if lead == ids[last] else ids[last])
 		for i in range(first,last+1):
 			if singles.size() > SPARSE:
 				break
@@ -222,7 +275,8 @@ func _mark_field() -> void:
 				singles.append(ids[i])
 	for c in (singles if singles.size() <= SPARSE else edges):
 		var point := _field.centers[c]
-		_mark(Vector3(point.x,_field.height(point),point.y))
+		_highlight(Vector3(point.x,_field.height(point),point.y),remaining[c]*_field.rise >= 0.25,
+				_phase >= 2 and _foil_visible(_field,c,_luck))
 
 func _hotel_count() -> int:
 	return _papers.left + (_packed.live_count if _packed else 0)
@@ -242,7 +296,14 @@ func _mark_hotel() -> void:
 	# Every campaign scrap fits. Stress fixtures and the optional packed
 	# overlay use one real crest per occupied patch instead of truncation.
 	var group := _papers.left > Papers.DANCE
-	for id in (_papers.pile_begin if _flying else _papers.alive.size()):
+	var limit := _papers.pile_begin if _flying else _papers.alive.size()
+	var weight := {}
+	if _phase and not group:
+		for id in limit:
+			if _papers.alive[id] and not (_bank and _bank.owns(id)):
+				var key := Vector2i((_papers.points[id]/PATCH).floor())
+				weight[key] = weight.get(key,0)+1
+	for id in limit:
 		if not _papers.alive[id] or (_bank and _bank.owns(id)):
 			continue
 		var p := _papers.points[id]
@@ -253,7 +314,7 @@ func _mark_hotel() -> void:
 		if group:
 			_peak(peaks,pos)
 		else:
-			_mark(pos)
+			_highlight(pos,y >= 0.10 or weight.get(Vector2i((p/PATCH).floor()),0) >= 8)
 	if _bank:
 		# A bank tile spans four cells and owns the IDs formerly on the floor.
 		for z in Bank.TILES_WIDE:
@@ -262,7 +323,7 @@ func _mark_hotel() -> void:
 				var top := _bank.height(cell)
 				if top > 0:
 					var half := Bank.CELL_SIZE*Bank.TILE_CELLS*0.5
-					_mark(_bank.cell_corner(cell)+Vector3(half,top,half))
+					_highlight(_bank.cell_corner(cell)+Vector3(half,top,half),top >= 0.10)
 	if _packed:
 		var half := Packed.CELL_SIZE*0.5
 		var depths := _packed.live_depths()
@@ -270,11 +331,11 @@ func _mark_hotel() -> void:
 			if depths[c]:
 				var pos := _packed.cell_corner(c)+Vector3(half,_packed.height(c),half)
 				if _packed.live_count <= SPARSE:
-					_mark(pos)
+					_highlight(pos,depths[c] >= 8)
 				else:
 					_peak(peaks,pos)
 	for key in peaks:
-		_mark(peaks[key])
+		_highlight(peaks[key],peaks[key].y >= 0.10)
 
 func _peak(peaks: Dictionary[Vector2i, Vector3], pos: Vector3) -> void:
 	var key := Vector2i((Vector2(pos.x,pos.z)/PATCH).floor())

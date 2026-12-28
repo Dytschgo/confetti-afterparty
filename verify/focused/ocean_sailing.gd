@@ -19,7 +19,7 @@ func _run() -> void:
 	if last:
 		_sail(last)
 		last.free()
-	await create_timer(0.3).timeout
+	await Fixture.drain_audio(self, 0.3)
 	t.finish(self)
 
 

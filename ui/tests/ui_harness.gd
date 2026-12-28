@@ -1,12 +1,15 @@
 extends Node
 ## Representative UI harness: a mock game that follows the gameplay UI contract (and the
-## integrated game's Escape/B/E/P rules), plus an automated walkthrough that drives the
+## integrated game's Escape/B/E rules), plus an automated walkthrough that drives the
 ## interface with real mouse and keyboard events.
 ##
 ## Interactive:  godot --path . res://ui/tests/harness.tscn
 ## Automated:    godot --path . --resolution 1280x720 res://ui/tests/harness.tscn -- --ui-test --out=<dir>
 ## (or ui/tests/run_ui_harness.ps1). Exit code 0 means every check passed.
 
+const Assets = preload("res://ui/ui_assets.gd")
+const PartyTitle = preload("res://ui/party_title.gd")
+const Settings = preload("res://ui/settings_panel.gd")
 const UPGRADES := {
 	"vacuum": ["Lobby Vac", "Aim and sweep several pieces at once.", [72]],
 	"width": ["Big Sweep", "Sweep a wider path each pass.", [85, 210, 420]],
@@ -33,6 +36,8 @@ var last_mouse := Vector2.ZERO
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if DisplayServer.get_name() == "headless":
+		get_window().size = Vector2i(1280, 720)
 	for id in UPGRADES:
 		levels[id] = 0
 	s = {
@@ -41,8 +46,8 @@ func _ready() -> void:
 		"tool": "By hand", "prompt": "Hold LMB on paper • WASD to move",
 		"objective": "Earn $72 for the Lobby Vac", "notice": "", "unload_progress": -1.0,
 		"relic": false, "remote": false, "fan": false, "lane_left": 0, "volume": 0.8,
-		"sensitivity": 1.0, "low_graphics": false, "has_save": false, "before_photo": null,
-		"after_photo": null, "upgrades": [],
+		"sensitivity": 1.0, "low_graphics": false, "has_save": false,
+		"upgrades": [],
 	}
 	var interface: Script = load("res://ui/interface.gd")
 	ui = interface.new()
@@ -95,12 +100,6 @@ func publish() -> void:
 
 func set_mode(next: String) -> void:
 	s.mode = next
-	if next == "photos":
-		s.before_photo = _photo(false)
-		s.after_photo = _photo(true)
-	else:
-		s.before_photo = null
-		s.after_photo = null
 	publish()
 
 
@@ -112,16 +111,13 @@ func _on_action(name: String, value: Variant) -> void:
 			set_mode("confirm_new" if s.has_save else "play")
 		"cancel_new":
 			set_mode("title")
-		"confirm_new", "resume_game", "resume":
+		"confirm_new", "confirm_clean_slate", "resume_game", "resume":
 			set_mode("play")
 		"settings":
 			back_mode = s.mode
 			set_mode("settings")
 		"back":
 			back()
-		"photos":
-			back_mode = s.mode
-			set_mode("photos")
 		"buy":
 			var id := str(value)
 			var prices: Array = UPGRADES[id][2]
@@ -151,9 +147,9 @@ func back() -> void:
 	match s.mode:
 		"play":
 			set_mode("pause")
-		"settings", "photos":
+		"settings":
 			set_mode(back_mode)
-		"shop", "pause", "ending":
+		"shop", "pause":
 			set_mode("play")
 
 
@@ -174,9 +170,6 @@ func _input(event: InputEvent) -> void:
 				if s.mode == "play":
 					s.unload_progress = 0.0
 					get_viewport().set_input_as_handled()
-			KEY_P:
-				if s.mode == "play":
-					_on_action("photos", null)
 
 
 func _process(delta: float) -> void:
@@ -195,23 +188,6 @@ func _process(delta: float) -> void:
 		s.pending += 2
 		s.cleaned = mini(int(s.cleaned) + 3, int(s.total))
 	publish()
-
-
-func _photo(after: bool) -> ImageTexture:
-	var img := Image.create_empty(480, 270, false, Image.FORMAT_RGB8)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	img.fill(Color("1d4a50") if not after else Color("2a5a5c"))
-	for y in range(160, 270):
-		for x in 480:
-			if ((x / 40) + (y / 22)) % 2 == 0:
-				img.set_pixel(x, y, Color("123238"))
-	if not after:
-		var cols := [Color("e0563f"), Color("e4c47f"), Color("4fe8e2"), Color("f3ebdd")]
-		for i in 700:
-			var p := Vector2i(rng.randi_range(0, 474), rng.randi_range(150, 264))
-			img.fill_rect(Rect2i(p, Vector2i(5, 3)), cols[i % 4])
-	return ImageTexture.create_from_image(img)
 
 
 # -- Automated walkthrough -----------------------------------------------------------
@@ -282,11 +258,13 @@ func shot(shot_name: String) -> void:
 		return
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
-	if img and not img.is_empty():
-		var size := get_viewport().get_visible_rect().size
-		img.save_png(out_dir.path_join("%s-%dx%d.png" % [shot_name, DisplayServer.window_get_size().x, DisplayServer.window_get_size().y]))
-		if size != Vector2(1280, 720):
-			push_warning("viewport size %s" % size)
+	var win := DisplayServer.window_get_size()
+	var path := out_dir.path_join("%s-%dx%d.png" % [shot_name, win.x, win.y])
+	check(img != null and not img.is_empty() and img.get_size() == win and img.save_png(path) == OK,
+			"saved %s at the window resolution" % shot_name)
+	var size := get_viewport().get_visible_rect().size
+	if size != Vector2(1280, 720):
+		push_warning("viewport size %s" % size)
 
 
 func layout(where: String) -> void:
@@ -365,20 +343,29 @@ func _walkthrough() -> void:
 	print("Window %s, viewport %s" % [win, get_viewport().get_visible_rect().size])
 
 	# Title ---------------------------------------------------------------------
-	check(focus_name() == "StartButton", "fresh title defaults to New Game (got %s)" % focus_name())
+	check(focus_name() == "StartButton", "fresh title defaults to New game (got %s)" % focus_name())
 	var start := ui.find_child("StartButton", true, false) as Button
 	var saved := ui.get_button("ResumeButton") as Button
-	check(start.get_theme_stylebox("normal").get_class() != "StyleBoxFlat" and start.get_theme_stylebox("focus").get_class() != "StyleBoxFlat", "buttons draw the approved metal art, not the flat fallback")
-	check(start.text=="New Game" and saved.text=="Resume Game" and saved.disabled and saved.focus_mode==Control.FOCUS_NONE, "Resume Game stays visible but unavailable without a save")
+	var normal := start.get_theme_stylebox("normal") as Assets.Glass
+	var selected := start.get_theme_stylebox("focus") as Assets.Glass
+	check(normal != null and selected != null and normal.bar.a == 0 and selected.bar.a > 0,
+			"the selected Afterglow row has a lit edge")
+	check(start.text=="New game" and saved.text=="Continue" and saved.disabled and saved.focus_mode==Control.FOCUS_NONE, "Continue stays visible but unavailable without a save")
 	check(ui.get_button("TourButton")==null, "the campaign has one entry point")
 	check(ui.find_child("StartButton", true, true) != null, "StartButton reachable with owned=true find_child")
+	var title := ui.find_child("GameTitle", true, false) as PartyTitle
+	# Each letter takes half a second to land after its own entrance delay.
+	var landed := float(title._letters.back().wait) + 0.5
+	while not title.still and title._time < landed:
+		await get_tree().process_frame
+	check(title.is_visible_in_tree() and title.accessibility_name == "Confetti Afterparty", "full game title is on screen")
 	await shot("00-title")
 	layout("title")
 	await key(KEY_DOWN)
-	check(focus_name() == "SettingsButton", "Down skips unavailable Resume Game")
+	check(focus_name() == "SettingsButton", "Down skips unavailable Continue")
 	await key(KEY_DOWN)
 	await key(KEY_DOWN)
-	check(focus_name() == "StartButton", "title menu wraps from Quit to New Game")
+	check(focus_name() == "StartButton", "title menu wraps from Quit to New game")
 	await key(KEY_UP)
 	check(focus_name() == "QuitButton", "Up wraps from Start to Quit")
 	await key(KEY_UP)
@@ -391,33 +378,46 @@ func _walkthrough() -> void:
 	await key(KEY_LEFT)
 	await key(KEY_LEFT)
 	check(is_equal_approx(float(s.volume), vol_before - 0.05), "Left on slider lowers volume to %.2f" % s.volume)
-	await key(KEY_DOWN)
-	check(focus_name() == "NarratorSlider", "Narrator gain")
-	await key(KEY_DOWN)
-	check(focus_name() == "CleanerSlider", "Cleaner gain")
-	await key(KEY_DOWN)
-	check(focus_name() == "SensitivitySlider", "Down reaches SensitivitySlider")
+	var settings := ui.find_child("SettingsPanel", true, false) as Settings
+	check(settings.page == "Sound", "settings opens on Sound")
+	for id in ["MusicSlider", "EffectsSlider", "VoiceSlider", "NarratorSlider", "CleanerSlider", "SubtitlesToggle", "BackButton"]:
+		await key(KEY_DOWN)
+		check(focus_name() == id, "Down reaches " + id)
+	await key(KEY_UP)
+	check(focus_name() == "SubtitlesToggle", "Up from Back reaches the last sound control")
+	await shot("01-settings-sound")
+	layout("sound settings")
+	await key(KEY_PAGEUP)
+	check(settings.page == "Controls" and focus_name() == "SensitivitySlider", "Page Up wraps to mouse sensitivity on Controls")
 	await key(KEY_RIGHT)
 	check(is_equal_approx(float(s.sensitivity), 1.05), "sensitivity emitted as %.2f" % s.sensitivity)
-	await key(KEY_DOWN)
-	check(focus_name() == "LowGraphicsToggle", "Down reaches LowGraphicsToggle")
-	await key(KEY_SPACE)
-	check(s.low_graphics == true, "Space toggles low graphics on")
-	await key(KEY_DOWN)
+	await shot("01-settings-controls")
+	await key(KEY_PAGEUP)
+	check(settings.page == "Picture" and focus_name() == "WindowChoice", "Page Up reaches Display on Picture")
+	for id in ["TextChoice", "ScaleSlider", "FovSlider", "VSyncToggle"]:
+		await key(KEY_DOWN)
+		check(focus_name() == id, "Down reaches " + id)
 	var sync_button := ui.find_child("VSyncToggle", true, false) as CheckButton
-	var sync_value := ui.get("_vsync_value") as Label
-	check(focus_name() == "VSyncToggle", "Down from Low graphics reaches VSync")
+	var sync_value := settings._readouts.vsync as Label
 	check(not s.has("vsync") and sync_button.button_pressed and sync_value.text == "On", "legacy settings default to VSync on without publishing an action")
 	var before_sync := actions.size()
 	await key(KEY_SPACE)
 	check(actions.size() == before_sync + 1 and actions.back() == ["vsync", false], "Space dispatches VSync off exactly once")
-	check(not sync_button.button_pressed and sync_value.text == "Off" and s.low_graphics, "VSync readout updates independently of Low graphics")
+	check(not sync_button.button_pressed and sync_value.text == "Off" and not s.low_graphics, "VSync readout updates independently of Low graphics")
 	await key(KEY_DOWN)
-	check(focus_name() == "BackButton", "Down from VSync reaches Back")
+	check(focus_name() == "LimitChoice", "Down from VSync reaches the frame limit")
+	await key(KEY_DOWN)
+	check(focus_name() == "LowGraphicsToggle", "Down reaches Low graphics")
+	await key(KEY_SPACE)
+	check(s.low_graphics and not sync_button.button_pressed and sync_value.text == "Off", "Space toggles Low graphics without changing VSync")
+	await key(KEY_DOWN)
+	check(focus_name() == "ReduceMotionToggle", "Down from Low graphics reaches Reduce motion")
+	await key(KEY_DOWN)
+	check(focus_name() == "BackButton", "Down from Reduce motion reaches Back")
 	await key(KEY_UP)
-	check(focus_name() == "VSyncToggle", "Up from Back reaches VSync")
+	check(focus_name() == "ReduceMotionToggle", "Up from Back reaches Reduce motion")
 	await key(KEY_UP)
-	check(focus_name() == "LowGraphicsToggle", "Up from VSync reaches Low graphics")
+	check(focus_name() == "LowGraphicsToggle", "Up from Reduce motion reaches Low graphics")
 	await shot("01-settings-title")
 	layout("settings")
 	if await click("LowGraphicsToggle"):
@@ -479,7 +479,7 @@ func _walkthrough() -> void:
 	await key(KEY_DOWN)
 	await key(KEY_ENTER)
 	check(s.mode == "settings", "keyboard opens settings from pause")
-	check(focus_name() == "VolumeSlider", "settings focus resets to VolumeSlider")
+	check(settings.page == "Picture" and focus_name() == "WindowChoice", "settings remembers Picture and focuses its first control")
 	check(not sync_button.button_pressed and sync_value.text == "Off", "VSync stays off when settings reopen from pause")
 	if await click("VSyncToggle"):
 		check(s.get("vsync") == true and sync_button.button_pressed and sync_value.text == "On", "mouse restores VSync and updates the readout")
@@ -549,7 +549,7 @@ func _walkthrough() -> void:
 	s.cash = 1240
 	s.unload_progress = 0.42
 	s.timed_unload = true
-	s.prompt = "Unloading • stay in range"
+	s.prompt = "Unloading"
 	s.notice = "Disco Skate   ·   +10% speed, +15 bag"
 	s.relic = true
 	s.remote = true
@@ -568,8 +568,12 @@ func _walkthrough() -> void:
 		s.unload_progress = amount
 		publish()
 		await frames(2)
-		var interior := Rect2(plate_rect.position + Vector2(67, 4), Vector2(plate_rect.size.x - 128, 26))
-		check(interior.encloses(instruction.get_global_rect()) and interior.encloses(progress_readout.get_global_rect()) and not instruction.get_global_rect().intersects(progress_readout.get_global_rect()), "unload instruction and percent stay on the ivory strip")
+		# The labels occupy the top strip. Allow one pixel for snapping the fractional anchors.
+		var interior := Rect2(plate_rect.position + plate_rect.size * Vector2(0.05, 0.14), plate_rect.size * Vector2(0.9, 0.36)).grow(1)
+		check(interior.encloses(instruction.get_global_rect()) and interior.encloses(progress_readout.get_global_rect())
+				and not instruction.get_global_rect().intersects(progress_readout.get_global_rect())
+				and progress_readout.text == "%d%%" % mini(99, roundi(amount * 100)),
+				"the instruction and sale percentage fit the glass plate above the meter")
 	s.timed_unload = false
 	s.prompt = "B  Supplies"
 	publish()
@@ -626,37 +630,6 @@ func _walkthrough() -> void:
 	s = before_sale
 	publish()
 
-	# Photos from play ------------------------------------------------------------------
-	await key(KEY_P)
-	check(s.mode == "photos" and focus_name() == "BackButton", "P opens photos resting on BackButton (got %s)" % focus_name())
-	await shot("08-photos")
-	layout("photos")
-	await key(KEY_ESCAPE)
-	check(s.mode == "play", "Escape leaves photos")
-
-	# Ending ------------------------------------------------------------------------------
-	s.lane_left = 0
-	s.cleaned = 2400
-	s.cash = 123
-	s.pending = 17
-	set_mode("ending")
-	await frames(2)
-	check(focus_name() == "PhotosButton", "ending rests on PhotosButton (got %s)" % focus_name())
-	var ending_cash: Label = ui.get("_end_cash")
-	check(ending_cash.text == "$123", "ending cash excludes the unpaid bag")
-	await shot("09-ending")
-	layout("ending")
-	await key(KEY_RIGHT)
-	check(focus_name() == "ResumeButton", "Right moves to Keep cleaning")
-	await key(KEY_LEFT)
-	if await click("PhotosButton"):
-		check(s.mode == "photos", "ending PhotosButton opens photos")
-	await shot("10-photos-ending")
-	if await click("BackButton"):
-		check(s.mode == "ending" and focus_name() == "PhotosButton", "photos back to ending restores focus (got %s)" % focus_name())
-	if await click("ResumeButton"):
-		check(s.mode == "play" and focus() == null, "ending ResumeButton returns to play")
-
 	# Quit buttons emit quit ----------------------------------------------------------
 	await key(KEY_ESCAPE)
 	var q := quits
@@ -668,8 +641,8 @@ func _walkthrough() -> void:
 	long_names = true
 	s.room = "The After Hours Grand Mirror Ballroom (East Wing)"
 	s.objective = "Clear around the stage steps, then the coat check, then the long hallway to find the remote control for the stage fan"
-	s.notice = "Room 100% clear • +$1,250 bonus. Press P to compare before and after photos of the whole room."
-	s.prompt = "E  Enter The After Hours Grand Mirror Ballroom    B  Supplies    P  Photos"
+	s.notice = "Room 100% clear • +$1,250 bonus."
+	s.prompt = "E  Enter The After Hours Grand Mirror Ballroom    B  Supplies"
 	s.cash = 1234567
 	s.pending = 98765
 	s.cleaned = 123456
@@ -697,23 +670,23 @@ func _walkthrough() -> void:
 	s.has_save = true
 	set_mode("title")
 	await frames(2)
-	check(focus()==saved and not saved.disabled, "saved campaign defaults to Resume Game")
+	check(focus()==saved and not saved.disabled, "saved campaign defaults to Continue")
 	await shot("14-resume")
 	await key(KEY_UP)
 	publish()
-	check(focus()==start, "a redraw preserves a deliberate New Game selection")
+	check(focus()==start, "a redraw preserves a deliberate New game selection")
 	await key(KEY_ENTER)
 	check(s.mode=="confirm_new" and focus_name()=="CancelButton" and not ui.hud.visible, "restart confirmation protects existing progress")
 	await shot("15-confirm")
 	layout("restart")
 	await key(KEY_ESCAPE)
-	check(s.mode=="title" and focus()==saved and actions.back()==["cancel_new",null], "Escape cancels restart and highlights Resume Game")
+	check(s.mode=="title" and focus()==saved and actions.back()==["cancel_new",null], "Escape cancels restart and highlights Continue")
 	await key(KEY_UP)
 	await key(KEY_ENTER)
 	await key(KEY_ENTER)
 	check(s.mode=="title" and focus()==saved, "default Cancel button returns safely")
 	await key(KEY_ENTER)
-	check(s.mode=="play" and actions.back()==["resume_game",null], "Resume Game dispatches the campaign action")
+	check(s.mode=="play" and actions.back()==["resume_game",null], "Continue dispatches the campaign action")
 	set_mode("title")
 	await frames(2)
 	await key(KEY_UP)
@@ -723,11 +696,20 @@ func _walkthrough() -> void:
 	await key(KEY_ENTER)
 	check(s.mode=="play" and actions.back()==["confirm_new",null], "explicit confirmation starts the new campaign")
 	set_mode("title")
+	await frames(2)
+	await key(KEY_UP)
+	await key(KEY_ENTER)
+	check(focus_name()=="CancelButton", "restart still defaults to Cancel on the next visit")
+	await key(KEY_UP)
+	check(focus_name()=="CleanSlateButton", "erasing collectibles takes a separate deliberate selection")
+	await key(KEY_ENTER)
+	check(s.mode=="play" and actions.back()==["confirm_clean_slate",null], "only Erase everything requests a clean slate")
+	set_mode("title")
 	s.campaign_error = "Could not back up your progress. Your current game is still available."
 	publish()
 	await frames(3)
 	var warning := ui.find_child("CampaignError",true,false) as Label
-	check(warning.is_visible_in_tree() and warning.text==s.campaign_error and focus()==saved, "save error leaves Resume available")
+	check(warning.is_visible_in_tree() and warning.text==s.campaign_error and focus()==saved, "save error leaves Continue available")
 	layout("title save error")
 	s.erase("campaign_error")
 	s.has_save = false
@@ -735,14 +717,14 @@ func _walkthrough() -> void:
 	check(not warning.visible and saved.disabled and focus()==start, "refresh removes stale warning and disabled focus")
 	s.has_save = true
 	publish()
-	check(not saved.disabled and focus()==saved, "newly detected save makes Resume Game the default")
+	check(not saved.disabled and focus()==saved, "newly detected save makes Continue the default")
 
 	# Driver compatibility: find_child(id, true, false) resolves the active control -------
 	var ok := true
-	for pair in [["title", ["StartButton", "ResumeButton", "SettingsButton", "QuitButton"]], ["confirm_new", ["CancelButton", "ConfirmButton"]],
-			["pause", ["ResumeButton", "SettingsButton", "PhotosButton", "QuitButton"]],
-			["settings", ["BackButton", "VolumeSlider", "LowGraphicsToggle", "VSyncToggle"]], ["shop", ["BackButton", "Upgrade_vacuum", "Upgrade_unload"]],
-			["photos", ["BackButton"]], ["ending", ["PhotosButton", "ResumeButton", "QuitButton"]]]:
+	for pair in [["title", ["StartButton", "ResumeButton", "SettingsButton", "QuitButton"]], ["confirm_new", ["CancelButton", "ConfirmButton", "CleanSlateButton"]],
+			["pause", ["ResumeButton", "SettingsButton", "QuitButton"]],
+			["settings", ["BackButton", "SoundTab", "PictureTab", "ControlsTab"]], ["shop", ["BackButton", "Upgrade_vacuum", "Upgrade_unload"]],
+			]:
 		set_mode(pair[0])
 		await frames(1)
 		for id in pair[1]:
@@ -750,7 +732,16 @@ func _walkthrough() -> void:
 			if c == null or not c.is_visible_in_tree():
 				ok = false
 				print("  missing visible %s in %s" % [id, pair[0]])
-	check(ok, "every stable control name resolves to a visible node in its mode (same frame as render)")
+	check(ok, "the active screen exposes its stable control names")
+	set_mode("settings")
+	await frames(2)
+	var fields := {"Sound":["VolumeSlider"], "Controls":["SensitivitySlider"], "Picture":["LowGraphicsToggle","VSyncToggle"]}
+	for tab in fields:
+		await click(tab + "Tab")
+		check(settings.page == tab, "mouse opens the " + tab + " tab")
+		for id in fields[tab]:
+			var control := ui.find_child(id, true, false) as Control
+			check(control != null and control.is_visible_in_tree(), id + " is visible on " + tab)
 	set_mode("play")
 	await frames(2)
 

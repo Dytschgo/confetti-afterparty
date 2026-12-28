@@ -1,0 +1,50 @@
+{
+  "boss_arrival": {
+    "speaker": "Proprietor",
+    "text": "The party ends when my clock says so."
+  },
+  "boss_wings": {
+    "speaker": "Proprietor",
+    "text": "The second chime strikes. Behold the encore."
+  },
+  "boss_kneel": {
+    "speaker": "Proprietor",
+    "text": "I do not kneel to the help."
+  },
+  "boss_fall": {
+    "speaker": "Proprietor",
+    "text": "Your shift is over. The party continues."
+  },
+  "nick_dodge": {
+    "speaker": "Cleaner",
+    "text": "Close shave. Still in one piece."
+  },
+  "nick_plate": {
+    "speaker": "Cleaner",
+    "text": "Nice brass. Looks better on the floor."
+  },
+  "nick_return": {
+    "speaker": "Cleaner",
+    "text": "Back again. And I'm charging overtime."
+  },
+  "nick_critical": {
+    "speaker": "Cleaner",
+    "text": "That's for eleven halls of confetti."
+  },
+  "desk_dodge": {
+    "speaker": "Narrator",
+    "text": "Remarkable agility beneath the minute hand."
+  },
+  "desk_plate": {
+    "speaker": "Narrator",
+    "text": "Another brass plate falls. More to sweep."
+  },
+  "desk_rise": {
+    "speaker": "Narrator",
+    "text": "The folded wings rise. Most inconvenient."
+  },
+  "desk_return": {
+    "speaker": "Narrator",
+    "text": "The cleaner returns. A wonderfully stubborn species."
+  }
+}

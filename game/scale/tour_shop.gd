@@ -1,5 +1,6 @@
 extends RefCounted
-## Grand Tour supply shop: seven upgrades in the metal shell and row art from ui/interface.gd.
+## The supply bench of a tour that runs without a campaign, which only the tests open. Players have one
+## shop, ui/campaign_shop.gd.
 ##
 ## build(game, v) takes the VBox from game._panel(), lifts it out of the generic Dialog plate
 ## into a full-width shop shell, and fills it with two columns of UpgradeRow buttons plus a
@@ -25,16 +26,16 @@ const NAMES := {
 	"tips": "Tip Jar", "empty": "Easy Empty", "shock": "Shockwave",
 }
 const PITCH := {
-	"motor": "Base power and bag. Resets on prestige.",
+	"motor": "More power and a larger bag.",
 	"wide": "Each tier adds 0.15 m of radius.",
-	"speed": "Faster pulls. Survives prestige.",
+	"speed": "Faster pulls.",
 	"bag": "Each tier adds 25% of base capacity.",
 	"tips": "Each tier adds 10% to every sale.",
 	"empty": "After a sale, sweep to start the boost.",
 }
 const ICONS := {"wide": "width", "speed": "speed", "bag": "capacity", "tips": "value", "empty": "unload"}
 
-static func build(game, v: VBoxContainer, focus_id := "") -> void:
+static func build(game, v: VBoxContainer) -> void:
 	var shell := _rehouse(v)
 	var tour = game.tour
 	var cash := int(tour.cash)
@@ -42,18 +43,18 @@ static func build(game, v: VBoxContainer, focus_id := "") -> void:
 	# a purchase after the player actually unloads at the station.
 	var pending := int(tour.pending_cash())
 
-	# Header lane: the ivory strip along the top of the shell art.
+	# The title bar along the top of the shell.
 	var head_margin := MarginContainer.new()
 	head_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	head_margin.add_theme_constant_override("margin_left", 52)
-	head_margin.add_theme_constant_override("margin_right", 52)
-	head_margin.custom_minimum_size.y = 22
+	head_margin.add_theme_constant_override("margin_left", 8)
+	head_margin.add_theme_constant_override("margin_right", 8)
+	head_margin.custom_minimum_size.y = 28
 	shell.get_child(0).add_child(head_margin)
 	shell.get_child(0).move_child(head_margin, 0)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
 	head_margin.add_child(head)
-	var title := _text("InkHeading", "Grand Tour supplies")
+	var title := _text("InkHeading", "Supplies")
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	var coin := preload("res://ui/hud.gd").CashCoin.new()
@@ -65,16 +66,6 @@ static func build(game, v: VBoxContainer, focus_id := "") -> void:
 	head.add_child(purse)
 	purse.clip_text = false
 	purse.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-
-	var lede := _text("Muted", "Keep your upgrades across rooms   ·   Prestige or a new tour resets the motor")
-	lede.name = "ShopSummary"
-	# _workbench supplies an ID only after a successful repeat purchase and
-	# checkpoint. The row previews the next tier; this records what was fitted.
-	if ORDER.has(focus_id) and game.shop_repeat and tour.upgrade_level(focus_id) > 0:
-		lede.text = _receipt(game, focus_id)
-		lede.add_theme_color_override("font_color", P.TEAL_LIGHT)
-	lede.add_theme_font_size_override("font_size", 14)
-	v.add_child(lede)
 
 	# Two columns, filled row by row: left motor/wide/speed/bag, right tips/empty/shock/notes.
 	var grid := GridContainer.new()
@@ -117,13 +108,6 @@ static func build(game, v: VBoxContainer, focus_id := "") -> void:
 			q.detail = "Sunfire   ·   %d/3 seals" % game.forge.count_lit()
 		elif tour.stage>=6:
 			q.detail = "Sunfire   ·   Next tour"
-		if q.has("detail") and not (ORDER.has(focus_id) and game.shop_repeat):
-			if tour.temper == Tour.Temper.STAMPED:
-				lede.text = "Sunfire earned   ·   Select Shockwave to gild Q rings   ·   Cosmetic only   ·   Stays across rooms and tours"
-			elif not tour.tempered() and tour.stage==6 and tour.removed < tour.total():
-				lede.text = "Sunfire   ·   Optional gold finish   ·   Use Q on the last seal or sweep paper with Q once all three shine"
-			elif not tour.tempered():
-				lede.text = "Next tour   ·   Earn Sunfire in Ember Foundry with a Shockwave on or after the third seal"
 	# Riptide is a separate choice on the existing tier-IV row. Do not
 	# turn a repeated confirm on the last ordinary tier into a $24k sale.
 	if tour.stage==7 and tour.machine()==7 and int(states.wide.level)==MAX_TIER and game.service:
@@ -135,9 +119,6 @@ static func build(game, v: VBoxContainer, focus_id := "") -> void:
 		elif not flowing:
 			w.detail = "Riptide   ·   %d/2 pumps" % game.service.live.count(0)
 			w.pitch = "G at dock   ·   Clear two pumps."
-		elif game.riptide_wait:
-			w.detail = "Riptide   ·   Reopen to fit"
-			w.pitch = "New attachment   ·   Reopen shop."
 		else:
 			w.riptide = true
 			w.cost = Tour.RIPTIDE_PRICE
@@ -145,8 +126,6 @@ static func build(game, v: VBoxContainer, focus_id := "") -> void:
 			w.after_sale = not w.ready and cash+pending>=w.cost
 			w.detail = "Riptide   ·   +2 m RMB reach"
 			w.pitch = "Nautilus   ·   Repump each tour."
-			if lede.text.begins_with("Keep your upgrades"):
-				lede.text = "Riptide   ·   Nautilus only   ·   Keep the jets forever. Restart two pumps each tour for +2 m RMB reach."
 	notes["back"] = _back_note(states, pending, tour.tempered())
 	var left := ORDER.slice(0, 4)
 	var right := ORDER.slice(4)
@@ -176,24 +155,6 @@ static func build(game, v: VBoxContainer, focus_id := "") -> void:
 	back.focus_entered.connect(func() -> void: _show_note(notes, "", {}))
 	back.mouse_entered.connect(back.grab_focus)
 	footer.add_child(back)
-	var keep := Button.new()
-	keep.name = "KeepShopOpen"
-	keep.theme_type_variation = "GhostButton"
-	keep.focus_mode = Control.FOCUS_ALL
-	keep.custom_minimum_size = Vector2(270, 46)
-	keep.toggle_mode = true
-	keep.button_pressed = game.shop_repeat
-	keep.text = _repeat_text(keep.button_pressed)
-	keep.toggled.connect(func(enabled: bool) -> void:
-		if not keep.is_visible_in_tree() or not game.shopping:
-			return
-		game.shop_repeat = enabled
-		keep.text = _repeat_text(enabled)
-		game.sound.play_ui(&"ui_click"))
-	keep.mouse_entered.connect(keep.grab_focus)
-	keep.focus_entered.connect(func() -> void:
-		_show_note(notes, "", {"title":"Keep shop open", "body":"Stay here after each purchase."}))
-	footer.add_child(keep)
 	var hint := _text("Muted", "Enter or A to select   ·   B or Esc to close", HORIZONTAL_ALIGNMENT_RIGHT)
 	hint.name = "ShopHint"
 	if pending > 0:
@@ -203,43 +164,18 @@ static func build(game, v: VBoxContainer, focus_id := "") -> void:
 	hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	footer.add_child(hint)
 
-	_link_focus(rows, left, right, back, keep)
+	_link_focus(rows, left, right, back)
 
-	# Never move repeated confirm input to another product, even on the final tier.
 	var target: Control = back
-	if rows.has(focus_id):
-		target = rows[focus_id]
-	else:
-		for id: String in ORDER:
-			if states[id].ready and not states[id].maxed:
-				target = rows[id]
-				break
+	for id: String in ORDER:
+		if states[id].ready and not states[id].maxed:
+			target = rows[id]
+			break
 	for line: Label in v.find_children("*", "Label", true, false):
 		line.text = Controls.say(line.text)
 	target.grab_focus()
 	if target == back:
 		_show_note(notes, "", {})
-
-
-static func _repeat_text(enabled: bool) -> String:
-	return "Keep shop open   ·   On" if enabled else "Keep shop open   ·   Off"
-
-
-static func _receipt(game, id: String) -> String:
-	var tour = game.tour
-	var level := int(tour.upgrade_level(id))
-	if id=="wide" and tour.stage==7 and tour.riptide:
-		return "Riptide fitted   ·   Nautilus RMB reaches 2 m farther   ·   Restart two pumps each tour"
-	if id=="shock" and tour.tempered():
-		return "Fitted   ·   Sunfire   ·   Permanent gold Q rings   ·   Power unchanged"
-	var effect := _effect(id, level)
-	if id == "motor":
-		effect = P.count(tour.power_for_motor(level)) + " per pulse"
-	elif id == "shock":
-		effect = "%d× power   ·   %d pulls   ·   %.2f m radius" % [
-			tour.shock_multiplier(), game._charge_cost(), game._shock_radius()]
-	var next := "MAX" if level == MAX_TIER else "Next " + P.money(tour.upgrade_cost(id))
-	return "Fitted   ·   %s %d/%d   ·   %s   ·   %s" % [NAMES[id], level, MAX_TIER, effect, next]
 
 
 ## Swaps the generic Dialog plate for the shop shell, keeping the caller's VBox.
@@ -250,10 +186,9 @@ static func _rehouse(v: VBoxContainer) -> PanelContainer:
 	shell.name = "TourShop"
 	shell.custom_minimum_size.x = SHELL_WIDTH
 	shell.mouse_filter = Control.MOUSE_FILTER_STOP
-	# Content margins put the header in the ivory strip (y 8..30) and the body below the rim.
-	shell.add_theme_stylebox_override("panel", A.plate("shop_shell", [0.17, 0.2, 0.17, 0.07], [44, 8, 44, 30]))
+	shell.add_theme_stylebox_override("panel", A.glass("shop_shell", [36, 14, 36, 28]))
 	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation", 28)
+	stack.add_theme_constant_override("separation", 16)
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shell.add_child(stack)
 	if plate:
@@ -275,14 +210,8 @@ static func _row(game, id: String, s: Dictionary, cash: int, notes: Dictionary) 
 	b.custom_minimum_size = Vector2(0, ROW_HEIGHT)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.disabled = not s.ready
-	# Local to this workshop. Lift the metal behind the dark detail text
-	# without changing the hotel theme, the teal focus rim or the price tint.
-	if b.disabled:
-		b.add_theme_stylebox_override("disabled", A.plate("shop_row",
-			[0.235, 0.2, 0.22, 0.2], [0, 0, 0, 0], Color(0.88, 0.88, 0.88)))
-	# Positions follow the row art: icon well, ivory title bar, grey detail bar, price bay.
-	_pin(b, _icon(id, int(s.level)), Rect2(0, 0, 0, 0), Rect2(53, 15, 44, 46))
-	var title := _pin(b, _text("InkTitle", NAMES[id]), Rect2(0, 0, 1, 0), Rect2(142, 14, -426, 19)) as Label
+	_pin(b, _icon(id, int(s.level)), Rect2(0, 0, 0, 0), Rect2(18, 15, 44, 46))
+	var title := _pin(b, _text("InkTitle", NAMES[id]), Rect2(0, 0, 1, 0), Rect2(80, 14, -364, 19)) as Label
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	# The pips and tier refer to the installed equipment, even after changing rooms.
 	var owned := _text("InkTitle", "Owned %d/%d" % [int(s.level), MAX_TIER] if int(s.level) > 0 else "Base", HORIZONTAL_ALIGNMENT_RIGHT)
@@ -292,7 +221,7 @@ static func _row(game, id: String, s: Dictionary, cash: int, notes: Dictionary) 
 	var pips := Pips.new()
 	pips.level = int(s.level)
 	_pin(b, pips, Rect2(1, 0, 0, 0), Rect2(-200, 17, 68, 13))
-	var detail := _pin(b, _text("InkDetail", _detail(game.tour, id, int(s.level))), Rect2(0, 0, 1, 0), Rect2(142, 39, -276, 18)) as Label
+	var detail := _pin(b, _text("InkDetail", _detail(game.tour, id, int(s.level))), Rect2(0, 0, 1, 0), Rect2(80, 39, -214, 18)) as Label
 	detail.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	if s.has("detail"):
 		detail.text = s.detail
@@ -367,7 +296,7 @@ static func _icon(id: String, level: int) -> Control:
 	return Art.ItemIcon.new(ICONS.get(id, ""), 44)
 
 
-## Current effect, then the next tier's, in the short form that fits the grey detail bar.
+## Current effect, then the next tier's, in the short form that fits the row.
 static func _detail(tour, id: String, level: int) -> String:
 	if id == "motor":
 		# Include the player's permanent Turbine skill, without temporary flow bonuses.
@@ -406,10 +335,10 @@ static func _notes_card() -> Dictionary:
 	panel.add_theme_stylebox_override("panel", A.plate("shop_row", [0.235, 0.2, 0.22, 0.2], [0, 0, 0, 0], Color(0.92, 0.98, 0.98, 1.0)))
 	var well := Control.new()
 	well.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pin(panel, well, Rect2(0, 0, 0, 0), Rect2(53, 15, 44, 46))
-	var heading := _pin(panel, _text("InkTitle"), Rect2(0, 0, 1, 0), Rect2(142, 14, -268, 19)) as Label
+	_pin(panel, well, Rect2(0, 0, 0, 0), Rect2(18, 15, 44, 46))
+	var heading := _pin(panel, _text("InkTitle"), Rect2(0, 0, 1, 0), Rect2(80, 14, -100, 19)) as Label
 	heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var body := _pin(panel, _text("InkDetail"), Rect2(0, 0, 1, 0), Rect2(142, 39, -276, 18)) as Label
+	var body := _pin(panel, _text("InkDetail"), Rect2(0, 0, 1, 0), Rect2(80, 39, -214, 18)) as Label
 	body.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	return {"panel": panel, "well": well, "heading": heading, "body": body}
 
@@ -463,14 +392,13 @@ static func _show_note(notes: Dictionary, id: String, s: Dictionary) -> void:
 
 
 ## Up/down traverses one column, Tab traverses both, left/right crosses columns.
-static func _link_focus(rows: Dictionary, left: Array, right: Array, back: Button, keep: Button) -> void:
+static func _link_focus(rows: Dictionary, left: Array, right: Array, back: Button) -> void:
 	var columns := [left, right]
-	var footer := [back, keep]
 	var cycle: Array[Control] = []
 	for c in 2:
 		var col: Array = columns[c]
 		var other: Array = columns[1 - c]
-		var foot: Button = footer[c]
+		var foot := back
 		for i in col.size():
 			var b: Button = rows[col[i]]
 			cycle.append(b)
@@ -481,12 +409,9 @@ static func _link_focus(rows: Dictionary, left: Array, right: Array, back: Butto
 			b.focus_neighbor_bottom = b.get_path_to(down)
 			b.focus_neighbor_left = b.get_path_to(side)
 			b.focus_neighbor_right = b.get_path_to(side)
-		foot.focus_neighbor_top = foot.get_path_to(rows[col[-1]])
-		foot.focus_neighbor_bottom = foot.get_path_to(rows[col[0]])
-		foot.focus_neighbor_left = foot.get_path_to(footer[1 - c])
-		foot.focus_neighbor_right = foot.focus_neighbor_left
+	back.focus_neighbor_top = back.get_path_to(rows[left[-1]])
+	back.focus_neighbor_bottom = back.get_path_to(rows[left[0]])
 	cycle.append(back)
-	cycle.append(keep)
 	for i in cycle.size():
 		cycle[i].focus_previous = cycle[i].get_path_to(cycle[i - 1])
 		cycle[i].focus_next = cycle[i].get_path_to(cycle[(i + 1) % cycle.size()])

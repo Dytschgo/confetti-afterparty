@@ -96,8 +96,7 @@ static func forward(h: Route.Pilot, g, pilot) -> bool:
 		return false
 	await h.frames(4)
 	if source == Journey.LAST:
-		return h.expect(j.completed and g.pages.mode=="pause" and not g.save_failed
-				and g.pages.menus.find_child("LastStopNote",true,false) != null,"confirmed Last Stop")
+		return h.expect(j.completed and g.pages.mode=="pause" and not g.save_failed,"confirmed Last Stop")
 	return h.expect(j.current == next and h.get_tree().current_scene.playing,"entered " + j.title(next))
 
 
@@ -136,7 +135,7 @@ static func room(h: Route.Pilot, index: int) -> bool:
 
 static func resume_ballroom(h: Route.Pilot) -> bool:
 	await h.tap(KEY_ESCAPE)
-	if not await h.choose(h.game.pages.menus,"ReturnAwayButton"):
+	if not await h.choose(h.game.pages.menus,"OtherRoomsButton") or not await h.choose(h.game.pages.menus,"Visit2"):
 		return false
 	await h.frames(5)
 	var g = h.get_tree().current_scene

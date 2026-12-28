@@ -67,11 +67,15 @@ func _run() -> void:
 	b.menu_action(&"resume")
 	if "--edge" in args:
 		b._player.position = Vector3(16, 0, -14)
-	b._damage_boss(9999.0, false, 0.0)
+	# Exercise the report through the normal tally and finishing-shot path.
+	b._damage_boss(580.0, false, 0.0, false, "blade")
+	b._damage_boss(230.0, true, 0.0, true, "riposte")
+	b._on_boss_hit(9999.0, true, Vector3.ZERO, 0.0)
 	for step: Array in [["06_blow", 0.15], ["07_fall", 0.85], ["08_title", 0.9], ["09_mask_falls", 0.75], ["10_mask_down", 0.55], ["11_morning", 2.6]]:
 		await _go(step[1])
 		await _shot(step[0])
-	await _go(1.8)
+	# Leave time for the last damage row to finish counting up.
+	await _go(3.8)
 	await _shot("12_result")
 	b.hud().hide_menu()
 	b.set_process(false)

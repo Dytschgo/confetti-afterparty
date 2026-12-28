@@ -23,7 +23,7 @@ func _run() -> void:
 	_hold(false)
 	if current_scene:
 		current_scene.queue_free()
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)
 
 func _press(container: Node, id: String) -> bool:
@@ -346,7 +346,7 @@ func _route() -> void:
 	if not t.check(hall.journey.current==2,"Ballroom connector"):
 		return
 	_key(KEY_ESCAPE)
-	if not _press(hall.pages.menus,"LobbyButton"):
+	if not _press(hall.pages.menus,"OtherRoomsButton") or not _press(hall.pages.menus,"Visit0"):
 		return
 	await scene_changed
 	h = current_scene

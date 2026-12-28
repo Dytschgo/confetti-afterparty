@@ -116,6 +116,23 @@ func _defeats() -> void:
 	t.check(Advice.slip(base).is_empty(), "nothing invented when there was no mistake")
 	t.check("the spin: 4" in Advice.words(base, {&"spin": 4, &"overhead": 1}), "the blow that landed most is named")
 	t.check(Advice.words({}, {}).is_empty() and Advice.title({}).is_empty(), "no lesson without a blow")
+	for chime in [true, false]:
+		var b := Answers.arena(self)
+		_go(b, 1.0)
+		b._player_hp = 1.0
+		b._player.position = b._rig.position + Vector3.BACK * 2.6
+		var kind := &"overhead" if chime else &"backhand"
+		b.force_attack(kind, {"chime": chime, "hold": 0.44 if chime else 0.0})
+		b._director.started(kind, true, chime)
+		_go(b, 6.0)
+		var card := b.hud()._menu_advice
+		if chime:
+			t.check(card.is_visible_in_tree() and "Last Chime" in b.hud()._menu_blow.text
+					and "both bells" in card.text and "diamond" in card.text, "a fatal Last Chime teaches the clock and bells")
+		else:
+			t.check(card.is_visible_in_tree() and "Two gold ticks" in card.text
+					and Advice.BLOWS[kind][2] in card.text, "a fatal second strike teaches the paired marks")
+		b.queue_free()
 
 
 ## Few shots from the Works: every lost try brings some, and an empty gun says so.

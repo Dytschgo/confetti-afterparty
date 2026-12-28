@@ -146,5 +146,5 @@ func _vortex_route() -> void:
 						and g.tour.shock_multiplier()==24 and g.tour.upgrades.values().min()==2 and g.tour.cash==0
 						and g.field.live_count==60000000 and g.arena_show==null,"reload fresh Orbital with fourth tier and no Arena show")
 					g.free()
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)

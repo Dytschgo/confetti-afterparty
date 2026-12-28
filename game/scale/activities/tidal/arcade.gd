@@ -32,8 +32,6 @@ var _last_score := 0
 var _last_pulse := 0
 ## Left mouse held: acts exactly like holding Space (snap, spray, claw).
 var _click_hold := false
-## Right or middle mouse held: drag-to-pan when the pointer is not captured.
-var _drag := false
 
 
 func setup(site: int, replay: bool, low: bool, reduced: bool, room: Node3D = null) -> void:
@@ -66,7 +64,7 @@ func _retry() -> void:
 ## Returns true only when the player asks to leave: Esc any time, or
 ## E / Enter once the activity is complete. Mouse input never leaves:
 ## left click mirrors Space, the wheel zooms the Whale Gallery lens and
-## pointer motion pans it (always while captured, or with a right/middle drag).
+## motion from the mouse or right stick pans it, even with the cursor visible.
 func handle(event: InputEvent) -> bool:
 	if game == null:
 		return false
@@ -131,9 +129,6 @@ func _mouse_button(press: InputEventMouseButton) -> void:
 				return
 			_click_hold = true
 			game.press()
-		MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE:
-			_drag = press.pressed
-			return
 		_:
 			return
 	screen.refresh()
@@ -142,8 +137,7 @@ func _mouse_button(press: InputEventMouseButton) -> void:
 func _mouse_motion(motion: InputEventMouseMotion) -> void:
 	if game.site != Trials.Site.WHALES or game.won or game.failed:
 		return
-	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or _drag:
-		game.aim(motion.relative)
+	game.aim(motion.relative)
 
 
 func _held(keys: Array) -> float:

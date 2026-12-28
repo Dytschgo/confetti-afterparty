@@ -24,7 +24,7 @@ func _run() -> void:
 			t.check(await _sweep_to(0,where) and current_scene.field.live_count == 0,where+": the last piece can be taken")
 	if current_scene:
 		current_scene.free()
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)
 
 func _wave(where: String, wave: int) -> bool:

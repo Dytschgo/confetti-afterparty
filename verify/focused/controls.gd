@@ -10,6 +10,10 @@ var headless := DisplayServer.get_name() == "headless"
 
 
 func _initialize() -> void:
+	var path := Fixture.arg("save-dir")
+	if not Fixture.isolated_path(path) or DirAccess.dir_exists_absolute(path) or FileAccess.file_exists(path):
+		quit(2)
+		return
 	if not headless:
 		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
 		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH, true)
@@ -163,6 +167,7 @@ func _source_lines() -> void:
 	# A letter on its own that is a word, a grade or a direction is no key.
 	var letter := RegEx.create_from_string("(?<![\\w’'.›%/+-])(E|B|Q|G|I|J|F|V)(?![\\w’'.&%–-])")
 	var spoken := RegEx.create_from_string("\\bI (?!to |for a guest)[a-z]|(Room|Motor|Hall|Door|Shockwave|Platform) [A-Z]\\b")
+	var drawn := RegEx.create_from_string("\\[[A-Z]\\] ?")
 	var seen := 0
 	for path in _scripts("res://game") + _scripts("res://ui"):
 		if "/activities/" in path or "/boss/" in path or "/tests/" in path or "/buried/" in path or path.ends_with("controls.gd") or path.ends_with("orrery_trials.gd") or path.ends_with("incident_gallery.gd"):
@@ -171,8 +176,9 @@ func _source_lines() -> void:
 			if row.strip_edges().begins_with("#"):
 				continue
 			for hit in literal.search_all(row):
-				var words := hit.get_string(1)
-				if words.strip_edges().length() < 2 or not " " in words or letter.search(words) == null or spoken.search(words):
+				# "[B] Supplies" is drawn as a key, through Controls.token().
+				var words := drawn.sub(hit.get_string(1), "", true)
+				if words.begins_with("^") or words.strip_edges().length() < 2 or not " " in words or letter.search(words) == null or spoken.search(words):
 					continue
 				seen += 1
 				var left := letter.search(Controls.say(words))
@@ -191,23 +197,23 @@ func _scripts(folder: String) -> PackedStringArray:
 	return found
 
 
-## The card for a find says which key closes it, in the player's own keys.
+## The card for a find names keys in the player's own words.
 func _find_card() -> void:
 	var card: Node = load("res://game/discoveries.gd").new()
 	card.set("reduced_motion", true)
 	root.add_child(card)
 	card.hotel(&"remote", 0.0, false)
 	var open = card.current
-	t.check(open.key.text == "E" and "press E beside" in open.body.text, "the find card names the key that closes it: " + open.body.text)
+	t.check("press E beside" in open.body.text, "the find card names the key to use: " + open.body.text)
 	Controls.use({"use": KEY_T})
-	t.check(open.key.text == "T" and "press T beside" in open.body.text, "a moved key changes on the open card: " + open.body.text)
+	t.check("press T beside" in open.body.text, "a moved key changes on the open card: " + open.body.text)
 	Controls.use({})
 	Controls.pad_active = true
 	Controls._mark()
-	t.check(open.key.text == "A" and "press A beside" in open.body.text and "Arrow" not in open.turn_hint.text, "the card on a controller: " + open.body.text)
+	t.check("press A beside" in open.body.text, "the card on a controller: " + open.body.text)
 	Controls.pad_active = false
 	Controls._mark()
-	t.check(open.button.get_global_rect().grow(1).encloses(open.cap.get_global_rect()), "the key sits inside the button")
+	t.check(open.button.find_children("*", "Label", true, false).is_empty(), "the button says only what it does")
 	open.dismiss()
 	card.queue_free()
 
@@ -285,8 +291,10 @@ func _run() -> void:
 	_lean(JOY_AXIS_TRIGGER_RIGHT, 0.0)
 	t.check(not Controls.mouse(MOUSE_BUTTON_LEFT), "and stops")
 	game.ui.hud._set_prompt("E  Unload $35    B  Supplies")
-	var caps: Array = game.ui.hud.prompt_label.find_children("*", "Label", true, false).map(func(l): return l.text)
-	t.check(caps == ["A", "Unload $35", "Pad up", "Supplies"], "prompts name the buttons: %s" % [caps])
+	var ask = game.ui.hud.prompt_panel
+	var tip: Dictionary = game.ui.hud.toasts._tips.keyB.said
+	var caps := [Controls.token(ask.key), ask.word, Controls.token(tip.key), tip.title]
+	t.check(caps == ["A", "Unload", "Pad up", "Supplies"], "prompts name the buttons: %s" % [caps])
 	await _press(JOY_BUTTON_START)
 	t.check(game.mode == "pause", "Menu pauses")
 	var first := root.gui_get_focus_owner()
@@ -353,15 +361,27 @@ func _run() -> void:
 	await _wait(20)
 	if not hall.playing:
 		hall._resume()
-	var stand: Vector2 = hall.arcade._floor.landmarks["site_1"]
-	hall.arcade._mask = 1
+	var arcade = hall.arcade
+	var stand: Vector2 = arcade._floor.landmarks["site_1"]
+	arcade._mask = 1
 	hall.eye.position = Vector3(stand.x, hall.eye.position.y, stand.y)
-	hall.eye.look_at(hall.arcade._floor.targets[1])
+	hall.eye.look_at(arcade._floor.targets[1])
 	await _wait(3)
-	hall.arcade.try_enter()
-	await _wait(4)
+	arcade.try_enter()
+	# Headless starts immediately. A rendered first visit loads, then waits at the guide.
+	if not headless:
+		var deadline := Time.get_ticks_msec() + 30000
+		while arcade.active() and not arcade._guide and Time.get_ticks_msec() < deadline:
+			await process_frame
+		if not t.check(arcade._guide != null and arcade._guide_first, "game: first visit opens the guide"):
+			t.finish(self)
+			return
+		await _press(JOY_BUTTON_A)
+	var attempt = arcade._attempt
+	if not t.check(attempt != null and arcade._guide == null and attempt.can_process(), "game: ready for input"):
+		t.finish(self)
+		return
 	t.check(Controls.scope == "arcade" and Controls.label(KEY_SPACE) == "A", "a game has its own buttons")
-	var attempt = hall.arcade._attempt
 	_lean(JOY_AXIS_LEFT_X, -1.0)
 	await _wait(3)
 	t.check(attempt._down.has(KEY_A), "game: the stick steers")
@@ -369,7 +389,7 @@ func _run() -> void:
 	await _wait(3)
 	t.check(not attempt._down.has(KEY_A), "game: and lets go")
 	await _press(JOY_BUTTON_START)
-	t.check(not hall.arcade.active() and Controls.scope == "rooms", "game: Menu leaves")
+	t.check(not arcade.active() and Controls.scope == "rooms", "game: Menu leaves")
 	# The Works and the fight.
 	set_meta("factory_launch", {"mode": "valley", "confetti": 0, "low": true, "save_dir": "", "campaign_return": false})
 	var host := await _open("res://game/factory/factory_host.tscn")

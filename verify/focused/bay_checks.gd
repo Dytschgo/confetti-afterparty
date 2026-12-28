@@ -37,7 +37,7 @@ func _run_bays(path: String) -> void:
 	for preset in [false,true]:
 		await process_frame
 		_after_quota(path.path_join("late-low" if preset else "late-normal"),preset)
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)
 
 # Match the post-quota capture, with only the north plate still covered.
@@ -197,7 +197,7 @@ func _aim_site(g: Game, index: int) -> bool:
 	return true
 
 func _key_notice(g: Game, discovery: bool) -> void:
-	var notice := g.hud.notice_label.text
+	var notice := g.hud.toasts.words
 	var lane := g.hud.lane_label.text
 	t.check(g.hud.notice_panel.visible and g.hud.lane_panel.visible and notice.count("Night Key")==1
 		and not lane.contains("Night Key") and not g.hud.objective_label.text.contains("Night Key"),
@@ -337,7 +337,7 @@ func _bay_route(path: String, low: bool) -> Array:
 	g.notice_time = 0.0
 	g._update_hud()
 	var lane := g.hud.lane_label.text
-	t.check(not g.hud.notice_panel.visible and lane.contains("G") and lane.contains("Night Key") and lane.contains("Q +1 m"),
+	t.check(g.hud.toasts.words.is_empty() and lane.contains("G") and lane.contains("Night Key") and lane.contains("Q +1 m"),
 		"ordinary G and Q guidance returns when the inspection notice expires")
 	g.free()
 	return trace

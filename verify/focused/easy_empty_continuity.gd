@@ -79,7 +79,7 @@ func _route() -> bool:
 	t.check(k.cash==cash+due and not k.count and j.pace().cash_paid==due,"one real Lobby sale")
 	_state(k,true,4,"Easy Empty II sale")
 	h.pages.update_strip(true)
-	t.check(h.ui.hud.lane_panel.visible and h.ui.hud.lane_label.text.contains("Ready") and h.notice_time<=0.0,
+	t.check(h.ui.hud.boost_hud.own.get("said","")=="Ready" and h.notice_time<=0.0,
 			"Lobby advertises reserved boost without a second sale receipt")
 	for change in [{"transfer_armed":"false"},{"transfer_left":5.0},{"transfer_left":3.5},{"transfer_left":0},{"transfer_left":-1}]:
 		var corrupted: Dictionary = k.snapshot()
@@ -131,9 +131,9 @@ func _route() -> bool:
 	t.check(k.cash==cash+due and not k.count and g.journey.pace().cash_paid==due,"real Ballroom sale pays once")
 	_state(k,true,4,"Ballroom sale rearms")
 	g.pages.update_strip(true)
-	t.check(g.hud.lane_panel.visible and g.hud.lane_label.text.contains("Ready") and not g.notice.contains("+$"),
+	t.check(g.hud.boost_hud.own.get("said","")=="Ready" and not g.notice.contains("+$"),
 			"Ballroom uses the same boost and single sale receipt")
-	t.check(g.hud.lane_label.text=="Easy Empty   +50%   ·   Ready","sale reserves the boost without a paused countdown")
+	t.check(g.hud.boost_hud.own.get("said","")=="Ready","sale reserves the boost without a paused countdown")
 	if not await _reload(g):
 		return false
 	g = current_scene
@@ -143,7 +143,7 @@ func _route() -> bool:
 	_idle(g,60)
 	t.check(is_equal_approx(k.belt.slot("magnet").active_seconds,3.0),"X runs independently of reserved boost")
 	_state(k,true,4,"reserved while Magnet runs")
-	t.check(g.hud.lane_label.text=="Easy Empty   +50%   ·   Ready","rearmed chip survives cold Resume")
+	t.check(g.hud.boost_hud.own.get("said","")=="Ready","rearmed chip survives cold Resume")
 	_aim(g,-3,-3)
 	k.belt.grant_shock()
 	_tap(KEY_Q)
@@ -163,7 +163,7 @@ func _route() -> bool:
 	_idle(g,1)
 	_state(k,false,0,"four active seconds exhausted")
 	g.pages.update_strip(true)
-	t.check(not g.hud.lane_panel.visible,"no stale Easy Empty chip")
+	t.check(g.hud.boost_hud.own.is_empty(),"no stale Easy Empty chip")
 	_aim(g,-3,-3)
 	var expired := _primary(g)
 	t.check(expired==6,"unboosted intake restored, got "+str(expired))

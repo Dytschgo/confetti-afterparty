@@ -27,7 +27,8 @@ var _halo: MeshInstance3D
 var _haul := 0.0
 var _landing := 0.0
 var _release := Vector3.ZERO
-var _grille := Node3D.new()
+var _grille: Node3D
+var _unlocked: StandardMaterial3D
 var _locks: Array[MeshInstance3D] = []
 var _lids: Array[Node3D] = []
 var _trays: Array[Node3D] = []
@@ -99,7 +100,26 @@ func build() -> void:
 		Vector3(-1, -2, 10), Vector3(3, -2, 14)], 14.0, 2.75, 0.13)
 	_build_sub()
 	_build_keys(wreck.get_node("RelicTrunk") as Node3D)
-	_build_gate()
+	_grille = wreck.get_node("DeskGrille")
+	# Keep the rim readable against the blue ambient light, even from the
+	# unlit side of the desk. The blue enamel and keyholes stay dark.
+	var inlay := ShaderMaterial.new()
+	inlay.shader = Shader.new()
+	inlay.shader.code = """
+shader_type spatial;
+void fragment() {
+	float brass = smoothstep(0.08,0.46,COLOR.r);
+	float edge = pow(1.0-clamp(dot(NORMAL,VIEW),0.0,1.0),3.0);
+	ALBEDO = COLOR.rgb;
+	METALLIC = 0.55*brass;
+	ROUGHNESS = mix(0.55,0.26,brass);
+	EMISSION = COLOR.rgb*(0.07+brass*(0.28+0.34*edge));
+}
+"""
+	(_grille as MeshInstance3D).material_override = inlay
+	_unlocked = paint(Color("ffd98a"), 0.0, 0.3, true)
+	for i in 3:
+		_locks.append(_grille.get_node("Lock%d" % i) as MeshInstance3D)
 	_build_lights_and_signs()
 	_build_jellies()
 	_build_fish()
@@ -152,21 +172,6 @@ func _build_keys(template: Node3D) -> void:
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		_markers.append(label)
 		_collected.append(0.0)
-
-
-func _build_gate() -> void:
-	var gate: Vector2i = game.gate_cell()
-	_grille.position = _at(Model.cell_centre(gate.x, gate.y))
-	add_child(_grille)
-	for k in 9:
-		var x := (k - 4) * 0.28
-		cyl(_grille, 0.035, 0.035, 2.2, Vector3(x, 1.1, 0), brass(), 10)
-	for h: float in [0.12, 1.23, 2.1]:
-		box(_grille, Vector3(2.39, 0.082, 0.09), Vector3.UP * h, brass())
-	for k in 3:
-		var lock := ball(_grille, 0.104, Vector3((k - 1) * 0.56, 1.23, -0.06), brass(), 12)
-		lock.name = "Lock%d" % k
-		_locks.append(lock)
 
 
 func _lamp(at: Vector3, tint: Color, energy: float, reach: float) -> void:
@@ -275,7 +280,7 @@ func _animate_gate(p: Vector2) -> void:
 	_grille.visible = lift < 1.0
 	var found: int = game.keys_found()
 	for i in _locks.size():
-		_locks[i].material_override = paint(Color("ffd98a"), 0.0, 0.3, true) if i < found else brass()
+		_locks[i].material_override = _unlocked if i < found else null
 
 
 func _animate_grapple(delta: float) -> void:

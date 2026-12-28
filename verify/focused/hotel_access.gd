@@ -10,24 +10,33 @@ const Bank = preload("res://game/buried/campaign_bank.gd")
 const STEP := 0.4
 
 var t := Fixture.new("hotel-access")
-var game := Game.new()
+var game: Game
 var connected := {}
 
 func _initialize() -> void:
-	call_deferred("run")
-
-func run() -> void:
-	# The stand-alone camera fixture leaves the full Main scene offline.
-	# Parent its discovery nodes here so Godot can dispose of them.
-	root.add_child(game.finds)
-	var path := t.work_dir("hotel")
-	if path.is_empty() or not t.check(game.ledger.setup(4819, path), "isolated shift"):
-		game.free()
-		t.finish(self)
+	var path := Fixture.arg("save-dir")
+	if not Fixture.isolated_path(path) or DirAccess.dir_exists_absolute(path) or FileAccess.file_exists(path) \
+			or DisplayServer.get_name() != "headless" or AudioServer.get_driver_name() != "Dummy":
+		quit(2)
 		return
-	game.ledger.bank = null # playable one-to-one hills as in Main._ready
+	_run_case.call_deferred()
+
+func _run_case() -> void:
+	# Keep Main off-tree to skip campaign startup in _ready(). Only the
+	# camera and venues need live transforms for the pickup rays.
+	game = Game.new()
 	game.camera = Camera3D.new()
 	root.add_child(game.camera)
+	run()
+	game.camera.free()
+	game.free()
+	t.finish(self)
+
+func run() -> void:
+	var path := t.work_dir("hotel")
+	if path.is_empty() or not t.check(game.ledger.setup(4819, path), "isolated shift"):
+		return
+	game.ledger.bank = null # playable one-to-one hills as in Main._ready
 	for room in 2:
 		game.ledger.room = room
 		game.venue = Venue.new()
@@ -60,9 +69,6 @@ func run() -> void:
 	var reloaded := Ledger.new()
 	t.check(reloaded.setup(17, path) and reloaded.fields[0].left == 0 and reloaded.fields[1].left == 0 \
 		and reloaded.fan and reloaded.cleared == [true, true] and reloaded.cash == game.ledger.cash, "both clears and paid fan persist")
-	game.camera.free()
-	game.free()
-	t.finish(self)
 
 func walk_grid(room: int) -> void:
 	var bounds := Vector2(8.5, 9.4) if room == 0 else Vector2(11.82, 10.18)

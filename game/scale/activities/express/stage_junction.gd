@@ -5,7 +5,6 @@ extends Node3D
 const Controls = preload("res://game/controls.gd")
 const JUNCTION = preload("res://assets/props/minigames/express_junction.glb")
 const Trials = preload("res://game/scale/activities/express/trials.gd")
-const MouseKeys = preload("res://game/scale/activities/mouse_keys.gd")
 
 # Right-hand cubic spans in tabletop X/Z. The Blender exporter reads these
 # control points too. Mirror for west, and build each common rail only once.
@@ -50,9 +49,19 @@ var _distances: Array[PackedFloat32Array] = []
 var _tangents: Array[PackedVector2Array] = []
 
 
-## Mouse: left click dispatches the train and, held, feeds it steam (Space).
-func _input(event: InputEvent) -> void:
-	MouseKeys.forward(self, event, {MOUSE_BUTTON_LEFT: KEY_SPACE})
+## Pick the moving knob, its stem and the numbered plate beneath it.
+func lever_at(point: Vector2) -> int:
+	var camera: Camera3D = _stage.camera
+	var radius := camera.get_viewport().get_visible_rect().size.y * 0.041
+	var closest := -1
+	for i in _levers.size():
+		var knob := camera.unproject_position(_levers[i].to_global(Vector3.UP * 0.52))
+		var plate := camera.unproject_position(_part("KeyPlate%d" % i).global_position)
+		var distance := point.distance_to(Geometry2D.get_closest_point_to_segment(point, knob, plate))
+		if distance < radius:
+			closest = i
+			radius = distance
+	return closest
 
 
 func setup(stage, trial: Trials, low: bool, reduced: bool) -> void:

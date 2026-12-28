@@ -138,7 +138,7 @@ func run(path: String) -> void:
 		if game.tour.removed!=EXPECTED[stage] or game.tour.removed+model.live_count!=100000000 or v.flying:
 			failed = true
 	game.free()
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	if not failed:
 		print("PULSE PROFILE PASS")
 	quit(1 if failed else 0)

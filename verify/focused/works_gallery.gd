@@ -2,6 +2,7 @@ extends SceneTree
 ## Confetti Works through its real host, with campaign skills. Needs the real
 ## renderer: python scripts/gpu_run.py -- --script res://verify/focused/works_gallery.gd --
 ##   --save-dir=<empty dir> --out=<dir>
+const Staged = preload("res://verify/fixtures/staged_skills.gd")
 var out := ""
 var save := ""
 var host: Node
@@ -61,6 +62,12 @@ func _finished_aurora() -> Object:
 
 func _run() -> void:
 	var journey := _finished_aurora()
+	var skills := {"annihilator":3, "prism_ricochet":3, "phantom_express":3}
+	journey.kit.cash = 90000000
+	if not Staged.equipment(journey,{"vacuum":1,"motor":8,"bag":11}) or not Staged.prepare(journey,skills):
+		push_error("Could not stage the three Works casts")
+		quit(1)
+		return
 	set_meta("factory_launch", {"mode": "valley", "save_dir": save, "confetti": 0,
 		"journey": journey, "campaign_return": true})
 	host = load("res://game/factory/factory_host.tscn").instantiate()
@@ -69,30 +76,34 @@ func _run() -> void:
 	await create_timer(3.0).timeout
 	var valley = host._active
 	await _shot("start")
-	var kit = host._campaign_journey.kit
-	kit.cash = 90000000
-	kit.buy("vacuum")
-	for id in ["annihilator", "prism_ricochet", "phantom_express"]:
-		for i in 3:
-			kit.buy(id)
 	for i in 3:
-		kit.equip_skill(i, ["annihilator", "prism_ricochet", "phantom_express"][i])
-	valley._pitch = -0.35
-	valley._look()
-	for i in 3:
+		valley._yaw = (i-1)*0.88
+		valley._pitch = -0.28
+		valley._look()
+		var id: String = valley.belt.equipped_id(i)
+		var before: int = valley.banks.swept()
 		_key([KEY_Q, KEY_C, KEY_X][i])
 		await _shot("cast%d" % i, 0.5)
+		if valley.belt.ready(id) or valley.banks.swept() <= before:
+			push_error("No Works cast for "+id)
+			quit(1)
+			return
+		print("WORKS ",id," collected ",valley.banks.swept()-before)
 		await create_timer(2.6).timeout
 	if not valley._paused:
 		_key(KEY_ESCAPE)
 	await _shot("pause", 0.6)
 	valley.hud.menus.get_button("SettingsButton").pressed.emit()
 	await _shot("settings", 0.4)
-	host._start_boss(1000000000)
+	await host._start_boss(1000000000)
 	await create_timer(4.5).timeout
 	await _shot("boss")
 	host._active.press_action(&"pause")
 	await _shot("boss_pause")
 	host._active.menu_action(&"settings")
 	await _shot("boss_settings")
+	host.process_mode = Node.PROCESS_MODE_DISABLED
+	host.queue_free()
+	await process_frame
+	await create_timer(0.4).timeout
 	quit()

@@ -7,8 +7,10 @@ const Controls = preload("res://game/controls.gd")
 const Ledger = preload("res://game/ledger.gd")
 const Venue = preload("res://game/venue.gd")
 const PaperView = preload("res://game/paper_view.gd")
+const PaperHint = preload("res://ui/paper_hint.gd")
 const Field = preload("res://game/paper_field.gd")
 const Sounds = preload("res://game/sounds.gd")
+const Discoveries = preload("res://game/discoveries.gd")
 const CleanerVoice = preload("res://game/cleaner_voice.gd")
 const NarratorVoice = preload("res://game/narrator_voice.gd")
 const VoiceLines = preload("res://game/voice_lines.gd")
@@ -18,6 +20,8 @@ const BoostFx = preload("res://ui/boost_fx_overlay.gd")
 const BoostArt = preload("res://game/scale/boost_art.gd")
 const ToolAnimation = preload("res://game/tool_animation.gd")
 const SkillRegistry = preload("res://game/campaign/skill_registry.gd")
+const Cleaning = preload("res://game/campaign/cleaning_passives.gd")
+const Flash = preload("res://game/campaign/cleaning_flash.gd")
 const SkillCast = preload("res://game/campaign/skills/skill_cast.gd")
 const AnnihilatorBehavior = preload("res://game/campaign/skills/annihilator_behavior.gd")
 const CampaignBank = preload("res://game/buried/campaign_bank.gd")
@@ -87,6 +91,7 @@ var stress_count := 0
 var trial_count := 0
 var venue: Node3D
 var paper: Node3D
+var paper_hint: PaperHint
 var bank_view: BankView
 var packed_view: PackedView
 ## Opt-in packed-paper look from --packed-paper=bank|floor. Renderer only: IDs, saves and payout match.
@@ -100,7 +105,7 @@ var rig: Node3D
 var hand: Node3D
 var vacuum: Node3D
 var tool_animation: ToolAnimation
-var finds := preload("res://game/discoveries.gd").new()
+var finds: Discoveries
 var ui: CanvasLayer
 var boost_fx: BoostFx
 var _move_ratio := 0.0
@@ -127,8 +132,6 @@ var _counter_due := 0
 var ui_timer := 0.0
 var save_timer := 0.0
 var dirty := false
-var photo_busy := false
-var photo_room := 0
 var legacy_bank_fixture := false
 var elapsed := 0.0
 var feet := 0.0
@@ -141,11 +144,10 @@ var started := false
 var _greeted := false
 var bench := false
 var walkthrough := false
-## Set only under the opt-in native chokepoint benchmark harness. Keeps the pointer free and skips photos.
+## Set only under the opt-in native chokepoint benchmark harness. Keeps the pointer free.
 var native_proof := false
 var closing := false
 var first_ready_ms := 0
-var portraits := {}
 
 func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--factory-playtest") or OS.get_cmdline_user_args().has("--boss-playtest"):
@@ -178,6 +180,7 @@ func _ready() -> void:
 	spotlight = SpotLight3D.new()
 	rig = Node3D.new()
 	sound = Sounds.new()
+	finds = Discoveries.new()
 	add_child(finds)
 	finds.closed.connect(_resume_discovery)
 	cleaner_voice = CleanerVoice.new()
@@ -359,6 +362,9 @@ func _ready() -> void:
 	if journey:
 		ui.render(view_state())
 		ui.hud.bind_boosts(journey.boosts)
+		if journey.collection:
+			paper_hint = PaperHint.new()
+			ui.hud.add_child(paper_hint)
 		boost_fx = BoostFx.new()
 		ui.hud.add_child(boost_fx)
 		ui.hud.move_child(boost_fx, 0)
@@ -366,6 +372,9 @@ func _ready() -> void:
 		pages.setup(journey,ui.hud,_journey_action)
 		pages.menu_cue.connect(sound.play_ui)
 		pages.first_tool_help = _first_tool_help
+		preload("res://ui/skill_point_notice.gd").install(pages, func() -> bool:
+			return mode == "play" and not switching and not journey.blocked \
+				and not finds.current and finds.pending.is_empty())
 	await Card.beat("menus",true)
 	build_tools()
 	if journey and not ledger.relic:
@@ -487,6 +496,8 @@ func make_venue() -> void:
 		dirty = true
 
 func rebuild_paper() -> void:
+	if paper_hint:
+		paper_hint.clear()
 	if is_instance_valid(packed_view):
 		packed_view.free()
 		packed_view = null
@@ -495,6 +506,7 @@ func rebuild_paper() -> void:
 		paper.queue_free()
 	bank_view = null
 	paper = PaperView.new()
+	paper.show_static = ledger.room==1 and journey!=null and journey.collection
 	add_child(paper)
 	var static_exclusion := ledger.loose_exclusion() if ledger.bank != null else Callable()
 	paper.setup(ledger.fields[ledger.room], ledger.settings.low_graphics, static_exclusion)
@@ -597,9 +609,10 @@ func set_mode(next: String) -> void:
 	sound.set_active(keep_room)
 	if gallery_voice:
 		gallery_voice.set_active(mode=="play")
-	cleaner_voice.set_active(not bench and mode in ["play", "ending", "door"])
-	narrator_voice.set_active(not bench and mode in ["play", "ending", "door"])
-	# The title has the room's music as well, so the first menu is not silent.
+	cleaner_voice.set_active(not bench and mode in ["play", "door"])
+	narrator_voice.set_active(not bench and mode in ["play", "door"])
+	# The title has the Lobby's music, and louder: nothing else plays there.
+	room_music.front = mode in ["title","confirm_new"] or mode == "settings" and back_mode == "title"
 	room_music.set_active(keep_room or (not bench and (mode in ["title","confirm_new"] or mode == "settings" and back_mode == "title")))
 	if not walkthrough and not bench and not native_proof and LookMotion.can_capture():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if mode == "play" else Input.MOUSE_MODE_VISIBLE
@@ -663,7 +676,7 @@ func _start_new_game(clean_slate := false) -> void:
 			return
 		ledger.campaign_started = false
 	elif campaign.restart(ledger, new_game_seed, stress_count, trial_count):
-		# Rebuild all scene-owned state, including pickups, narration and photos.
+		# Rebuild all scene-owned state, including pickups and narration.
 		switching = true
 		get_tree().set_meta("start_lobby", campaign.base.path_join("%08d" % (campaign.number + 1)))
 		sound.stop_all()
@@ -720,7 +733,6 @@ func _menu_action(name: String, value: Variant = null) -> void:
 			set_mode("play")
 			if not _greeted:
 				_greeted = _voice_director.greet(ledger)
-			ensure_room_photos()
 		"resume":
 			sound.play_ui(&"ui_click")
 			set_mode("play")
@@ -730,16 +742,6 @@ func _menu_action(name: String, value: Variant = null) -> void:
 			set_mode("settings")
 		"back":
 			back()
-		"album":
-			if mode == "photos":
-				photo_room = int(value)
-				sound.play_ui(&"ui_click")
-				draw_ui()
-		"photos":
-			sound.play_ui(&"ui_click")
-			back_mode = mode
-			photo_room = ledger.room
-			set_mode("photos")
 		"shop":
 			if journey or near_station():
 				sound.play_ui(&"ui_click")
@@ -753,6 +755,9 @@ func _menu_action(name: String, value: Variant = null) -> void:
 		"shop_denied":
 			if mode == "shop":
 				sound.play_ui(&"shop_denied")
+		"kit_changed":
+			if journey:
+				draw_ui()
 		"equip_skill":
 			if journey:
 				sound.play_ui(&"ui_focus")
@@ -791,6 +796,8 @@ func _menu_action(name: String, value: Variant = null) -> void:
 					for cue in narrator_voice.mark_through(&"buy_vacuum"):
 						ledger.mark_narrator_seen(cue)
 					narrator_voice.queue_cue(&"vacuum_sweep",0.25,false,true)
+				elif id=="motor" and (not journey.kit.level(id) or journey.kit.half(id)):
+					sound.play_upgrade(4 if journey.kit.half(id) else mini(journey.kit.motor_steps,4))
 				elif id=="motor":
 					sound.machine_cue(&"motor",journey.kit.level(id))
 				else:
@@ -863,12 +870,12 @@ func back() -> void:
 			sound.play_ui(&"ui_click")
 			set_mode("pause")
 			checkpoint()
-		"settings", "photos":
+		"settings":
 			sound.play_ui(&"ui_back")
 			if dirty:
 				checkpoint()
 			set_mode(back_mode)
-		"shop", "pause", "ending":
+		"shop", "pause":
 			sound.play_ui(&"ui_back")
 			set_mode("play")
 
@@ -935,9 +942,6 @@ func _input(event: InputEvent) -> void:
 				elif mode == "shop":
 					back()
 					get_viewport().set_input_as_handled()
-			KEY_P:
-				if mode == "play":
-					_menu_action("photos")
 			KEY_F:
 				if not journey and mode == "play" and ledger.room == 1 and ledger.ending and near_door():
 					change_room(0)
@@ -996,6 +1000,8 @@ func _physics_process(delta: float) -> void:
 		if fan_time <= 0.0:
 			finish_fan()
 	var aimed := floor_aim()
+	if paper_hint:
+		paper_hint.age(delta)
 	var eye := camera.global_position
 	var bank_face := bank_aim(eye, -camera.global_basis.z)
 	var packed_face := packed_focus(aimed)
@@ -1126,15 +1132,14 @@ func _take_loose(point: Vector2, eye: Vector3) -> PackedInt32Array:
 var _scrap_run := false
 
 func _take_aimed(point: Vector2, eye: Vector3) -> PackedInt32Array:
-	var extra := _sweep_bonus()
-	if extra <= 0.0:
-		return ledger.take(point, eye)
-	var limit := ledger._pickup_limit()
-	if limit <= 0:
-		return PackedInt32Array()
-	var ids: PackedInt32Array = ledger.fields[ledger.room].exposed(point, ledger.radius() + extra,
-			limit, ledger.room == 1 and not ledger.fan, false, ledger.loose_exclusion(), eye)
-	return ledger._commit_pickup(ids)
+	var ids := ledger.take(point,eye,_sweep_bonus())
+	if ids.is_empty() and journey and not ledger.shock_active and Cleaning.can_magnet(journey.kit):
+		var belt := journey.kit.belt
+		ids = ledger.take(point,eye,_sweep_bonus()+belt.Passives.EXTRA_REACH)
+		if not ids.is_empty():
+			belt.effects.fire("magnet",belt.training)
+			sound.machine_cue(&"magnet",journey.kit.level("magnet"))
+	return ids
 
 func _mark_loose(ready_now: bool, pulling := false) -> void:
 	var ink := _pull_ink if pulling else (_ready_ink if ready_now else _idle_ink)
@@ -1190,7 +1195,7 @@ func _process(delta: float) -> void:
 			pages.hand_aim.update_aim(by_hand and aim_indicator.visible, progress, reduced)
 	var report := mode == "door"
 	var voice_talking := _voice_director.update(delta, (active_play or report) and ledger.settings.get("subtitles", true),
-		false, fan_time > 0.0, report)
+		fan_time > 0.0, report)
 	var low_graphics := bool(ledger.settings.low_graphics)
 	if active_play:
 		elapsed += delta
@@ -1589,7 +1594,11 @@ func collect(aimed: Vector2, bank_face: CampaignBank.Hit = null, packed_face: Pa
 		if ledger.level("vacuum") > 0:
 			paper.picked_packed(ids, packed_art)
 	else:
-		paper.picked(ids, flat(ledger.position), impacts, ledger.level("vacuum") > 0)
+		paper.picked(ids, flat(ledger.position), impacts, ledger.level("vacuum") > 0,
+			ledger.static_group if bank_face==null and not _calm_effects() else PackedInt32Array())
+		if paper_hint and bank_face==null and not ledger.static_group.is_empty():
+			paper_hint.cluster(ledger.static_group.size())
+			sound.paper_contact(Field.Finish.STATIC_CLING)
 	if ledger.level("vacuum"):
 		if hotel_cast:
 			var kit := journey.kit
@@ -1637,8 +1646,7 @@ func collect(aimed: Vector2, bank_face: CampaignBank.Hit = null, packed_face: Pa
 			message("Room clear   ·   +%s   ·   %s open" % [Metal.money(bonus),journey.title(ledger.room+1)])
 			update_signs()
 		else:
-			message("Room clear   ·   +%s   ·   P for photos" % Metal.money(bonus))
-		capture_photo(ledger.room,"after")
+			message("Room clear   ·   +%s" % Metal.money(bonus))
 	var finished_club := bool(journey and bonus and ledger.room == 1 and not bench)
 	if finished_club:
 		cleaner_voice.queue_line(&"ending",1.0)
@@ -1654,7 +1662,6 @@ func collect(aimed: Vector2, bank_face: CampaignBank.Hit = null, packed_face: Pa
 		narrator_voice.cancel_pending()
 		if not bench and not journey:
 			cleaner_voice.queue_line(&"ending",1.0)
-			set_mode("ending")
 	elif ledger.level("vacuum") > 0:
 		cleaner_voice.irritation = 1.0 - float(field.left) / field.points.size() if ledger.room == 1 else 0.0
 		cleaner_voice.on_collection(narrator_voice.suppresses_ambient() or (gallery_voice!=null and gallery_voice.has_work()))
@@ -1663,6 +1670,8 @@ func collect(aimed: Vector2, bank_face: CampaignBank.Hit = null, packed_face: Pa
 		if journey.kit.demo == 0:
 			_return_vacuum()
 	_pay_finds()
+	if journey and not demo and not ledger.shock_active and journey.kit.belt.ring:
+		_smart_sweep_hotel(ids.size())
 	# Every pull used to stop the picture for a save. Only a finished room does now.
 	dirty = true
 	if bonus or not journey:
@@ -1788,7 +1797,6 @@ func change_room(next_room: int) -> void:
 		if not ledger.fan and not ledger.ending and VoiceLines.on("narrator", &"dance_aside"):
 			narrator_voice.queue_cue(&"dance_aside", 0.65, true, false)
 		dirty = true
-	ensure_room_photos()
 	# The journey was saved on its way here. What the narrator said just now
 	# goes with the next save.
 	if not journey:
@@ -2167,6 +2175,7 @@ func view_state() -> Dictionary:
 		left += ledger.packed.live_count
 	var state := {"mode": mode, "room": ROOMS[ledger.room], "room_index": ledger.room,
 		"bag": ledger.bag, "capacity": ledger.capacity(), "pending": ledger.pending, "cash": ledger.cash,
+		"foil_earned":journey.kit.foil_earned if journey else 0,
 		"cleaned": total - left, "total": total, "gate_target": ledger.gate_target() if ledger.room == 0 else total,
 		"tool": journey.kit.title() if journey else ("Lobby Vac" if ledger.level("vacuum") else "By hand"),
 		"prompt": context_text(), "objective": objective_text(), "notice": notice if notice_time > 0.0 else "",
@@ -2174,9 +2183,7 @@ func view_state() -> Dictionary:
 		"unload_progress": ledger.unload_progress(),
 		"relic": ledger.relic, "remote": ledger.remote, "fan": ledger.fan and (not journey or (ledger.room==1 and not ledger.ending and ledger.lane_left()>0)), "lane_left": ledger.lane_left(), "lane_badge": journey == null,
 		"has_save": campaign.has_progress(ledger), "campaign_error": campaign_error,
-		"album_room": ROOMS[photo_room], "album_index": photo_room, "album_left": ledger.fields[photo_room].left + (ledger.packed.live_count if photo_room == 1 and ledger.packed != null else 0),
-		"before_photo": get_photo("before") if mode == "photos" else null,
-		"after_photo": get_photo("after") if mode == "photos" else null, "upgrades": ledger.upgrade_rows()}
+		"upgrades": ledger.upgrade_rows()}
 	state.merge(ledger.settings)
 	if ledger.packed_bag > 0 or ledger.packed_carry > 0:
 		state.bag_load = float(ledger.bag_units()) / Ledger.PACKED_PER_SLOT
@@ -2198,100 +2205,6 @@ func draw_ui() -> void:
 					ui.hud.bag_value.text = "SELLS ITSELF"
 					ui.hud.bag_value.remove_theme_color_override("font_color")
 			pages.update_strip(mode=="play",scan.visible)
-
-func photo_path(index: int, name: String) -> String:
-	return ledger.save_dir.path_join("room-%d-%s.png" % [index, name])
-
-func get_photo(name: String) -> Texture2D:
-	var file := photo_path(photo_room, name)
-	if portraits.has(file):
-		return portraits[file]
-	if not FileAccess.file_exists(file):
-		return null
-	var image := Image.load_from_file(file)
-	if image and not image.is_empty():
-		portraits[file] = ImageTexture.create_from_image(image)
-	return portraits.get(file)
-
-func ensure_room_photos() -> void:
-	if bench:
-		return
-	if ledger.cleared[ledger.room]:
-		if not FileAccess.file_exists(photo_path(ledger.room, "after")):
-			capture_photo(ledger.room, "after")
-	elif not FileAccess.file_exists(photo_path(ledger.room, "before")):
-		capture_photo(ledger.room, "before")
-
-func capture_photo(index: int, name: String) -> void:
-	if bench or native_proof or photo_busy or DisplayServer.get_name() == "headless":
-		return
-	photo_busy = true
-	_take_photo.call_deferred(index, name)
-
-## A camera of its own takes the picture, so play goes on and nothing blinks.
-const NOT_IN_PHOTOS := 1 << 18
-
-func _take_photo(index: int, name: String) -> void:
-	# The first paper settles in two frames.
-	for batch in 3:
-		await get_tree().process_frame
-	var kept := {}
-	for held: Node in [camera, aim_indicator]:
-		for part: VisualInstance3D in held.find_children("*", "VisualInstance3D", true, false) + ([held] if held is MeshInstance3D else []):
-			kept[part] = part.layers
-			part.layers = NOT_IN_PHOTOS
-	var studio := SubViewport.new()
-	studio.size = Vector2i(960, 540)
-	studio.world_3d = get_world_3d()
-	# The same as in play: another setting would prepare every material anew.
-	studio.msaa_3d = get_viewport().msaa_3d
-	studio.render_target_update_mode = SubViewport.UPDATE_ONCE
-	var postcard := Camera3D.new()
-	postcard.cull_mask &= ~NOT_IN_PHOTOS
-	studio.add_child(postcard)
-	add_child(studio)
-	postcard.fov = 77.0
-	postcard.look_at_from_position(Vector3(4.7, 3.1, 7.4), Vector3(-0.8, 0.0, -3.6))
-	postcard.make_current()
-	await RenderingServer.frame_post_draw
-	for part in kept:
-		if is_instance_valid(part):
-			part.layers = kept[part]
-	var image := await _read_back(studio)
-	studio.queue_free()
-	var saved := [false]
-	if image and not image.is_empty():
-		var destination := photo_path(index, name)
-		var staging := destination + ".writing"
-		# Packing a picture takes longer than a frame.
-		var work := WorkerThreadPool.add_task(func() -> void:
-			saved[0] = image.save_png(staging) == OK and DirAccess.rename_absolute(staging, destination) == OK)
-		while not WorkerThreadPool.is_task_completed(work):
-			await get_tree().process_frame
-		WorkerThreadPool.wait_for_task_completion(work)
-		portraits.erase(destination)
-	photo_busy = false
-	if saved[0] and name == "after":
-		sound.play_effect("photo_complete")
-	elif not saved[0]:
-		message("Photo failed: come back in to try again")
-
-## Waiting for the graphics card to hand over a picture holds up the frame.
-func _read_back(view: SubViewport) -> Image:
-	var device := RenderingServer.get_rendering_device()
-	var picture := RenderingServer.texture_get_rd_texture(view.get_texture().get_rid()) if device else RID()
-	if picture.is_valid() and device.texture_get_format(picture).format == RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM:
-		var got := []
-		if device.texture_get_data_async(picture, 0, func(data: PackedByteArray) -> void: got.append(data)) == OK:
-			for i in 60:
-				await get_tree().process_frame
-				if not got.is_empty():
-					break
-			if not got.is_empty() and got[0].size() == view.size.x * view.size.y * 4:
-				var image := Image.create_from_data(view.size.x, view.size.y, false, Image.FORMAT_RGBA8, got[0])
-				image.convert(Image.FORMAT_RGB8)
-				return image
-	return view.get_texture().get_image()
 
 func _attach_journey() -> void:
 	if get_tree().has_meta("journey_session"):
@@ -2356,8 +2269,6 @@ func _journey_action(id: String, value: Variant = null) -> void:
 		"travel":
 			if mode == "door" and int(value)==door_target:
 				_travel(door_target)
-		"lobby":
-			_travel(0)
 		"return_away":
 			_travel(int(value))
 		"factory":
@@ -2522,7 +2433,6 @@ func _after_plugin_pickup_hotel(field, gate_before: bool) -> void:
 	var bonus := ledger.reward_clear()
 	if bonus:
 		message("Room clear   ·   +%s   ·   %s open" % [Metal.money(bonus), journey.title(ledger.room + 1)])
-		capture_photo(ledger.room, "after")
 		update_signs()
 		if ledger.room == 1 and not bench:
 			cleaner_voice.queue_line(&"ending", 1.0)
@@ -2596,21 +2506,62 @@ func _swarm_pulse_hotel(id: String, _tier: int, room: int, beh: Script, point: V
 	draw_ui()
 	return {"taken": ids.size(), "ids": ids, "stop": full or field.left <= 0}
 
+func _smart_sweep_hotel(amount: int, finding := false) -> int:
+	var kit := journey.kit
+	if not kit.belt.ring or fan_time > 0.0 or journey.intake_blocked():
+		return 0
+	var field = ledger.fields[ledger.room]
+	if field.left <= 0:
+		return 0
+	var gate_before := ledger.gate_open()
+	var held := kit.pending()
+	var eye := camera.global_position
+	var ids := PackedInt32Array()
+	var result := Cleaning.sweep(kit,ledger.position,amount,kit.capacity()-kit.count,
+			Cleaning.hotel_targets.bind(ledger,eye),Cleaning.hotel_pulse.bind(ledger,eye,ids),finding)
+	if result.is_empty():
+		return 0
+	journey.commit_main_pickup()
+	if result.id == "shock":
+		journey.pace().record_shock(ids.size())
+	paper.picked(ids,flat(ledger.position),{},ledger.level("vacuum") > 0)
+	Flash.new().play(self,result,_calm_effects(),pages.receipt,kit.pending()-held,sound,journey.tour.tempered())
+	update_signs()
+	_after_plugin_pickup_hotel(field,gate_before)
+	if ledger.bag_full():
+		sound.play_effect("full")
+	# Regular vacuum pulses share the enclosing pull's autosave.
+	if finding:
+		_save_beside()
+	return ids.size()
+
+func _find_hotel() -> void:
+	var kit := journey.kit
+	if not kit.level("find"):
+		message(Cleaning.FIND_LOCKED if kit.belt.ring else "Find Paper   ·   Available in Supplies")
+		return
+	var phase := kit.belt.find_phase()
+	if scan.scan_hotel(ledger.fields[ledger.room],dance_terrain(),_calm_effects(),paper,phase) == 0:
+		message("No exposed paper left")
+		return
+	sound.play_ui(&"ui_focus")
+	if phase == 3 and _smart_sweep_hotel(0,true):
+		scan.advance(0.0)
+		draw_ui()
+
 func _use_ability(key: Key) -> void:
 	if ledger.unload_elapsed >= 0 or fan_time>0.0:
 		return
 	var kit := journey.kit
 	if key == KEY_F:
-		if not kit.levels.find:
-			message("Find Paper   ·   Available in Supplies")
-		elif scan.scan_hotel(ledger.fields[ledger.room],dance_terrain(),ledger.settings.low_graphics,paper) == 0:
-			message("No exposed paper left")
-		else:
-			sound.play_ui(&"ui_focus")
+		_find_hotel()
 		return
 	var slot_idx := 0 if key == KEY_Q else (1 if key == KEY_C else 2)
 	var belt := kit.belt
 	var id := belt.equipped_id(slot_idx)
+	if id.is_empty() and belt.ring:
+		_ability_hint(key,Cleaning.EMPTY)
+		return
 	if id.is_empty():
 		id = "shock" if key==KEY_Q else ("overdrive" if key==KEY_C else "magnet")
 	if SkillRegistry.is_plugin(id):

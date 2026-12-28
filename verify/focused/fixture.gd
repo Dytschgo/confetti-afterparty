@@ -10,6 +10,20 @@ var case_name := ""
 var failures := 0
 var passes := 0
 
+# The runner creates a new shared directory beside the case directories.
+# Install once, including for scripts using only the static fixture helpers.
+static func _static_init() -> void:
+	var folder := arg("field-basis")
+	if folder.is_empty() or DisplayServer.get_name() != "headless" or not isolated_path(folder) \
+			or folder.simplify_path() != folder or not DirAccess.dir_exists_absolute(folder):
+		return
+	var home := arg("save-dir",arg("out")).get_base_dir()
+	var run := DirAccess.open(folder.get_base_dir())
+	if not run or run.is_link(folder.get_file()) or folder == home or folder.get_base_dir() != home.get_base_dir():
+		return
+	var floors = load("res://game/scale/field.gd")
+	floors.basis_store = preload("res://verify/fixtures/field_basis.gd").new(folder)
+
 func _init(name: String) -> void:
 	case_name = name
 
@@ -26,6 +40,16 @@ func finish(tree: SceneTree) -> void:
 	print("FOCUSED %s %s: %d checks, %d failures" % [case_name, "PASS" if failures == 0 else "FAIL", passes + failures, failures])
 	tree.quit(0 if failures == 0 else 1)
 
+## Keep the fixture's scene time for deferred cleanup. Under --fixed-fps the
+## Dummy mixer still needs wall time to retire stopped playbacks. Match
+## Sounds.drain without preloading the game's sound bank in every fixture.
+static func drain_audio(tree: SceneTree, seconds: float) -> void:
+	var deadline := Time.get_ticks_msec() + 300
+	await tree.create_timer(seconds).timeout
+	if AudioServer.get_driver_name() == "Dummy":
+		OS.delay_msec(maxi(0, deadline - Time.get_ticks_msec()))
+		await tree.process_frame
+
 static func arg(name: String, fallback := "") -> String:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--%s=" % name):
@@ -34,6 +58,13 @@ static func arg(name: String, fallback := "") -> String:
 
 static func flag(name: String) -> bool:
 	return ("--" + name) in OS.get_cmdline_user_args()
+
+## Check before joining a child name. Godot resolves an empty path to the project.
+static func isolated_path(path: String) -> bool:
+	if not path.is_absolute_path() or path.contains("://"):
+		return false
+	var project := ProjectSettings.globalize_path("res://").simplify_path()
+	return path.simplify_path().nocasecmp_to(project) != 0
 
 ## Returns a fresh, empty directory under --save-dir, or "" (and fails) when none was passed.
 func work_dir(sub: String) -> String:

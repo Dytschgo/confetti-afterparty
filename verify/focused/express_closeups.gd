@@ -4,6 +4,7 @@ extends "res://verify/focused/room_gallery.gd"
 ## room_gallery.gd, plus --only=<label>,... to take part of the set.
 ##   python scripts/gpu_run.py -- --script res://verify/focused/express_closeups.gd -- \
 ##     --save-dir=<empty dir> --out=<dir>
+const Games = preload("res://verify/focused/games_open_close.gd")
 const PaperView = preload("res://game/scale/view.gd")
 const SummitTrial = preload("res://game/scale/activities/express/trials.gd")
 ## label, eye, target, field of view, in hall metres.
@@ -27,14 +28,12 @@ const HALL := [
 	["fix1_summit", Vector3(24.6,1.7,8.5), Vector3(27,1.7,12), 60.0],
 ]
 var only: PackedStringArray = []
-var lens := Camera3D.new()
 
 
 func _take(label: String, host: Node3D, at: Vector3, target: Vector3, fov: float, near := 0.05) -> void:
 	if not only.is_empty() and not label in only:
 		return
-	if lens.get_parent():
-		lens.get_parent().remove_child(lens)
+	var lens := Camera3D.new()
 	host.add_child(lens)
 	lens.transform = Transform3D(Basis.looking_at(at.direction_to(target)), at)
 	lens.fov = fov
@@ -44,9 +43,10 @@ func _take(label: String, host: Node3D, at: Vector3, target: Vector3, fov: float
 	lens.make_current()
 	for layer: CanvasLayer in root.find_children("*", "CanvasLayer", true, false):
 		layer.hide()
-	await _wait(0.2)
-	lens.make_current()
+	await process_frame
+	await process_frame
 	await _shot(label, true)
+	lens.free()
 
 
 func _wants(labels: Array) -> bool:
@@ -56,49 +56,30 @@ func _wants(labels: Array) -> bool:
 	return false
 
 
-func _open(site: int) -> bool:
-	var arcade = game.arcade
-	_unpause()
-	arcade._mask = (1 << site) - 1
-	var stand: Vector2 = arcade._floor.landmarks["site_%d" % site]
-	game.eye.make_current()
-	game.eye.position = Vector3(stand.x, game.eye.position.y, stand.y)
-	game.eye.look_at(arcade._floor.targets[site])
-	await _wait(0.3)
-	arcade.try_enter()
-	var limit := Time.get_ticks_msec() + 9000
-	while arcade._opening != 0 and Time.get_ticks_msec() < limit:
-		await process_frame
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	if not arcade._attempt:
-		print("CLOSEUPS site %d did not open: here=%d %s" % [site, arcade._here(), game.notice])
-	return arcade._attempt != null
-
-
 func _run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="): only = a.trim_prefix("--only=").split(",")
 	room = 10
-	journey = _prepare()
-	set_meta("journey_session", journey)
-	game = load("res://game/scale/grand_tour.tscn").instantiate()
-	root.add_child(game)
-	current_scene = game
-	await _wait(1.0)
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_unpause()
+	var sites: Array[int] = []
+	if _wants(["fix1_game"]):
+		sites.append(0)
+	if _wants(["41","41_drive","41_side","41_win","42","42_trolley","43"]):
+		sites.append(2)
+	await _run_props(Games, sites, _hall, _stage)
+
+
+func _hall() -> void:
 	for view: Array in HALL:
 		await _take(view[0], game.room, view[1], view[2], view[3])
-	if _wants(["fix1_game"]) and await _open(0):
-		await _take("fix1_game", game.arcade._attempt._view, game.arcade._attempt._view.camera.position,
-			game.arcade._attempt._view.camera.position-game.arcade._attempt._view.camera.basis.z,
-			game.arcade._attempt._view.camera.fov)
-		lens.get_parent().remove_child(lens)
-		game.arcade.leave()
-		await _wait(0.4)
-	if _wants(["41","41_drive","41_side","41_win","42","42_trolley","43"]) and await _open(2):
-		await _summit(game.arcade._attempt)
-	quit()
+
+
+func _stage(site: int) -> void:
+	var attempt = game.arcade._attempt
+	if site == 0:
+		var camera: Camera3D = attempt._view.camera
+		await _take("fix1_game", attempt._view, camera.position, camera.position-camera.basis.z, camera.fov)
+	else:
+		await _summit(attempt)
 
 
 func _summit(attempt) -> void:

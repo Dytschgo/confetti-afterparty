@@ -171,18 +171,18 @@ func _swings(b: BossScene) -> void:
 			wrong.append("%d ms %s" % [roundi(wait * DT * 1000.0), kinds])
 	t.check(wrong.is_empty(), "two taps never make a heavy (%s)" % ", ".join(wrong))
 
-	# An early press is kept until he is free, whatever holds him.
+	# A stale dodge must never spend stamina long after the button was released.
 	_ready_at(b, 14.0)
 	b.press_action(&"light")
 	_advance(b, 0.08)
 	b.press_action(&"dodge")
-	t.check(_until(b, 0.8, func() -> bool: return b._dodge_total > 0.0), "a roll pressed as the swing begins comes out of it")
+	t.check(not _until(b, 0.8, func() -> bool: return b._dodge_total > 0.0), "a press at swing start expires before recovery")
 	_ready_at(b, 14.0)
 	b._player_hp = 50.0
 	b.press_action(&"flask")
 	_advance(b, 0.25)
 	b.press_action(&"dodge")
-	t.check(_until(b, 1.2, func() -> bool: return b._dodge_total > 0.0), "a roll pressed early in the tonic comes out of it")
+	t.check(not _until(b, 1.2, func() -> bool: return b._dodge_total > 0.0), "a press early in a tonic expires without a delayed roll")
 	_ready_at(b, 14.0)
 	b._ultra_charge = 100.0
 	b.press_action(&"light")
@@ -290,7 +290,7 @@ func _switch() -> void:
 	b.press_action(&"switch")
 	_advance(b, 0.4)
 	b.press_action(&"light")
-	_advance(b, 0.1)
+	_until(b, 0.75, func() -> bool: return b._free_in(&"dodge") < 0.10)
 	b.set_test_move(Vector2(1, 0))
 	b.press_action(&"dodge")
 	b.set_test_move(Vector2.ZERO)
@@ -330,6 +330,7 @@ func _stroll(way: Vector2) -> float:
 		var b := _make()
 		b.ai_enabled = true
 		b._rng.seed = 40 + i
+		b._director.rng.seed = 40 + i
 		b.attacks().attack_released.connect(func(_k: StringName) -> void: blows[0] += 1)
 		for frame in roundi(25.0 / DT):
 			b.set_test_move(way if b._riposte_distance() < 4.5 else Vector2(way.x * 0.3, -1))
@@ -481,6 +482,7 @@ func _duel(seed_value: int, mistakes: float) -> Dictionary:
 	var b := _make()
 	b.ai_enabled = true
 	b._rng.seed = seed_value
+	b._director.rng.seed = seed_value
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var clock := 0.0
@@ -527,7 +529,12 @@ func _duel(seed_value: int, mistakes: float) -> Dictionary:
 			b.set_test_move(Vector2(0, -1))
 		elif safe and b._stamina > 40.0:
 			b.press_action(&"light")
-	var out := {"won": b._state == BossScene.VICTORY, "time": snappedf(clock, 1.0), "hp": b._player_hp, "boss": b._boss_hp,
+	var report := b._victory_summary if b._state == BossScene.VICTORY else b._summary(false)
+	var by: Dictionary = report.damage_by
+	t.check(is_equal_approx(by.get("blade",0.0) + by.get("riposte",0.0), report.damage_dealt),
+			"blade and riposte damage account for the full duel %d" % seed_value)
+	var out := {"won": b._state == BossScene.VICTORY, "lost": b._state == BossScene.DEFEAT, "dodges": b._dodges,
+		"time": snappedf(clock, 1.0), "hp": b._player_hp, "boss": b._boss_hp,
 		"flasks": b._flasks, "taken": b._damage_taken, "swings": b._swings, "staggers": b._staggers, "ripostes": b._ripostes, "hurt": hurt}
 	b.free()
 	return out
@@ -538,6 +545,7 @@ func _turret(seed_value: int, rift: bool, gun := false) -> Dictionary:
 	var b := _make()
 	b.ai_enabled = true
 	b._rng.seed = seed_value
+	b._director.rng.seed = seed_value
 	if gun:
 		b.press_action(&"switch")
 	for button in ([MOUSE_BUTTON_RIGHT] if rift else [MOUSE_BUTTON_LEFT] if gun else [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_LEFT]):
@@ -561,7 +569,8 @@ func _turret(seed_value: int, rift: bool, gun := false) -> Dictionary:
 			b.press_action(&"heavy")
 		if b._player_hp < 50.0:
 			b.press_action(&"flask")
-	var out := {"won": b._state == BossScene.VICTORY, "time": snappedf(clock, 1.0), "boss": b._boss_hp, "shots": b._bursts + b._finales * 4, "far": snappedf(far, 1.0), "first": snappedf(first, 0.1)}
+	var out := {"lost": b._state == BossScene.DEFEAT, "time": snappedf(clock, 1.0), "boss": b._boss_hp,
+		"shots": b._bursts + b._finales * 4, "far": snappedf(far, 1.0), "first": snappedf(first, 0.1)}
 	b.free()
 	return out
 
@@ -590,7 +599,7 @@ func _limbs(b: BossScene) -> void:
 	t.check(near.is_normalized(), "a pose that has all but arrived still blends")
 
 
-func _run() -> void:
+func _mechanics() -> void:
 	var b := _make()
 	_limbs(b)
 	_swings(b)
@@ -605,7 +614,16 @@ func _run() -> void:
 	for way: Vector2 in [Vector2(-1, -1), Vector2(1, -1)]:
 		var share := _stroll(way)
 		t.check(share > 0.42, "walking round him with one hand is no defence (%.0f%% of his blows land)" % (share * 100.0))
-	# The same player, careful and careless, over several fights.
+
+
+func _check_pair(good: Dictionary, bad: Dictionary) -> void:
+	print("DUEL careful %s" % good)
+	print("DUEL careless %s" % bad)
+	t.check(not good.won or (good.time > 60.0 and good.time < 260.0), "a win with the blade takes one to four minutes (%.0f s)" % good.time)
+
+
+## The same player, careful and careless, over several fights.
+func _duels() -> void:
 	var careful := 0
 	var careless := 0
 	for i in 5:
@@ -613,14 +631,38 @@ func _run() -> void:
 		var bad := _duel(200 + i, 0.75)
 		careful += int(good.won)
 		careless += int(bad.won)
-		print("DUEL careful %s" % good)
-		print("DUEL careless %s" % bad)
-		t.check(not good.won or (good.time > 60.0 and good.time < 260.0), "a win with the blade takes one to four minutes (%.0f s)" % good.time)
+		_check_pair(good, bad)
 	t.check(careful >= 3, "a player who rolls well usually wins (%d of 5)" % careful)
 	t.check(careless <= 1, "a player who does not roll is swept away (%d of 5 won)" % careless)
+
+
+func _check_turret(turret: Dictionary) -> void:
+	print("DUEL turret %s" % turret)
+	t.check(turret.first > 0.0 and turret.first < 30.0, "he catches a retreating gunner within half a minute (%.1f s)" % turret.first)
+	t.check(turret.lost and turret.shots > 20, "backing off with the trigger held ends in defeat, without timing out (%.0f s)" % turret.time)
+
+
+func _gunners() -> void:
 	for i in 6:
-		var turret := _turret(300 + i, i % 2 == 1 and i < 4, i >= 4)
-		print("DUEL turret %s" % turret)
-		t.check(turret.first > 0.0 and turret.first < 30.0, "he catches a retreating gunner within half a minute (%.1f s)" % turret.first)
-		t.check(not turret.won and turret.shots > 20, "backing off with the trigger held loses the fight (%.0f left)" % turret.boss)
+		_check_turret(_turret(300 + i, i % 2 == 1 and i < 4, i >= 4))
+
+
+## A direct run still exercises the entire battery, in its original order.
+func _run() -> void:
+	var section := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--section" or arg.begins_with("--section="):
+			var value := arg.trim_prefix("--section=")
+			if not section.is_empty() or value not in ["mechanics", "duels", "gunners"]:
+				printerr("Invalid or duplicate boss melee section: ", arg)
+				quit(2)
+				return
+			section = value
+			t.case_name += "-" + section
+	if section in ["", "mechanics"]:
+		_mechanics()
+	if section in ["", "duels"]:
+		_duels()
+	if section in ["", "gunners"]:
+		_gunners()
 	t.finish(self)

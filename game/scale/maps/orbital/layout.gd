@@ -2,6 +2,7 @@ extends Node3D
 ## Orbital Pavilion. The floor, fascia, rails, paper and navigation all
 ## use the same survey, including both bridges beyond the main court.
 const Surface = preload("res://game/campaign/room_surface.gd")
+const Trials = preload("res://game/scale/orrery_trials.gd")
 const Metal = preload("res://game/scale/maps/orbital/metalwork.gd")
 const Eclipse = preload("res://game/scale/maps/orbital/eclipse.gd")
 const Wings = preload("res://game/scale/maps/orbital/wings.gd")
@@ -460,10 +461,10 @@ func _lecterns() -> void:
 		var title: String = ["LecternIce","LecternHoney","LecternOrchid"][i]
 		_parts.cast(self,title,cast[title],Transform3D(axes,hub))
 		var plaque := Label3D.new()
-		plaque.text = ["ICE BELT","ECLIPSE","TWINS"][i]
+		plaque.text = Trials.NAMES[i].to_upper().replace(" ","\n")
 		plaque.modulate = Color(light,1.0)
 		plaque.font_size = 72
-		plaque.pixel_size = 0.0027
+		plaque.pixel_size = 0.0021
 		plaque.outline_size = 2
 		plaque.double_sided = false
 		plaque.position = target

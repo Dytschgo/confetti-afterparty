@@ -108,5 +108,5 @@ func _probe() -> void:
 	await process_frame
 	var low := _drive(path.path_join("low"),true)
 	t.check(normal>0 and normal==low,"matching manual route and pickup totals in both presets")
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)

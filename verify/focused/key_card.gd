@@ -140,12 +140,7 @@ func _counter_inspection() -> void:
 func _check_inventory(expected: int) -> void:
 	await _tap(KEY_ESCAPE)
 	var panel = g.pages.menus
-	var summary := ""
-	for label: Label in panel.find_children("*","Label",true,false):
-		if label.text.begins_with("ROOM "):
-			summary = label.text
-	t.check(panel.page=="pause" and j.kit.items.size()==expected and summary.begins_with("ROOM 03 ")
-			and summary.ends_with("%d COLLECTIBLES TOTAL" % expected),
-			"Ballroom pause distinguishes room progress from the permanent total "+str(expected))
+	t.check(panel.page=="pause" and j.kit.items.size()==expected and panel.find_child("CleanBar",true,false),
+			"the pause keeps the finds and shows how clean the Ballroom is: "+str(expected))
 	await _tap(KEY_ESCAPE)
 	t.check(g.playing and panel.page=="","resume after inventory check")

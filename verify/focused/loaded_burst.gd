@@ -37,7 +37,7 @@ func _loaded() -> void:
 			# fixed controls. Repeat both on the current, furnished layout too.
 			_trial(base.path_join("control-%d-%s"%[stage,low]),stage,low,true)
 			_trial(base.path_join("%s-%s"%[stage,low]),stage,low)
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)
 
 func _trial(path: String, stage: int, low: bool, control := false) -> void:

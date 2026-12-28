@@ -1,9 +1,9 @@
 extends Control
 ## In-game HUD for Confetti Afterparty. Pure view: it never takes mouse input or focus.
-## Split clusters on modern-metallic plates: room + objective (top left), cleanup
-## progress + gate and alerts (top centre), cash + pending payout (top right), bag + tool
-## (bottom left), relic shelf + lane (bottom right), unload + context prompt (bottom centre).
-## Active timed boosts stack under the room and objective plates (top left).
+## Split clusters on dark glass: room + objective (top left), cleanup
+## progress + gate (top centre), cash (top right), bag + tool (bottom left),
+## relic shelf + lane (bottom right), unload + one key with one word (bottom centre).
+## Boosts and every message stack under the room and objective plates (top left).
 
 const P := preload("ui_theme.gd")
 const A := preload("ui_assets.gd")
@@ -11,18 +11,15 @@ const Art := preload("ui_art.gd")
 const Controls = preload("res://game/controls.gd")
 const Options = preload("res://game/options.gd")
 const BoostStack := preload("boost_hud.gd")
+const Toasts := preload("toast.gd")
+const Ask := preload("ask.gd")
 
 const MARGIN := Vector2(20, 16)
 const CASH_GAP := 4
 const ROOM_MAX := 290.0
 const OBJECTIVE_MAX := 335.0
-const NOTICE_MAX := 380.0
-# Keeps the prompt plate clear of the bag and relic clusters at 1280x720.
-const PROMPT_MAX := 470.0
-# The game owns notice lifetime; this only guards against a notice that never clears.
-const NOTICE_SECONDS := 2.5
 const RELICS := [["relic", "Disco Skate"], ["remote", "Stage-fan remote"], ["fan", "Stage fan"]]
-# Wells of the relic shelf art (fractions of the plate).
+# Where the three skills stand on the shelf (fractions of the plate).
 const WELLS := [Rect2(0.132, 0.164, 0.2, 0.658), Rect2(0.4, 0.164, 0.2, 0.658), Rect2(0.668, 0.164, 0.198, 0.658)]
 
 var room_eyebrow: Label
@@ -39,12 +36,11 @@ var progress_caption: Label
 var progress_meter: Art.Meter
 var gate_panel: PanelContainer
 var gate_label: Label
-var notice_panel: PanelContainer
-var notice_label: Label
+## Every message, and the pill of the newest one.
+var toasts: Toasts
+var notice_panel: Toasts.Toast
 var cash_panel: PanelContainer
 var cash_label: Label
-var pending_panel: PanelContainer
-var pending_label: Label
 var delta_label: Label
 var bag_panel: Control
 var bag_value: Label
@@ -59,15 +55,11 @@ var unload_panel: Control
 var unload_caption: Label
 var unload_value: Label
 var unload_meter: Art.Meter
-var prompt_panel: PanelContainer
-var prompt_label: HFlowContainer
-var _key_split := RegEx.create_from_string("\\s{3,}")
-var _key_hint := RegEx.create_from_string("^([A-Z]{1,5}|Space|Shift|Tab|Esc|[WA]/[SD])\\s{2,}(\\S.*)$")
+var prompt_panel: Ask
 
 var _prev := {}
 var _goal := ""
 var _prompt_text := "<unset>"
-var _notice_tween: Tween
 var _delta_tween: Tween
 var _cash_tween: Tween
 
@@ -173,8 +165,7 @@ func _build_top_left() -> void:
 	room_label.clip_text = true
 	room_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(room_label)
-	# Room number sits in the plaque's teal end-tab.
-	room_eyebrow = _centered(_label("HudTab", "01"))
+	room_eyebrow = _centered(_label("RoomNumber", "01"))
 	room_eyebrow.name = "RoomNumber"
 	room_eyebrow.custom_minimum_size.x = 34
 	row.add_child(room_eyebrow)
@@ -187,22 +178,12 @@ func _build_top_left() -> void:
 	objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	objective_panel.add_child(objective_label)
 	# Last in the cluster: hidden while empty, so the room and objective plates
-	# never move, and the milestone notice stacks under any visible badges.
+	# never move, and the messages stack under any visible badges.
 	boost_hud = BoostStack.new()
 	box.add_child(boost_hud)
-
-
-# Stretch only the flat part of the teal badge. The bevel slopes and the
-# ivory counter keep their authored widths, even when the readout hits 100%.
-func _draw_strip_plate(plate: Art.Plate, base: float, x1: int, x2: int) -> void:
-	var tex := plate.texture
-	var scale_x := base / tex.get_width()
-	var extra := plate.size.x - base
-	for bounds in [Vector2(0,x1),Vector2(x1,x2),Vector2(x2,tex.get_width())]:
-		var src := Rect2(bounds.x,0,bounds.y-bounds.x,tex.get_height())
-		var left := roundf(bounds.x*scale_x) + (extra if bounds.x>=x2 else 0.0)
-		var right := roundf(bounds.y*scale_x) + (extra if bounds.y>=x2 else 0.0)
-		plate.draw_texture_rect_region(tex,Rect2(left,0,right-left,plate.size.y),src)
+	toasts = Toasts.new()
+	box.add_child(toasts)
+	notice_panel = toasts.note
 
 
 class CashCoin extends Control:
@@ -226,15 +207,14 @@ func _build_top_center() -> void:
 	progress_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(progress_panel)
 	var plate := progress_panel as Art.Plate
-	plate.draw_art = false
-	plate.draw.connect(_draw_strip_plate.bind(plate, 360.0, 137, 151))
-	progress_pct = plate.place(_centered(_label("HudValue", "0%")), Rect2(0.16, 0.11, 0.16, 0.445)) as Label
+	progress_pct = plate.place(_centered(_label("HudValue", "0%"), HORIZONTAL_ALIGNMENT_LEFT), Rect2(0.042, 0.1, 0.16, 0.48)) as Label
 	progress_pct.clip_text = false
 	progress_pct.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-	progress_pct.add_theme_font_size_override("font_size", 15)
+	progress_pct.add_theme_font_size_override("font_size", 20)
+	progress_pct.add_theme_color_override("font_color", P.TEAL_LIGHT)
 	progress_pct.name = "ProgressPercent"
 	var strip := _hbox(6)
-	plate.place(strip, Rect2(0.354, 0.16, 0.529, 0.35))
+	plate.place(strip, Rect2(0.22, 0.12, 0.738, 0.44))
 	progress_caption = _label("InkCaps", "CLEANED")
 	progress_caption.name = "ProgressCaption"
 	progress_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -248,27 +228,13 @@ func _build_top_center() -> void:
 	progress_meter.name = "ProgressMeter"
 	progress_meter.stretch = A.plate("progress_fill", [0.03, 0.3, 0.03, 0.3], [0, 0, 0, 0])
 	progress_meter.tick = A.tex("progress_tick")
-	plate.place(progress_meter, Rect2(0.058, 0.645, 0.904, 0.135))
-	notice_panel = _panel("AlertPlate", "NoticePanel")
-	notice_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	notice_panel.custom_minimum_size = Vector2(220, 58)
-	notice_panel.visible = false
-	box.add_child(notice_panel)
-	notice_label = _label("HudBody", "")
-	notice_label.name = "NoticeLabel"
-	notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	notice_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	notice_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	notice_panel.add_child(notice_label)
-	# One board at a time: a message takes the place of the count below it.
+	plate.place(progress_meter, Rect2(0.042, 0.68, 0.916, 0.14))
 	gate_panel = _panel("HudChip", "GatePanel")
 	gate_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(gate_panel)
 	gate_label = _label("HudCaption", "")
 	gate_label.name = "GateLabel"
 	gate_panel.add_child(gate_label)
-	notice_panel.visibility_changed.connect(func() -> void:
-		gate_panel.modulate.a = 0.0 if notice_panel.visible else 1.0)
 
 
 func _build_top_right() -> void:
@@ -291,15 +257,6 @@ func _build_top_right() -> void:
 	cash_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	cash_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(cash_label)
-	pending_panel = _panel("PendingPlate", "PendingPanel")
-	pending_panel.custom_minimum_size = Vector2(176, 30)
-	pending_panel.size_flags_horizontal = Control.SIZE_SHRINK_END
-	box.add_child(pending_panel)
-	pending_label = _label("HudCaption", "")
-	pending_label.name = "PendingLabel"
-	pending_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	pending_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	pending_panel.add_child(pending_label)
 
 
 func _build_bottom_left() -> void:
@@ -309,16 +266,15 @@ func _build_bottom_left() -> void:
 	bag_panel = _plate("bag_plate", "BagPanel", Vector2(330, 58))
 	box.add_child(bag_panel)
 	var plate := bag_panel as Art.Plate
-	plate.place(_centered(_label("HudTab", "BAG"), HORIZONTAL_ALIGNMENT_LEFT), Rect2(0.17, 0.16, 0.18, 0.35))
-	# Keep the first and last digit on the ivory inset, inside both bevels.
-	bag_value = plate.place(_centered(_label("InkValue", "0 / 0")), Rect2(0.497, 0.16, 0.352, 0.35)) as Label
+	plate.place(_centered(_label("HudTab", "BAG"), HORIZONTAL_ALIGNMENT_LEFT), Rect2(0.05, 0.12, 0.2, 0.42))
+	bag_value = plate.place(_centered(_label("InkValue", "0 / 0"), HORIZONTAL_ALIGNMENT_RIGHT), Rect2(0.25, 0.12, 0.7, 0.42)) as Label
 	bag_value.name = "BagLabel"
 	bag_meter = Art.Meter.new(12)
 	bag_meter.name = "BagMeter"
 	bag_meter.reveal = A.tex("bag_fill")
 	bag_meter.reveal_band = Vector2(0.14, 0.86)
 	bag_meter.fill = P.TEAL_LIGHT
-	plate.place(bag_meter, Rect2(0.052, 0.63, 0.896, 0.2))
+	plate.place(bag_meter, Rect2(0.05, 0.62, 0.9, 0.21))
 	var tool := _panel("ToolPlate", "ToolPanel")
 	tool.custom_minimum_size = Vector2(330, 28)
 	box.add_child(tool)
@@ -352,11 +308,11 @@ func _build_bottom_right() -> void:
 	for i in RELICS.size():
 		var key: String = RELICS[i][0]
 		var well: Rect2 = WELLS[i]
-		var lit := TextureRect.new()
+		var lit := Panel.new()
 		lit.name = "Relic_%s" % key
-		lit.texture = A.tex("slot_owned")
-		lit.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		lit.stretch_mode = TextureRect.STRETCH_SCALE
+		var ring := A.glass("slot_owned")
+		ring.radius = 28.0
+		lit.add_theme_stylebox_override("panel", ring)
 		lit.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		lit.visible = false
 		plate.place(lit, well.grow(0.012))
@@ -376,12 +332,8 @@ func _build_bottom_center() -> void:
 	unload_panel.visible = false
 	box.add_child(unload_panel)
 	var plate := unload_panel as Art.Plate
-	# Preserve the original corners, slanted brass edges and fasteners.
-	if plate.texture:
-		plate.draw_art = false
-		plate.draw.connect(_draw_strip_plate.bind(plate, 280.0, 272, 288))
 	var strip := _hbox(6)
-	plate.place(strip, Rect2(0.195, 0.09, 0.63, 0.29))
+	plate.place(strip, Rect2(0.05, 0.14, 0.9, 0.36))
 	unload_caption = _label("InkTitle", "Unloading")
 	unload_caption.name = "UnloadInstruction"
 	unload_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -394,19 +346,11 @@ func _build_bottom_center() -> void:
 	unload_meter = Art.Meter.new(10)
 	unload_meter.name = "UnloadMeter"
 	unload_meter.stretch = A.plate("progress_fill", [0.03, 0.3, 0.03, 0.3], [0, 0, 0, 0])
-	plate.place(unload_meter, Rect2(0.085, 0.545, 0.83, 0.2))
-	prompt_panel = _panel("PromptPlate", "PromptPanel")
-	prompt_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	prompt_panel.custom_minimum_size.y = 42
+	plate.place(unload_meter, Rect2(0.05, 0.64, 0.9, 0.16))
+	prompt_panel = Ask.new()
+	prompt_panel.name = "PromptPanel"
 	prompt_panel.visible = false
 	box.add_child(prompt_panel)
-	prompt_label = HFlowContainer.new()
-	prompt_label.name = "PromptLabel"
-	prompt_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	prompt_label.alignment = FlowContainer.ALIGNMENT_CENTER
-	prompt_label.add_theme_constant_override("h_separation", 22)
-	prompt_label.add_theme_constant_override("v_separation", 6)
-	prompt_panel.add_child(prompt_label)
 
 
 # -- Update -----------------------------------------------------------------
@@ -423,12 +367,12 @@ func update_boosts(active_list: Array) -> void:
 
 func reset_room_feedback() -> void:
 	_prev.clear()
-	for tween in [_notice_tween, _cash_tween, _delta_tween]:
+	for tween in [_cash_tween, _delta_tween]:
 		if tween:
 			tween.kill()
 	delta_label.modulate.a = 0.0
 	cash_label.modulate = Color.WHITE
-	notice_panel.hide()
+	toasts.say("")
 	progress_meter.set_value(0.0, true)
 	bag_meter.set_value(0.0, true)
 
@@ -453,8 +397,8 @@ func update(s: Dictionary) -> void:
 	progress_pct.text = "%d%%" % pct
 	progress_meter.set_value(ratio)
 	progress_meter.marker = float(gate) / total if total > 0 and gate > 0 and gate < total else -1.0
-	# The hotel interface supplies a mode. Its countdown belongs on the ivory
-	# progress strip, leaving the sightline below clear for the world sign.
+	# The hotel interface supplies a mode. Its countdown belongs on the
+	# progress plate, leaving the sightline below clear for the world sign.
 	# Grand Tour drives the standalone chip itself, including service jobs.
 	var hotel := s.has("mode")
 	gate_panel.visible = not hotel
@@ -477,18 +421,14 @@ func update(s: Dictionary) -> void:
 		gate_label.text = "Gate open — next room unlocked"
 		gate_label.add_theme_color_override("font_color", P.TEAL_LIGHT)
 	else:
-		gate_label.text = "Gate at %s · %s to go" % [P.count(gate), P.count(gate - cleaned)]
+		gate_label.text = "Gate at %s, %s to go" % [P.count(gate), P.count(gate - cleaned)]
 		gate_label.remove_theme_color_override("font_color")
 
 	var cash := int(s.get("cash", 0))
 	cash_label.text = P.money(cash)
 	cash_label.accessibility_name = "Cash " + cash_label.text
 	if _prev.has("cash") and int(_prev.cash) != cash:
-		_show_delta(cash - int(_prev.cash))
-	var pending := int(s.get("pending", 0))
-	pending_label.text = ("+%s pending" % P.money(pending)) if pending > 0 else "Bag is empty"
-	if s.has("pending_text"):
-		pending_label.text = s.pending_text
+		_show_delta(cash - int(_prev.cash),int(s.get("foil_earned",0))>int(_prev.get("foil_earned",0)))
 
 	var bag := int(s.get("bag", 0))
 	var capacity := int(s.get("capacity", 0))
@@ -498,7 +438,7 @@ func update(s: Dictionary) -> void:
 	if not is_equal_approx(bag_load, float(bag)):
 		bag_value.text = ("FULL %s/%s" if full else "%s / %s") % ["%.2f" % bag_load, P.count(capacity)]
 	if full:
-		bag_value.add_theme_color_override("font_color", Color("b3261b"))
+		bag_value.add_theme_color_override("font_color", P.CORAL)
 	else:
 		bag_value.remove_theme_color_override("font_color")
 	# Empty on the same draw as the credit. Keep pickup easing and the
@@ -524,7 +464,7 @@ func update(s: Dictionary) -> void:
 	# In the tour the goal line already counts the runway.
 	lane_panel.visible = fan and s.get("lane_badge", true)
 	if lane > 0:
-		lane_label.text = "FAN LANE · %s LEFT" % P.count(lane)
+		lane_label.text = "FAN LANE, %s LEFT" % P.count(lane)
 		lane_label.add_theme_color_override("font_color", P.AMBER)
 	else:
 		lane_label.text = "FAN LANE CLEAR"
@@ -547,14 +487,14 @@ func update(s: Dictionary) -> void:
 			prompt = ""
 		else:
 			unload_caption.text = "Unloading"
-	prompt_panel.visible = prompt != ""
 	_set_prompt(prompt)
 
 	var notice := str(s.get("notice", ""))
 	if notice != str(_prev.get("notice", "")):
-		_show_notice(notice)
+		toasts.still = boost_hud.reduced_motion
+		toasts.say(notice)
 
-	_prev = {"cash": cash, "notice": notice, "unload_progress": unload,
+	_prev = {"cash": cash, "cleaned":cleaned, "foil_earned":s.get("foil_earned",0), "notice": notice, "unload_progress": unload,
 		"relic": s.get("relic", false), "remote": s.get("remote", false), "fan": fan}
 
 
@@ -569,57 +509,18 @@ func _set_wrapped(label: Label, text: String, max_width: float) -> void:
 	label.custom_minimum_size.x = minf(ceilf(width) + 2.0, max_width)
 
 
-## Lays out "E  Unload $35    B  Supplies" as keycap + label pairs on the interaction
-## plate. Hints are separated by three or more spaces; a hint starts with a key name
-## (one to five capitals) and two spaces. Anything else shows as plain text.
+## "E  Unload $35    B  Supplies" is one key and one word on the plate. The other
+## key, and every prompt without a key, becomes a message on the left.
 func _set_prompt(text: String) -> void:
 	if text == _prompt_text:
 		return
 	_prompt_text = text
-	for child in prompt_label.get_children():
-		prompt_label.remove_child(child)
-		child.queue_free()
-	var segments: Array[String] = []
-	var start := 0
-	for m in _key_split.search_all(text):
-		segments.append(text.substr(start, m.get_start() - start))
-		start = m.get_end()
-	segments.append(text.substr(start))
-	var total := 0.0
-	for segment in segments:
-		if segment.strip_edges() == "":
-			continue
-		var item: Control
-		var hint := _key_hint.search(segment)
-		if hint:
-			var pair := _hbox(8)
-			var cap := _panel("KeyCap", "Key")
-			cap.custom_minimum_size = Vector2(30, 28)
-			var key_word := Controls.token(hint.get_string(1))
-			var key := _centered(_label("HudKey", key_word))
-			key.clip_text = false
-			key.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-			cap.custom_minimum_size.x = maxf(30, 18 + key_word.length()*12)
-			cap.add_child(key)
-			pair.add_child(cap)
-			var words := _label("HudBody", Controls.say(hint.get_string(2)))
-			words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			pair.add_child(words)
-			item = pair
-		else:
-			var words := _label("HudBody", Controls.say(segment.strip_edges()))
-			words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			words.custom_minimum_size.y = 28
-			item = words
-		prompt_label.add_child(item)
-		if Options.text > 1.0:
-			for label: Label in ([item] if item is Label else item.find_children("*", "Label", true, false)):
-				Options.sized(label)
-			if hint:
-				(item.get_child(0) as Control).custom_minimum_size *= Options.text
-		total += item.get_combined_minimum_size().x
-	var gaps := maxf(prompt_label.get_child_count() - 1, 0) * 22.0
-	prompt_label.custom_minimum_size.x = minf(ceilf(total + gaps) + 2.0, PROMPT_MAX)
+	var said := Ask.read(text)
+	prompt_panel.take(said)
+	prompt_panel.visible = not said.key.is_empty()
+	prompt_panel.accessibility_name = Controls.say(text)
+	toasts.still = boost_hud.reduced_motion
+	toasts.tips(said.more)
 
 
 var _fitted := []
@@ -668,7 +569,7 @@ func _relic_words(s: Dictionary) -> void:
 
 ## The player took up the controller, chose a text size, or moved a key.
 func controls_changed() -> void:
-	for label: Label in [objective_label, notice_label, gate_label, lane_label]:
+	for label: Label in [objective_label, gate_label, lane_label]:
 		Options.sized(label)
 		label.custom_minimum_size.x = 0.0
 	Options.sized(relic_hint)
@@ -677,28 +578,11 @@ func controls_changed() -> void:
 	_prompt_text = "<unset>"
 	if text != "<unset>":
 		_set_prompt(text)
-	if _prev.has("notice"):
-		_set_wrapped(notice_label, Controls.say(str(_prev.notice)), NOTICE_MAX)
+	toasts.refresh()
 	_objective()
 
 
-func _show_notice(text: String) -> void:
-	if _notice_tween:
-		_notice_tween.kill()
-	if text == "":
-		notice_panel.visible = false
-		return
-	_set_wrapped(notice_label, Controls.say(text), NOTICE_MAX)
-	notice_panel.visible = true
-	notice_panel.modulate.a = 0.0
-	_notice_tween = create_tween()
-	_notice_tween.tween_property(notice_panel, "modulate:a", 1.0, 0.18)
-	_notice_tween.tween_interval(NOTICE_SECONDS)
-	_notice_tween.tween_property(notice_panel, "modulate:a", 0.0, 0.5)
-	_notice_tween.tween_callback(func() -> void: notice_panel.visible = false)
-
-
-func _show_delta(delta: int) -> void:
+func _show_delta(delta: int, foil := false) -> void:
 	if not is_inside_tree() or not is_visible_in_tree():
 		return
 	if _delta_tween:
@@ -706,12 +590,11 @@ func _show_delta(delta: int) -> void:
 	if _cash_tween:
 		_cash_tween.kill()
 	delta_label.text = ("+" if delta > 0 else "−") + P.money(absi(delta))
+	if foil and delta>0:
+		delta_label.text += "  Gold foil"
 	delta_label.add_theme_color_override("font_color", P.IVORY if delta > 0 else Color("ffc2b4"))
 	delta_label.size = delta_label.get_combined_minimum_size()
-	# Suction can reveal the pending plate while a purchase is still fading.
-	# Reserve its row even when empty and keep the tween relative to the HUD.
-	var start_y := MARGIN.y + cash_panel.get_combined_minimum_size().y \
-		+ pending_panel.get_combined_minimum_size().y + 2 * CASH_GAP
+	var start_y := MARGIN.y + cash_panel.get_combined_minimum_size().y + CASH_GAP
 	delta_label.position = Vector2(size.x - MARGIN.x - delta_label.size.x, start_y)
 	delta_label.modulate.a = 1.0
 	_delta_tween = create_tween().set_parallel()

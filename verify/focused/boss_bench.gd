@@ -70,7 +70,10 @@ func _stage(path: String) -> bool:
 	j.visited |= 1 << 7
 	j._select(7)
 	j.tour.removed = Journey.TOTALS[7] - 1
-	return j.tour.collect(1) and j.checkpoint(field.snapshot()) and j.record_valley_cleared()
+	if not (j.tour.collect(1) and j.checkpoint(field.snapshot()) and j.record_valley_cleared()):
+		return false
+	# The campaign no longer lends a full-strength Ultra to an empty belt.
+	return j.train_skill("find") and j.train_skill("annihilator") and j.fit_skill("annihilator", 0)
 
 
 func _wait(seconds: float) -> void:
@@ -96,6 +99,10 @@ func _run() -> void:
 		await process_frame
 	var host := current_scene
 	b = host._active
+	if b._ultra_list.is_empty() or b._ultra_list[0] != "annihilator":
+		push_error("The saved Annihilator loadout did not reach the fight")
+		quit(1)
+		return
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
@@ -122,7 +129,10 @@ func _run() -> void:
 	b._ultra_charge = 100.0
 	# Released at once: a wind-up may be struck, and then nothing is measured.
 	var ultra: String = b._ultra_list[b._ultra_index]
-	b.cast_ultra(ultra)
+	if not b._release_ultra(ultra):
+		push_error("Benchmark could not release the charged Ultra")
+		quit(1)
+		return
 	await _wait(5.0)
 	var worst := times.find(times.max())
 	var at := 0.0
@@ -132,8 +142,10 @@ func _run() -> void:
 		gpu.slice(worst, worst + 4).max(), draw.slice(worst, worst + 4).max()])
 	_line("ultra")
 	b.set_test_move(Vector2.ZERO)
-	while b._state != b.FIGHT:
-		await process_frame
+	if b._state != b.FIGHT:
+		push_error("Fight ended before the benchmark could measure the last blow")
+		quit(1)
+		return
 	times.clear()
 	b.apply_test_damage_boss(5000.0)
 	await _wait(1.5)

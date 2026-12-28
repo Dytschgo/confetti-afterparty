@@ -3,9 +3,13 @@ extends SceneTree
 ## active minutes. It walks to the nearest paper, holds the vacuum and unloads
 ## when the bag is full. No skills, no collector. Run faster than real time:
 ##   --headless --audio-driver Dummy --fixed-fps 30 --path . --script res://verify/focused/aurora_pace.gd -- \
-##     --save-dir=<empty dir> [--motor=11 --bag=13 --pull=4] [--full=1] [--cap=900]
+##     --save-dir=<new dir> [--motor=11 --bag=13 --pull=4] [--full=1] [--cap=900]
+const Foundry = preload("res://verify/focused/foundry_pace.gd")
+const Journey = preload("res://game/campaign/journey.gd")
+const Staged = preload("res://verify/fixtures/staged_skills.gd")
 const Station = preload("res://game/scale/service_station.gd")
-var opts := {"save-dir":"","motor":"11","bag":"13","pull":"4","cap":"900","room":"7"}
+const DEFAULTS := {"save-dir":"","motor":"11","bag":"13","pull":"4","cap":"900","room":"7"}
+var opts := DEFAULTS.duplicate()
 var game
 var journey
 var ticks := 0
@@ -27,8 +31,9 @@ var tried := Vector2.INF
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--") and "=" in a:
-			opts[a.get_slice("=",0).trim_prefix("--")] = a.get_slice("=",1)
-	if DisplayServer.get_name() != "headless" or opts["save-dir"].is_empty():
+			var pair := a.trim_prefix("--").split("=",true,1)
+			opts[pair[0]] = pair[1]
+	if DisplayServer.get_name() != "headless" or AudioServer.get_driver_name() != "Dummy":
 		quit(2)
 		return
 	_run.call_deferred()
@@ -46,31 +51,35 @@ func _mouse(down: bool) -> void:
 	e.pressed = down
 	Input.parse_input_event(e)
 
+static func stage(options: Dictionary) -> Journey:
+	var gear := {"vacuum":1}
+	for id in ["motor","bag","pull"]:
+		if not options[id].is_valid_int() or int(options[id]) < 0:
+			printerr("Invalid --%s=%s" % [id,options[id]])
+			return null
+		gear[id] = int(options[id])
+	var j := Foundry.fresh_journey(options["save-dir"])
+	if not j or not Staged.equipment(j,gear):
+		return null
+	# Full adds the remaining equipment only. Neither run uses skills.
+	if options.has("full"):
+		j.kit.cash = 9000000000
+		var extra := {}
+		for id in Journey.Kit.Trial.EQUIPMENT:
+			if not gear.has(id):
+				extra[id] = j.kit.max_level(id)
+		if not Staged.equipment(j,extra):
+			return null
+	return j
+
 func _run() -> void:
-	DirAccess.make_dir_recursive_absolute(opts["save-dir"])
-	var profile = load("res://game/campaign.gd").new()
-	profile.open(opts["save-dir"],true)
-	var hotel = load("res://game/ledger.gd").new()
-	hotel.setup(4819,profile.hotel_path)
-	profile.check_hotel(hotel)
-	journey = load("res://game/campaign/journey.gd").new()
-	journey.collection = true
-	journey.open(profile,hotel)
-	journey.begin()
-	journey.visited = 2047
-	journey.kit.cash = 475000000
-	journey.kit.buy("vacuum")
-	for item in ["motor","bag","pull"]:
-		for i in int(opts[item]):
-			journey.kit.buy(item)
-	if opts.has("full"):
-		journey.kit.cash = 9000000000
-		for item in journey.kit.costs():
-			if not item in ["motor","bag","pull","vacuum"]:
-				for i in 12:
-					journey.kit.buy(item)
-	hotel.settings["low_graphics"] = true
-	hotel.settings.volume = 0.0
+	journey = stage(opts)
+	if not journey:
+		printerr("Could not prepare Aurora loadout. A new absolute --save-dir is required.")
+		quit(1)
+		return
+	print("PACE Aurora motor=%d bag=%d pull=%d full=%s SP=%d" % [journey.kit.level("motor"),
+			journey.kit.level("bag"),journey.kit.level("pull"),opts.has("full"),journey.skill_rewards().spent])
 	journey._select(int(opts.room))
 	set_meta("journey_session",journey)
 	game = load("res://game/scale/grand_tour.tscn").instantiate()

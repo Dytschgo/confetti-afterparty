@@ -23,7 +23,7 @@ func _run_motor() -> void:
 	ship.free()
 	if current_scene:
 		current_scene.queue_free()
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)
 
 func _resume_motor(level: int) -> bool:

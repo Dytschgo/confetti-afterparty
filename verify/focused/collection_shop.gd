@@ -8,6 +8,12 @@ const Shop = preload("res://ui/campaign_shop.gd")
 const Journey = Shop.Journey
 const Kit = Journey.Kit
 const P = Shop.P
+## Training saves at once; this journey keeps nothing on the disk.
+class Practice extends Journey:
+	func checkpoint(_snap: Dictionary = {}, _background := false, _urgent := false) -> bool:
+		return true
+
+
 var t := Fixture.new("collection-shop")
 var shop := Shop.new()
 var requested := ""
@@ -59,7 +65,7 @@ func _key(code: Key) -> void:
 
 
 func _journey(collection: bool, cash: int) -> Journey:
-	var j := Journey.new()
+	var j := Practice.new()
 	j.collection = collection
 	j.hotel = Journey.Ledger.new()
 	j.hotel.setup(4819,"")
@@ -148,7 +154,7 @@ func _by_hand() -> void:
 	t.check(_text("Buy_motor","Status")=="Needs vacuum" and _text("Buy_pull","Status")=="Needs vacuum","machine lines still need the vac")
 	var now := k.capacity()
 	var holds := _text("Buy_bag","Loads")
-	var next := int(holds.get_slice(" › ",1).get_slice("  ·  ",0).replace(",",""))
+	var next := int(holds.get_slice(" › ",1).get_slice(", ",0).replace(",",""))
 	t.check(holds.begins_with("Holds %s › "%P.count(now)) and holds.contains("%s › %s loads left here"%[P.count(_need(left,0,now)),P.count(_need(left,0,next))]),
 			"loads at current and next size for %d pieces: %s"%[left,holds])
 	t.check(_button("Buy_bag").accessibility_name.contains(holds),"loads are spoken with the bag row")
@@ -168,17 +174,16 @@ func _by_hand() -> void:
 	shop.refresh()
 	now = k.capacity()
 	holds = _text("Buy_bag","Loads")
-	next = int(holds.get_slice(" › ",1).get_slice("  ·  ",0).replace(",",""))
+	next = int(holds.get_slice(" › ",1).get_slice(", ",0).replace(",",""))
 	t.check(holds.contains("%s › %s loads left here"%[P.count(_need(left-40,40,now)),P.count(_need(left-40,40,next))]),"held bag counted: "+holds)
 	t.check(_text("Buy_bag","Status").begins_with("Short ") or _text("Buy_bag","Status")=="Unload first","pending sale is assumed: "+_text("Buy_bag","Status"))
-	t.check(shop._pending.text=="+%s in the bag"%P.money(k.pending()),"pending header")
 	_layout("by hand, held")
 	# Clear room, empty bag.
 	k.donate(40)
 	j.hotel.fields[0].left = 0
 	shop.refresh()
 	var upcoming := _text("Buy_bag","Loads")
-	t.check(upcoming.ends_with("  ·  After Hours 14 › 3 loads") and not upcoming.contains("clear"),
+	t.check(upcoming.ends_with(", After Hours 14 › 3 loads") and not upcoming.contains("clear"),
 		"cleared lobby names only the upcoming club in the estimate")
 	j.visited=3
 	shop.refresh()
@@ -199,7 +204,7 @@ func _next_room() -> void:
 		await process_frame
 		var text := _text("Buy_bag","Loads")
 		var loads: String = ["20 › 7","7 › 4","4 › 3"][level-3]
-		t.check(text.ends_with("  ·  Ballroom "+loads+" loads") and not text.contains("clear"),
+		t.check(text.ends_with(", Ballroom "+loads+" loads") and not text.contains("clear"),
 			"ballroom preparation "+text)
 		_layout("cleared club "+str(level))
 		shop.close_shop()
@@ -211,7 +216,7 @@ func _next_room() -> void:
 	shop.open_shop(j)
 	await process_frame
 	var label := _text("Buy_bag","Loads")
-	t.check(label.ends_with("1 here  ·  Winter 4 › 3 loads") and _button("Buy_bag").accessibility_name.contains("800,016 › 1,000,016"),"exact Winter estimate "+label)
+	t.check(label.ends_with("1 here, Winter 4 › 3 loads") and _button("Buy_bag").accessibility_name.contains("800,016 › 1,000,016"),"exact Winter estimate "+label)
 	_layout("one trip left")
 	k.deposit(12)
 	shop.refresh()
@@ -245,12 +250,15 @@ func _storage_stays() -> void:
 	k.cash = 160
 	shop.refresh()
 	t.check(_text("Buy_motor","Detail").ends_with("bag unchanged"),"motor row says storage stays: "+_text("Buy_motor","Detail"))
-	t.check(_buy("Buy_motor") and k.capacity()==cap and _button("Buy_motor").has_focus(),"Motor I leaves storage at "+P.count(cap))
+	for next: int in [8,10,13,16,20]:
+		t.check(_text("Buy_motor","Detail").begins_with("%d › %d "%[k.power(),next]),"Motor preview matches the next tune")
+		t.check(_buy("Buy_motor") and k.power()==next and k.capacity()==cap and _button("Buy_motor").has_focus(),"Motor tune leaves storage at "+P.count(cap))
+	t.check(k.cash==0 and k.price("motor")==160 and _text("Buy_motor","Detail").begins_with("20 › 36 "),"the five fittings cost $160 and Motor I comes later")
 	t.check(k.claim_service(true) and k.capacity()==cap,"service leaves storage at "+P.count(cap))
 	shop.refresh()
 	var status := _text("Buy_motor","Status")
-	t.check(j.drive_gate().is_empty() and (status in ["Ready","Unload first"] or status.begins_with("Need ") or status.begins_with("Short ")),
-			"unpaced drives: Motor status is about money only: "+status)
+	t.check(status=="Sunrise 5%" and shop._buy.text=="Opens at Sunrise 5%" and shop._note.text.contains("50,000"),
+			"Motor card shows where to earn the next fitting: "+status)
 	shop.close_shop()
 
 
@@ -313,25 +321,29 @@ func _pull_and_rhythm() -> void:
 		_key(KEY_TAB)
 		t.check(_button("Buy_"+id).has_focus() and shop._name.text==shop.fact(id).title,"Tab shows "+id)
 	_key(KEY_TAB)
-	t.check(shop._buy.has_focus() and shop._name.text==shop.fact("tips").title,"the buy button follows and keeps the last row")
+	t.check(shop._buy.has_focus() and shop._name.text==shop.fact("luck").title,"the buy button follows and keeps the last row")
+	t.check(_text("Buy_luck","Detail").begins_with("0 › 1 gold foil per 100"),"Luck previews the first find rate")
 	_key(KEY_TAB)
 	t.check(_button("ShopBack").has_focus() and k.cash==cash,"then the close button; looking is free")
 	_layout("funded")
+	t.check(_buy("Buy_luck") and k.level("luck")==1 and k.cash==cash-35 and _text("Buy_luck","Detail").begins_with("1 › 2 "),"Luck spends cash, keeps focus and advances the preview")
 	shop.close_shop()
 
 
 func _easy_empty() -> void:
-	var j := _journey(true,37000000)
+	var j := _journey(true,Kit.Trial.COSTS.empty.reduce(func(sum,price):return sum+price))
 	var k := j.kit
 	k.levels.vacuum = 1
 	shop.open_shop(j)
 	await process_frame
 	var times: Array[String] = ["2.80","2.20","1.80","1.40","1.10","0.80"]
 	for tier in 7:
-		var expected := "Instant unload  ·  then +50% pull for 12 s"
+		if k.half("empty"):
+			t.check(_buy("Buy_empty") and k.level("empty")==tier,"second half completes Easy Empty "+str(tier))
+		var expected := "Instant unload, then +50% pull for 12 s"
 		if tier<6:
-			var suffix := " s › instant" if tier==5 else " › "+times[tier+1]+" s"
-			expected = "Unload "+times[tier]+suffix+"  ·  then +50% pull for "+str(2*tier)+" › "+str(2*tier+2)+" s"
+			var half_way: Array[String] = ["2.20","2.00","1.60","1.25","0.95","0.40"]
+			expected = "Unload "+times[tier]+" › "+half_way[tier]+" s, then +50% pull for "+str(2*tier)+" › "+str(2*tier+(1 if tier else 2))+" s"
 		for room in [0,1,2,4,10]:
 			j.current = room
 			shop.refresh()
@@ -339,7 +351,38 @@ func _easy_empty() -> void:
 			t.check(line==expected,"Easy Empty %d in room %d: %s"%[tier,room,line])
 		_layout("Easy Empty "+str(tier))
 		if tier<6:
-			t.check(_buy("Buy_empty") and k.level("empty")==tier+1,"paid Easy Empty tier "+str(tier+1))
+			t.check(_buy("Buy_empty") and k.level("empty")==tier+int(tier==0),"paid Easy Empty tier "+str(tier+1))
+	shop.close_shop()
+
+
+## Each half shows its own price and figures, and the bought half matches them.
+func _halves() -> void:
+	var j := _journey(true,100000000)
+	var k := j.kit
+	k.levels.vacuum = 1
+	shop.open_shop(j)
+	await process_frame
+	for id: String in Kit.Trial.SPLIT:
+		k.levels[id] = 3
+		for second: bool in [false,true]:
+			shop.refresh()
+			_button("Buy_"+id).grab_focus()
+			var gift := shop._read(id,k,true)
+			t.check(gift.tier==("Tier 3½ › 4 of %d" if second else "Tier 3 › 4 of %d")%k.max_level(id),id+" gift card names the whole tier: "+gift.tier)
+			var tier := "Tier 3½ › 4 of %d" if second else "Tier 3 › 3½ of %d"
+			var price := k.price(id)
+			t.check(_text(id,"Tier")==tier%k.max_level(id) and _text(id,"Price")==P.money(price),"%s: %s at %s"%[id,_text(id,"Tier"),_text(id,"Price")])
+			if id=="wide":
+				t.check(shop._note.text.contains("55% to 80%") and shop._captions[1].text=="At 80% clean","Big Sweep shows the late-room benefit")
+			else:
+				t.check(shop._note.text==("Completes tier 4" if second else "Half of tier 4. The other half costs "+P.money(Kit.Trial.COSTS[id][3]-price)),id+" note: "+shop._note.text)
+			var stat: String = shop._stats[0].get_meta("plain")
+			t.check(stat.contains(" › "),id+" shows a change: "+stat)
+			_layout("%s half %s"%[id,second])
+			t.check(_buy("Buy_"+id) and _said()=="%s %s  −%s"%[shop._label_of(id),"4" if second else "3½",P.money(price)],id+" receipt: "+_said())
+			t.check(stat.get_slice(" › ",1).begins_with(str(shop.fact(id).stats[0].now)),id+" preview is what was fitted: "+stat)
+	var font: Font = shop._receipt.get_theme_font("font")
+	t.check(font.has_char("½".unicode_at(0)),"the receipt font has the half sign")
 	shop.close_shop()
 
 
@@ -359,18 +402,30 @@ func _bonuses_and_limits() -> void:
 	_layout("late draft")
 	k.levels.bag = k.max_level("bag")
 	shop.refresh()
-	t.check(_text("Buy_bag","Price")=="Max" and _text("Buy_bag","Status")=="" and not _text("Buy_bag","Loads").get_slice("  ·  ",0).contains("›")
+	t.check(_text("Buy_bag","Price")=="Max" and _text("Buy_bag","Status")=="" and not _text("Buy_bag","Loads").get_slice(", ",0).contains("›")
 			and _text("Buy_bag","Tier").ends_with("14 of 14"),"maxed bag offers nothing: "+_text("Buy_bag","Loads"))
 	_layout("max bag")
-	_press("AbilitiesTab")
-	_layout("collection abilities")
-	t.check(_text("Buy_overdrive","Detail").contains(" s on  ·  ") and _text("Buy_magnet","Detail").contains(" m radius"),
-			"C and X show strength, time on and rest: "+_text("Buy_overdrive","Detail"))
-	for id: String in ["shock","overdrive","magnet"]:
-		k.levels[id] = 1
-	k.levels.find = 1
+	j.tour.temper = Shop.Tour.Temper.STAMPED
+	j.tour.riptide = true
 	shop.refresh()
-	t.check(["shock","overdrive","magnet","find"].map(func(id): return _text("Buy_"+id,"Key"))==["Q","C","X","F"],"Q C X sockets and F unchanged")
+	t.check(_button("Buy_temper").is_visible_in_tree() and _button("Buy_riptide").is_visible_in_tree(),
+			"Sunfire and Riptide remain on Upgrades without the old tab")
+	_layout("late room fittings")
+	_press("SkillTreeTab")
+	t.check(shop._tree_open and shop._tree.selected=="find" and shop._tree.train_button.is_visible_in_tree(),"the tree opens on Find")
+	k.belt.legacy_credit = 20
+	shop.refresh()
+	shop.train("find")
+	t.check(k.belt.skill_level("find")==1,"Find comes first")
+	for id: String in ["annihilator","prism_ricochet","solar_guillotine"]:
+		var cash := k.cash
+		shop.train(id)
+		t.check(k.belt.skill_level(id)==1 and k.cash==cash,"skill points, not cash, train "+id)
+	t.check(shop._tree.slots.slice(0,3).map(func(b): return b.key)==["Q","C","X"]
+			and shop._tree.slots.slice(0,3).map(func(b): return b.id)==k.belt.equipped_ids(),"new skills stand on Q, C and X")
+	t.check(shop.find_children("Buy_*","Button",true,false).all(func(b): return not b.is_visible_in_tree() ),"the tree sells nothing for cash")
+	shop.open_loadout()
+	t.check(shop._tree_open and not shop._loadout_tab.visible and not shop._loadout,"the loadout waits for the Works")
 	_press("ShopBack")
 	t.check(exits==1,"Back asks the host to close")
 	shop.close_shop()
@@ -390,6 +445,7 @@ func _run() -> void:
 	await _refund_points_at_bag()
 	await _pull_and_rhythm()
 	await _easy_empty()
+	await _halves()
 	await _bonuses_and_limits()
 	t.check(not shop.visible,"closed")
 	host.free()

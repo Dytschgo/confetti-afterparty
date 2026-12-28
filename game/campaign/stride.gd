@@ -6,6 +6,9 @@ const MAX_LEVEL := 4
 var collection := false
 var retained_walk := 0
 var retained_sprint := 0
+# First half of the next tier, Collection only.
+var walk_half := false
+var sprint_half := false
 const MAX_STEP := 0.1
 const RECOVERY_DELAY := 0.5
 const REFILL_SECONDS := 3.0
@@ -40,17 +43,17 @@ static func sprint_duration(level: int) -> float:
 
 func walking(speed_percent := 100) -> float:
 	if collection:
-		return maxf(walk_speed(retained_walk),Trial.WALK_MPS[walk_level]) * speed_percent / 100.0
+		return maxf(walk_speed(retained_walk),Trial.at(Trial.WALK_MPS,walk_level,walk_half)) * speed_percent / 100.0
 	return walk_speed(walk_level,speed_percent)
 
 func sprinting(speed_percent := 100) -> float:
 	if collection:
-		var bonus := maxf(sprint_speed(0,retained_sprint)-walk_speed(0),Trial.SPRINT_MPS[sprint_level])
+		var bonus := maxf(sprint_speed(0,retained_sprint)-walk_speed(0),Trial.at(Trial.SPRINT_MPS,sprint_level,sprint_half))
 		return (walking() + bonus) * speed_percent / 100.0
 	return sprint_speed(walk_level,sprint_level,speed_percent)
 
 func tank() -> float:
-	return Trial.SPRINT_SECONDS[sprint_level] if collection else sprint_duration(sprint_level)
+	return Trial.at(Trial.SPRINT_SECONDS,sprint_level,sprint_half) if collection else sprint_duration(sprint_level)
 
 func reset() -> void:
 	stamina = 1.0

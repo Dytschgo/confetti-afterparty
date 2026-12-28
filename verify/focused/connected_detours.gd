@@ -30,7 +30,7 @@ func _detours() -> void:
 	ship.free()
 	if current_scene:
 		current_scene.queue_free()
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)
 
 func _winter_fixture() -> bool:
@@ -205,28 +205,36 @@ func _chute(side: int) -> bool:
 	return t.check(g.pages.mode == "freight" and not g.playing if side else g.playing and g.pages.mode.is_empty(),
 		"E opens east counter only" if side else "E sells directly at west")
 
-func _donate(partial: bool) -> bool:
-	if not await _chute(1) or not await _choose(g.pages.port,"DonateCargo"):
+func _sell_at_station() -> bool:
+	var stand: Vector2 = g.Station.CENTER
+	for way in [Vector2(2,0),Vector2(-2,0),Vector2(0,2),Vector2(0,-2)]:
+		if g.station.can_walk(stand+way) and g.Station.in_reach(stand+way):
+			_at(stand+way,Vector3(stand.x,1.2,stand.y))
+			break
+	if not t.check(g._near_station(),"walk to the cleanup station"):
 		return false
-	if not await _counter_fit("Donation"):
+	await _tap(KEY_E)
+	return true
+
+func _donate(partial: bool) -> bool:
+	if not await _chute(1):
 		return false
 	var panel = g.pages.port
-	var slider: HSlider = panel.find_child("DonationAmount",true,false)
-	if not t.check(root.gui_get_focus_owner() == panel.find_child("CancelDonation",true,false)
-		and slider.max_value == Ship.GOAL-j.donated, "confirmation defaults to Cancel and caps the donation"):
-		return false
 	if partial:
 		await _tap(KEY_ESCAPE)
-		if not t.check(j.donated == 0 and j.kit.count == CARGO and g.pages.mode == "freight","Escape cancels gift only"):
+		if not t.check(g.playing and not j.donated and j.kit.count == CARGO,"Escape gives nothing"):
 			return false
-		if not await _choose(panel,"DonateCargo"):
+		if not await _chute(1):
 			return false
-		await _tap(KEY_TAB)
-		await _tap(KEY_TAB)
-		await _tap(KEY_LEFT)
-		if not t.check(root.gui_get_focus_owner() == slider and slider.value == 499999,"keyboard stages one short of launch"):
-			return false
-	return await _choose(panel,"ConfirmDonation")
+		# One piece short of the launch, as if the bag held no more.
+		panel.action.emit("donate", 499999)
+	elif not await _choose(panel,"DonateCargo"):
+		return false
+	for i in 400:
+		if g.playing:
+			break
+		await process_frame
+	return t.check(g.playing,"the counter closes itself once the paper is aboard")
 
 func _listen_to_ship() -> bool:
 	# Animation time is stepped for deterministic event checks. Dummy audio
@@ -269,10 +277,10 @@ func _ocean() -> bool:
 		return false
 	var before := j.kit.cash
 	var due := j.kit.pending()
-	if not await _chute(1) or not await _choose(g.pages.port,"SellCargo"):
+	if not await _sell_at_station():
 		return false
-	if not t.check(due > 0 and j.kit.cash == before+due and not j.kit.count and not j.donated
-		and j.tour.claim_ticket.state == 2,"east sale pays once and sends the stamped claim without donating"):
+	if not t.check(due > 0 and j.kit.cash == before+due and not j.kit.count and not j.donated,
+		"the station sale pays once and gives nothing away"):
 		return false
 	# Stage only bulk cleanup. Rebuild from the checkpoint before interacting
 	# so the View, live counts, balance and gate all come from the same data.
@@ -308,7 +316,7 @@ func _ocean() -> bool:
 	if g.ship.get_node("MailFoley").stream != null:
 		return false
 	if not t.check(g.pages.port.find_child("DonateCargo",true,false).disabled and g.ship._departure < 0
-		and j.ship_award and j.donated == Ship.GOAL and departures == 1 and Ship.ACHIEVEMENT in g.pages.port.find_child("Award",true,false).text,
+		and j.ship_award and j.donated == Ship.GOAL and departures == 1 and g.pages.port._donate.text == "Ship sailed",
 		"departure and achievement stay claimed on revisit without replay"):
 		return false
 	await _tap(KEY_ESCAPE)
@@ -342,7 +350,7 @@ func _again() -> bool:
 		return false
 	var partial := "Load the Mail Ship: it sails at 500k   ·   499.9k"
 	if not t.check(departures==1 and j.ship_award and j.donated==499999 and j.kit.cash==before
-			and g.notice=="Loaded 499,999 of 500,000   ·   No sale" and g.link.goal()==partial,
+			and g.link.goal()==partial,
 			"later donation shows partial load without replaying the lifetime award"):
 		return false
 	if not await _resume_venue() or not t.check(g.hud.objective_label.text==partial and j.kit.cash==before
@@ -352,7 +360,7 @@ func _again() -> bool:
 	if not await _donate(false):
 		return false
 	if not t.check(departures==2 and g.ship._departure>=0 and j.ship_award and j.donated==Ship.GOAL
-			and g.notice=="Shipment complete   ·   Ship departing" and g.link.goal()!=partial
+			and g.link.goal()!=partial
 			and j.kit.cash==before and j.kit.count==CARGO-Ship.GOAL and j.tour.claim_ticket.stamped(),
 			"new ship departs with its own announcement, no money or mail claim"):
 		return false

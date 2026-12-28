@@ -28,9 +28,9 @@ func _run() -> void:
 		screen.add_child(item)
 	hud.update({"room":"Hotel Lobby","total":520,"unload_progress":0.27,"prompt":"E  Unload at the cleanup station"})
 	t.check(not view.visible and view.mouse_filter==Control.MOUSE_FILTER_IGNORE,"no idle plate or pointer capture")
-	var box := view.plate.get_theme_stylebox("panel") as StyleBoxFlat
-	t.check(is_equal_approx(box.bg_color.a,0.72) and view.speaker.get_theme_color("font_color")==Captions.Metal.AMBER
-			and view.line.get_theme_color("font_color")==Captions.Metal.IVORY,"amber names and ivory lines on translucent graphite")
+	var box := view.plate.get_theme_stylebox("panel") as Captions.Metal.A.Glass
+	t.check(box!=null and is_equal_approx(box.top.a,0.76) and is_equal_approx(box.bottom.a,0.76) and view.speaker.get_theme_color("font_color")==Captions.Metal.AMBER
+			and view.line.get_theme_color("font_color")==Captions.Metal.IVORY,"amber names and ivory lines on translucent glass")
 	cleaner.set_active(true)
 	var notes := FileAccess.get_file_as_string("res://assets/audio/night_shift/PROVENANCE.md")
 	for bank in [cleaner.EVENTS,cleaner.BARKS]:
@@ -136,7 +136,7 @@ func _run() -> void:
 	await _bounds(view,hud,screen,controls)
 	host.free()
 	screen.free()
-	await create_timer(0.35).timeout
+	await Fixture.drain_audio(self, 0.35)
 	t.finish(self)
 
 func _shows(view, index: int) -> bool:

@@ -8,7 +8,6 @@ const Service = preload("res://game/scale/service_passage.gd")
 const Station = preload("res://game/scale/service_station.gd")
 const Records = preload("res://game/campaign/activity_record.gd")
 const GardenPass = preload("res://game/scale/garden_pass.gd")
-const Press = preload("res://game/campaign/winter_press.gd")
 var t := Fixture.new("collection-maps")
 
 func _initialize() -> void:
@@ -20,7 +19,19 @@ func _initialize() -> void:
 func _run() -> void:
 	t.check(not Plan.Maps.LAYOUTS.has(Plan.SUNRISE) and Plan.Maps.LAYOUTS.size()==8,
 			"Ballroom stays on its original gallery floor")
+	for path: String in Plan.Maps.LAYOUTS.values():
+		t.check(not ResourceLoader.has_cached(path),"field starts without "+path)
+	var ocean := Plan.surface(Plan.OCEAN,true)
+	t.check(ocean.hall==Plan.OCEAN and not ResourceLoader.has_cached(Plan.Maps.LAYOUTS[Plan.EXPRESS]),
+			"Ocean can be mapped without loading Express")
+	var overlay = load("res://ui/journey_overlay.gd")
+	var layouts: Array = overlay.HALL_LAYOUTS
 	for stage: int in Plan.Maps.LAYOUTS:
+		var hall: String = Plan.Identity.HALLS[stage]
+		var path: String = Plan.Maps.LAYOUTS[stage]
+		t.check(path.get_base_dir().get_file()==("orbital" if hall=="orbit" else hall)
+				and layouts.size()==Plan.Maps.LAYOUTS.size() and ResourceLoader.has_cached(path)
+				and layouts[stage-1]==Plan.Maps.layout(stage),hall+" layout ready in its physical slot")
 		_room(stage)
 		await process_frame
 	t.finish(self)
@@ -114,7 +125,9 @@ func _winter(f: Field) -> void:
 		t.check(f.floor_area.landmarks.get(stops[side])==landing and _connected(f,landing) \
 				and _connected(f,approach) and approach.distance_to(GardenPass.STOPS[side])<=GardenPass.REACH,
 				"Winter ride landing and return approach "+stops[side])
-	var bar := Press.new()
+	# The press brings its own Winter scenery. Keep it out of the field-only check.
+	var Press = load("res://game/campaign/winter_press.gd")
+	var bar = Press.new()
 	root.add_child(bar)
 	if t.check(bar.setup(f,true,{},true) and bar._pad_left>0,"mapped Winter press has paper to clear"):
 		for jar: Vector2 in Press.JARS:

@@ -4,7 +4,7 @@
     blender ... --python scripts/blender/proprietor.py -- --render <dir> [--only head,body]
 
 Writes game/factory/boss/assets/:
-    proprietor_head.glb    cracked smiling sun mask + two-tier faceted crown (node SunCrown)
+    proprietor_head.glb    cracked sun mask, fluted clock case and faceted crown (node SunCrown)
     proprietor_body.glb    Torso (waist pivot) with furnace gears, bow tie, epaulettes; Coat (floor)
     proprietor_hand_r.glb  articulated gauntlet, thumb toward +X (rig RIGHT)
     proprietor_hand_l.glb  conducting hand, thumb toward -X (rig LEFT)
@@ -536,7 +536,7 @@ CRACK_BRANCHES = [
 
 def face_height(X, Y):
     r = np.sqrt(X * X + Y * Y) / RF
-    z = 0.05 + 0.40 * np.clip(1 - r * r, 0, None) ** 0.6
+    z = 0.05 + 0.62 * np.clip(1 - r * r, 0, None) ** 0.6
     dark = np.zeros_like(X)
     z += 0.035 * _gauss(X, Y, 0, 0.62, 0.5, 0.26)
     for s in (-1, 1):
@@ -633,6 +633,40 @@ def surface_ribbon(M, tree, path, half_widths, lift, mat, normal=(0, 0, 1)):
     M.grid(rows, mat)
 
 
+def build_clock_case(face):
+    """A twelve-panel watch case behind the mask. Keep the relief in one
+    moving part so the halo can still turn independently of the face."""
+    # Cast shoulders either side of a narrow shadow line, rolling down into
+    # the domed back. The brass ribs run along meridians of this same arc.
+    profile = [(1.40, -0.14), (1.43, -0.23), (1.43, -0.31), (1.38, -0.36),
+               (1.37, -0.41), (1.42, -0.44), (1.42, -0.49), (1.38, -0.52)]
+    arc = [(1.38 * cos(t), -0.52 - 1.01 * sin(t)) for t in np.linspace(0, 1.16, 12)]
+    bands = ["PR_Bronze", "PR_Gold", "PR_Bronze", "PR_Shadow", "PR_Bronze",
+             "PR_Gold", "PR_Bronze"]
+    face.lathe(profile + arc[1:] + [(0.48, -1.46), (0.07, -1.46)], 72, "PR_Bronze",
+               axis="z", mat_fn=lambda i, j: bands[j] if j < len(bands) else
+               ("PR_Shadow" if i % 6 in (0, 5) else "PR_Bronze"))
+    for hour in range(12):
+        angle = tau * hour / 12
+        radial = V(cos(angle), sin(angle))
+        face.tube([radial * r + V(0, 0, z) for r, z in arc], 0.047, "PR_Gold", sides=6)
+        # Each chapter has a stud in its centre set into a dark bezel.
+        a = angle + pi / 12
+        normal = V(cos(a), sin(a), -0.54).normalized()
+        seat = V(cos(a) * arc[4][0], sin(a) * arc[4][0], arc[4][1])
+        face.dome(seat, normal, 0.118, 0.054, "PR_Shadow", 12, 3)
+        face.dome(seat + normal * 0.03, normal, 0.081, 0.058, "PR_Gold", 10, 3)
+    # Winding socket, with a dark square recess instead of a painted centre.
+    face.lathe([(0.66, -1.36), (0.65, -1.45), (0.61, -1.50), (0.52, -1.51),
+                (0.48, -1.47), (0.39, -1.49), (0.37, -1.58), (0.32, -1.61),
+                (0.12, -1.61)], 48, "PR_Gold", axis="z",
+               mat_fn=lambda i, j: "PR_Shadow" if j in (3, 4) else "PR_Gold")
+    face.lathe([(0.26, -1.58), (0.26, -1.69), (0.17, -1.69), (0.17, -1.54)],
+               4, "PR_Bronze", axis="z", start=pi / 4, flat=True,
+               mat_fn=lambda i, j: "PR_Gold" if j == 1 else "PR_Shadow")
+    face.dome((0, 0, -1.53), (0, 0, -1), 0.21, 0.01, "PR_Shadow", 12, 2)
+
+
 def build_head():
     make_material("PR_Mask", "CD8B34", 0.65, 0.46, spec=0.33)
     face = Mesh()
@@ -655,10 +689,10 @@ def build_head():
         top = 0.013 if k == 0 else 0.008
         widths = [top * (0.35 + 0.65 * sin(pi * min(1.0, (i + 1) / n)) ** 0.3) for i in range(n)]
         surface_ribbon(face, tree, path, widths, 0.004, "PR_Crack")
-    # Bezel: a heavy cast rim with two beads, closed by a domed back plate.
+    # Bezel: a heavy cast rim with two beads around the case.
     bezel = [(1.13, -0.02), (1.135, 0.14), (1.17, 0.22), (1.22, 0.27), (1.28, 0.287), (1.33, 0.27),
              (1.36, 0.232), (1.385, 0.238), (1.41, 0.252), (1.44, 0.232), (1.47, 0.17), (1.49, 0.07),
-             (1.495, -0.08), (1.47, -0.15), (1.36, -0.19), (1.0, -0.21), (0.5, -0.24), (0.0, -0.25)]
+             (1.495, -0.08), (1.47, -0.15), (1.36, -0.19)]
 
     def bezel_mat(i, j):
         return "PR_Bronze" if j in (5, 6, 9, 10) or j >= 13 else "PR_Gold"
@@ -668,33 +702,28 @@ def build_head():
         a = tau * k / 24 + tau / 48
         face.dome((cos(a) * 1.455, sin(a) * 1.455, 0.2), (0.3 * cos(a), 0.3 * sin(a), 1), 0.035, 0.03,
                   "PR_Gold", segs=10, rings=3)
-    # Radial cast ribs and a key socket on the reverse of the mask.
-    face.lathe([(0.11, -0.24), (0.15, -0.36), (0.29, -0.36), (0.41, -0.23)], 12,
-               "PR_Shadow", axis="z", flat=True, mat_fn=lambda i, j: "PR_Brass" if j == 1 else "PR_Shadow")
-    for k in range(16):
-        a = tau * k / 16
-        d = V(cos(a), sin(a))
-        face.spike(d * 0.31 - V(0, 0, 0.245), d, V(0, 0, -1),
-                   0.99 if k % 2 else 0.7, 0.12, 0.09, 0.07, "PR_Brass")
+    build_clock_case(face)
     head = face.to_object("SunFace", sharp=48)
-    # Crown: three tiers of faceted rays behind the bezel.
+    # Splay the rays into three planes. Shorten the lower fan where it
+    # sweeps over the collar and epaulettes when the head looks down.
     crown = Mesh()
     for k in range(16):
         a = pi / 2 + tau * k / 16
         bottom = abs(((a - 1.5 * pi + pi) % tau) - pi) < radians(52)
-        length = (3.55 if k % 4 == 0 else 3.05) * (0.64 if bottom else 1.0)
-        crown.spike(V(cos(a), sin(a), 0) * 1.3 + V(0, 0, -0.02), V(cos(a), sin(a), 0), V(0, 0, 1),
+        length = (3.55 if k % 4 == 0 else 3.05) if not bottom else 1.69 + 0.53 * abs(cos(a))
+        crown.spike(V(cos(a), sin(a), 0) * 1.3 + V(0, 0, -0.02), V(cos(a), sin(a), 0.16), V(0, 0, 1),
                     length - 1.3, 0.26, 0.15, 0.08, "PR_Gold")
     for k in range(16):
         a = pi / 2 + tau * (k + 0.5) / 16
         bottom = abs(((a - 1.5 * pi + pi) % tau) - pi) < radians(52)
-        length = 2.45 * (0.72 if bottom else 1.0)
-        crown.spike(V(cos(a), sin(a), 0) * 1.3 + V(0, 0, -0.15), V(cos(a), sin(a), 0), V(0, 0, 1),
+        length = 1.72 if bottom else 2.45
+        crown.spike(V(cos(a), sin(a), 0) * 1.3 + V(0, 0, -0.15), V(cos(a), sin(a), -0.32), V(0, 0, 1),
                     length - 1.3, 0.2, 0.11, 0.06, "PR_Bronze")
     for k in range(32):
         a = pi / 2 + tau * (k + 0.25) / 32
-        crown.spike(V(cos(a), sin(a), 0) * 1.3 + V(0, 0, -0.25), V(cos(a), sin(a), 0), V(0, 0, 1),
-                    1.98 - 1.3 + (0.12 if k % 2 else 0.0), 0.11, 0.06, 0.04, "PR_Shadow")
+        length = 1.68 if sin(a) < -0.65 else 1.98 + (0.12 if k % 2 else 0.0)
+        crown.spike(V(cos(a), sin(a), 0) * 1.3 + V(0, 0, -0.25), V(cos(a), sin(a), -0.7), V(0, 0, 1),
+                    length - 1.3, 0.11, 0.06, 0.04, "PR_Shadow")
     crown.to_object("SunCrown", parent=head)
     return "proprietor_head"
 

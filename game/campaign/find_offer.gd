@@ -26,6 +26,8 @@ func dismiss() -> void:
 func _offer(kit: Kit) -> int:
 	if kit.level("find"):
 		return USE
+	if kit.collection:
+		return BUY
 	if not kit.level("vacuum"):
 		return 0
 	var price := kit.price("find")
@@ -66,6 +68,8 @@ func hint(kit: Kit, left: int, at_counter := false) -> String:
 		return ""
 	if _active == USE:
 		return "F  ·  Mark remaining paper"
+	if kit.collection:
+		return "B  ·  Unlock Find for 1 SP in the skill tree"
 	if _active == SELL and at_counter:
 		return "E  ·  Sell, then Find %s" % P.money(kit.price("find"))
 	var prompt := "B  ·  Find %s in Skills" if _active == BUY else "Sell first  ·  Find %s"

@@ -153,5 +153,5 @@ func _run() -> void:
 	if is_instance_valid(g):
 		g.free()
 	await process_frame
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)

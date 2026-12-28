@@ -49,11 +49,10 @@ static func _paintings(h, pilot, read_key := false) -> bool:
 		if id==1 and not h.expect(g.link.goal()=="Pick up the last portrait: Winter Garden"
 				and g.link.guidance().is_normalized(),"one picture still on the floor"):
 			return false
-		if read_key and id==1:
-			if not h.expect((g.hunt.found & 2)!=0 and g.hunt.placed==0, "Room 101 carried before any placement"):
-				return false
-			if not await _key_note(h,g,false):
-				return false
+		# Picking up the bulldog first must leave the guest's clue on the floor.
+		# It changes as soon as we carry the middle portrait, before hanging it.
+		if read_key and id in [2,1] and not await _key_note(h,g,id==2):
+			return false
 	# Look at the same door with all frames carried. The next task changes
 	# but E must still leave the player in control until all three are hung.
 	if not await _door(h,pilot,g.doors.forward):
@@ -87,26 +86,55 @@ static func _paintings(h, pilot, read_key := false) -> bool:
 	return true
 
 
+static func _no_count_banner(g) -> bool:
+	var notice: String = g.notice if g.notice_time>0.0 else ""
+	var toast: String = g.hud.toasts.words if g.hud.notice_panel.is_visible_in_tree() else ""
+	for text: String in [notice,toast]:
+		if text==g.hunt.progress() or "/3" in text:
+			return false
+	return true
+
+
 static func _key_note(h, g, on_floor: bool) -> bool:
-	var wallet: int = g.journey.kit.cash
+	var guest_on_floor: bool = (g.hunt.found & (1<<1))==0
+	if not h.expect(guest_on_floor==on_floor, "Room 101 portrait is in the expected place"):
+		return false
+	var kit = g.journey.kit
+	var rewards := [kit.cash,kit.capacity(),kit.count,kit.pending()]
 	var before: Dictionary = g.hunt.snapshot()
 	await h.tap(KEY_I)
-	if not h.expect(g.finds.current!=null and not g.playing,"inspect the earned guest key"):
+	var card = g.finds.current
+	if not h.expect(card!=null and not g.playing,"inspect the earned guest key"):
 		return false
-	var paid := false
-	var located := false
-	var location := "on the Ballroom floor." if on_floor else "in the east gallery."
-	for child in g.finds.current.panel.get_children():
-		if child is Label:
-			if child.text == "Tip already paid":
-				paid = true
-			if child.text.ends_with(location):
-				located = (child.get_visible_line_count()==child.get_line_count()
-					and child.get_line_count()*child.get_line_height()<=105 and child.size.y<=105.1)
+	var title := ""
+	var receipt: Label
+	for child in card.panel.get_children():
+		if child is Label and child.is_visible_in_tree():
+			match child.theme_type_variation:
+				&"Display": title = child.text
+				&"Heading": receipt = child
+	if not h.expect(title=="Room 101" and receipt!=null and receipt.text=="Tip already paid",
+			"Room 101 shows the paid tip on reinspection"):
+		return false
+	var body: Label = card.body
+	var clue := ("Look for his portrait on the Ballroom floor." if on_floor
+			else "His portrait belongs in the east gallery.")
+	if not h.expect(body!=null and body.is_visible_in_tree() and body.visible_ratio==1.0
+			and body.text.ends_with(clue) and body.text.count("portrait")==1, "Room 101 clue: " + clue):
+		return false
+	# Measure the space on the current card, including any wrapped lines.
+	var lines := body.get_line_count()
+	if not h.expect(lines>0 and body.get_visible_line_count()==lines and lines*body.get_line_height()<=body.size.y
+			and receipt.get_rect().end.y<=body.position.y and body.get_rect().end.y<=card.button.position.y
+			and Rect2(Vector2.ZERO,card.panel.size).encloses(body.get_rect()),
+			"Room 101 clue fits between receipt and Continue (%d/%d lines visible)" % [body.get_visible_line_count(),lines]):
+		return false
 	await h.tap(KEY_ENTER)
-	return h.expect(g.playing and g.finds.current==null and g.journey.kit.cash==wallet and paid and located
-			and g.hunt.snapshot()==before and (g.notice_time<=0 or g.notice!=g.hunt.progress()),
-			"key clue follows the portrait without another reward or count banner")
+	if not h.expect(g.playing and g.finds.current==null and g.hunt.snapshot()==before
+			and [kit.cash,kit.capacity(),kit.count,kit.pending()]==rewards,
+			"Enter resumes without changing portraits, cash, bag slots or paper"):
+		return false
+	return h.expect(_no_count_banner(g),"no repeated portrait count after reading the key")
 
 
 static func run_gallery(h: Route.Pilot, read_key := false) -> bool:
@@ -138,7 +166,8 @@ static func run_gallery(h: Route.Pilot, read_key := false) -> bool:
 			and j.current == 2, "100% paper alone cannot open Winter Garden"):
 		return false
 	if not h.expect(g.link.prompt().is_empty() and g.link.goal()=="Pick up a portrait · 0/3 found"
-			and g.link.guidance().is_normalized() and (g.notice_time<=0.0 or g.notice!=g.hunt.progress()),
+			and g.hud.objective_label.is_visible_in_tree() and g.hud.objective_label.text==g.link.goal()
+			and g.link.guidance().is_normalized() and _no_count_banner(g),
 			"locked plaque shows count once with a floor clue and compass"):
 		return false
 	print("CONNECTED forward E correctly blocked at 1M with no paintings")

@@ -101,7 +101,7 @@ func damage() -> float:
 
 
 func poise() -> float:
-	return float(spec().poise) * lerpf(1.0, CHARGE_POISE, charge)
+	return minf(12.0,float(spec().poise)*0.60) * lerpf(1.0, CHARGE_POISE, charge)
 
 
 ## Wind-up, cut and settle, each 0..1, for the body to follow.

@@ -54,7 +54,7 @@ func greet(ledger: Ledger) -> bool:
 	return true
 
 
-func update(delta: float, show_subtitles: bool, photo_busy: bool, fan_active: bool, report := false) -> bool:
+func update(delta: float, show_subtitles: bool, fan_active: bool, report := false) -> bool:
 	if _room != _current_ledger_room():
 		_room = _current_ledger_room()
 		_cleaner.set_room_key("after_hours" if _room > 0 else "lobby")
@@ -64,7 +64,7 @@ func update(delta: float, show_subtitles: bool, photo_busy: bool, fan_active: bo
 	if _cleaner.active:
 		pace.observe(delta,_busy())
 	_narrator.story_tick(delta)
-	if report or photo_busy:
+	if report:
 		_cleaner.drop_reaction()
 	if report:
 		_cleaner.story_tick(delta)
@@ -72,7 +72,7 @@ func update(delta: float, show_subtitles: bool, photo_busy: bool, fan_active: bo
 		_gallery.update(delta, speaker.playing or _cleaner.story_left > 0.0 or _narrator.blocks_cleaner())
 	if _subtitles:
 		_subtitles.update_voices(show_subtitles, _cleaner, _narrator, _gallery)
-	if not photo_busy and not report:
+	if not report:
 		var busy := _gallery != null and _gallery.blocks_voice()
 		_narrator.update(delta, speaker.playing or busy or not pace.guidance(), _cleaner.pending_id != &"")
 		_cleaner.update(delta, _narrator.blocks_cleaner() or busy)

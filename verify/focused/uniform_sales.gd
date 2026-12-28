@@ -103,12 +103,12 @@ func _sell(n: int) -> bool:
 		return false
 	var before := j.kit.cash
 	var preview := j.kit.pending()
-	var label: String = g.hud.pending_label.text
+	var label: String = g.link.prompt()
 	await _tap(KEY_E)
 	var paid := j.kit.cash-before
 	print("SALE low=",low," motor=",j.kit.level("motor")," serviced=",j.kit.serviced," capacity=",j.kit.capacity(),
 		" scraps=",n," preview=",preview," paid=",paid," carry=",j.kit.carry," label=",label)
-	t.check(preview==n and label=="+$%s pending"%g.num(n),"HUD previews whole lot")
+	t.check(preview==n and label.begins_with("E  Unload"),"the counter offers the sale")
 	t.check(paid==n and not j.kit.carry,"actual cash delta for "+str(n))
 	sold += n
 	await _tap(KEY_E)
@@ -181,5 +181,5 @@ func _sales() -> void:
 	ship.free()
 	if current_scene:
 		current_scene.queue_free()
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)

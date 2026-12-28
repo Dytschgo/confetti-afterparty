@@ -23,7 +23,7 @@ func _credit_case() -> void:
 	ship.free()
 	if current_scene:
 		current_scene.queue_free()
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)
 
 func _prefix() -> bool:
@@ -73,24 +73,15 @@ func _cross_and_ship() -> bool:
 		return false
 	if not g.link.checkpoint() or not await _resume_venue() or not _five(0,600017,PRE,"reconciliation and cold read do not re-credit"):
 		return false
-	if not await _chute(1) or not await _choose(g.pages.port,"DonateCargo"):
+	# One short, as an older save can have it.
+	if not await _chute(1):
 		return false
-	var slider = g.pages.port.find_child("DonationAmount",true,false)
-	await _tap(KEY_TAB)
-	await _tap(KEY_TAB)
-	await _tap(KEY_LEFT)
-	if not t.check(slider and root.gui_get_focus_owner()==slider and slider.value==499999,"one short of shipment") \
-			or not await _choose(g.pages.port,"ConfirmDonation"):
-		return false
+	g.link.action("donate",499999)
 	if not _five(499999,100018,PRE,"no payment for first gift") or not await _resume_venue() \
 			or not _five(499999,100018,PRE,"partial ship and balance restored") or not await _chute(1):
 		return false
-	# The real slider caps at one. Send an intentionally oversized request to its
-	# guarded gameplay receiver while still at the east counter in freight mode.
+	# The one button gives what is missing. An oversized request after it does nothing.
 	if not await _choose(g.pages.port,"DonateCargo"):
-		return false
-	slider = g.pages.port.find_child("DonationAmount",true,false)
-	if not t.check(slider and slider.max_value==1,"confirmation caps the final gift at one"):
 		return false
 	g.link.action("donate",100018)
 	if not _five(500000,100017,PRE,"only one accepted, one launch, $200,034 retained") \

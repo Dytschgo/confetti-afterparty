@@ -57,8 +57,8 @@ func _journey() -> Journey:
 	j.visited = 2047
 	j.kit.cash = 475000000
 	for item: Array in [["vacuum",1],["motor",11],["bag",13],["pull",4]]:
-		for i: int in item[1]:
-			j.kit.buy(item[0])
+		while j.kit.level(item[0]) < item[1] and j.kit.buy(item[0]):
+			pass
 	hotel.settings["low_graphics"] = opts.has("low")
 	hotel.settings["reduce_motion"] = opts.has("calm")
 	j._select(8)

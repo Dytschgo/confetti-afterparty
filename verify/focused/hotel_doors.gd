@@ -6,9 +6,6 @@ const Doors = preload("res://game/campaign/hotel_doors.gd")
 
 func run() -> void:
 	t = Fixture.new("hotel-doors")
-	root.add_child(game.finds)
-	game.camera = Camera3D.new()
-	root.add_child(game.camera)
 	for low: bool in [false, true]:
 		var path := t.work_dir("low" if low else "normal")
 		game.ledger = Ledger.new()
@@ -57,9 +54,6 @@ func run() -> void:
 			doors.set_low(true)
 			t.check(doors.forward._leaf.position == Vector3.ZERO and doors.forward.unlocked, "switch to Low without blocking exit")
 			venue.free()
-	game.camera.free()
-	game.free()
-	t.finish(self)
 
 func clear_doors(field: Field, doors: Doors) -> bool:
 	for door: Door in [doors.forward, doors.back]:

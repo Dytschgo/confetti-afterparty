@@ -20,7 +20,7 @@ func _kit(motor: int, wide: int, speed: int, walk: int) -> RefCounted:
 	var kit = Journey.Kit.new(true)
 	kit.cash = 2000000000
 	for item: Array in [["vacuum",1],["motor",motor],["bag",13],["wide",wide],["speed",speed],["walk",walk],["reach",3],["sprint",mini(walk,4)]]:
-		for i in item[1]:
+		while kit.level(item[0]) < item[1]:
 			if not kit.buy(item[0]):
 				break
 	return kit
@@ -32,7 +32,7 @@ func _run() -> void:
 		var fast := _time(_kit(11,9,9,9),false)
 		var plain := _time(_kit(10,6,6,6),false)
 		print("PACE neon without encores: %.1f and %.1f minutes" % [fast/60.0,plain/60.0])
-		quit()
+		quit(1 if t.failures else 0)
 		return
 	var fast2 := _time(_kit(11,9,9,9),true)
 	var plain2 := _time(_kit(10,6,6,6),true)
@@ -46,6 +46,8 @@ func _time(kit, encores: bool) -> float:
 		return 0.0
 	if not encores:
 		field.land_all()
+	# This walker needs the real show clock without building the room.
+	var orphans := Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)
 	var show := Show.new()
 	var eye := Vector3(8.8,1.64,8.6)
 	var yaw := 0.0
@@ -115,6 +117,8 @@ func _time(kit, encores: bool) -> float:
 					skip[_tile(to)] = clock
 					fruitless = 0.0
 	show.free()
+	t.check(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT) == orphans,
+			"the timing-only show leaves no orphan nodes")
 	print("  radius %.2f, %d a pull, every %.2f s, walk %.1f m/s, sprint %.1f m/s, reach %.1f" % [kit.sweep_radius(),kit.power(24),kit.cadence(),kit.walk_mps(),kit.sprint_mps(),4.5+kit.direct_bonus()])
 	print("  %s %s" % ["; ".join(log),"end %.0f s, %.0f s with nothing to sweep" % [clock,idle]])
 	return clock

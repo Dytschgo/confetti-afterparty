@@ -36,6 +36,7 @@ const Controls = preload("res://game/controls.gd")
 const Options = preload("res://game/options.gd")
 const Arena = preload("res://game/factory/boss/boss_arena.gd")
 const Rig = preload("res://game/factory/boss/proprietor_duelist.gd")
+const Director = preload("res://game/factory/boss/proprietor_director.gd")
 const Attacks = preload("res://game/factory/boss/boss_projectiles.gd")
 const LookMotion = preload("res://game/look_motion.gd")
 const Hud = preload("res://game/factory/boss/boss_hud.gd")
@@ -45,6 +46,7 @@ const Cleaner = preload("res://game/factory/boss/cleaner_rig.gd")
 const CurtainCallScene = preload("res://game/curtain_call/curtain_call.tscn")
 const CurtainCall = preload("res://game/curtain_call/curtain_call.gd")
 const UltraMgr = preload("res://game/factory/boss/boss_ultra_manager.gd")
+const Build = preload("res://game/campaign/boss_build.gd")
 
 const Melee = preload("res://game/factory/boss/boss_melee.gd")
 const Ending = preload("res://game/factory/boss/boss_ending.gd")
@@ -87,11 +89,12 @@ const SPRINT_RESUME := 20.0
 ## A weighty roll in any of eight directions: 0.44 s of travel, untouchable for
 ## the first 0.30 s, then feet-planted recovery. A jump cancels the recovery.
 ## With no direction held Nick hops back instead: cheaper, shorter, less safe.
-const DODGE_COST := 22.0
+const DODGE_COST := 20.0
+const DODGE_BUFFER := 0.15
 const DODGE_TIME := 0.44
 const DODGE_RECOVERY := 0.16
 const DODGE_TOTAL := DODGE_TIME + DODGE_RECOVERY
-const DODGE_IFRAMES := 0.30
+const DODGE_IFRAMES := 0.40
 const DODGE_SPEED := 11.2
 const BACKSTEP_COST := 12.0
 const BACKSTEP_TIME := 0.30
@@ -119,8 +122,8 @@ const BRAKING := 20.0
 const AIR_CONTROL := 12.0
 const STRAFE_SPEED := 4.5
 const TURN_RATE := 8.0
-## Space jump: ~1.88 m apex and ~0.80 s in the air, limited air control. Above
-## Attacks.GROUND_CLEAR (0.72 m, about 0.63 s of the arc) Nick's boots clear
+## Space jump: ~1.09 m apex and ~0.56 s in the air, limited air control. Above
+## Attacks.GROUND_CLEAR (0.45 m, about 0.42 s of the arc) Nick's boots clear
 ## every shockwave ring and tidal crest. It costs a little stamina but never
 ## needs any, so a shockwave can always be jumped.
 const JUMP_SPEED := 7.8
@@ -129,7 +132,8 @@ const JUMP_COST := 10.0
 ## A Space press during a roll's travel or a hit-stun jumps as soon as it can.
 const JUMP_BUFFER := 0.2
 
-const HIT_GRACE := 0.22
+## One mistake should never cascade into several hits while Nick is stunned.
+const HIT_GRACE := 0.90
 const HIT_STUN := 0.40
 const KNOCKBACK_SPEED := 10.0
 ## The heaviest blows put Nick on his back. He cannot be hit until he is up.
@@ -196,10 +200,13 @@ const FLASK_HEAL_AT := 0.72
 
 ## Poise: 100 points of stagger damage break the Proprietor to his knees.
 const POISE_MAX := 100.0
-## Each time he has knelt he is harder to bring down again.
-const POISE_HARDER := 25.0
-const POISE_REGEN := 6.0
-const POISE_REGEN_DELAY := 9.0
+const POISE_RESIST := 1.6
+const POISE_REGEN := 3.0
+const POISE_REGEN_DELAY := 5.0
+var _resist := 0.0
+var _director := Director.new()
+var _seen_actions := Vector3i.ZERO
+var _collision_view: Control
 const STAGGER_TIME := 3.4
 const STAGGER_MULT := 1.2
 ## Overpressure Riposte: attack (or E) within reach of the kneeling Proprietor.
@@ -216,8 +223,10 @@ const RIPOSTE_TEAR := 0.98
 
 ## In this fight an Ultra is one earned blow: over quickly, and worth a few
 ## good swings instead of half his life.
-const ULTRA_RATE := 2.2
-const ULTRA_SHARE := 0.5
+const ULTRA_RATE := Build.RATE
+const ULTRA_SHARE := 0.68
+const ULTRA_GAIN := 1.12
+const CHRONO_RATE := 0.35
 ## Like every skill in the hotel it rests half a minute at least. The charge
 ## waits one good blow below full until then.
 const ULTRA_REST := 30.0
@@ -243,21 +252,13 @@ const VICTORY_SLOW_TIME := 1.1
 const DEFEAT_MENU_DELAY := 2.8
 const SPAWN := Vector3(0, 0, 12.5)
 
-## He fights on foot. Pace of a stalk, of circling and of closing in.
-const BOSS_RING := 21.0
-const BOSS_WALK := 2.3
-const BOSS_CIRCLE := 1.7
-const BOSS_RUN := 5.6
-const BOSS_CHARGE := 9.5
 ## Two bodies cannot share this much ground.
 const BOSS_CLEARANCE := 1.6
 ## How fast he turns: on guard, and while a blow is drawn back.
 const BOSS_TURN := 1.9
 ## He steps round once Nick is this far off his nose (32 degrees).
 const BOSS_PIVOT_FROM := 0.56
-## How long he keeps a held blow back. Always the same, so it can be learned.
-const HELD_BLOW := 0.42
-const BOSS_AIM_TURN := [2.7, 3.0]
+const BOSS_AIM_TURN := 2.4
 
 ## Public tuning constants retained for arena hosts and scripted demos.
 const FOV := BossCameraRig.FOV
@@ -307,8 +308,6 @@ var help := {}
 var crown_waits := false
 ## The player's stored settings, shown by the shared card.
 var settings: Dictionary = {}
-## The hall the menus offer to go back to. Empty without one.
-var last_hall := ""
 ## The Works can be opened again from here: for more paper, or the Help Stand.
 var from_works := false
 var _effects_volume := 1.0
@@ -323,6 +322,8 @@ var staged := false
 ## Metres. The Proprietor is over four metres tall.
 const SHADOW_FROM := 0.35
 var _build_jobs: Array[Callable] = []
+var _asset_job := -1
+var _prepared_assets: Array[Resource] = []
 var _exited := false
 var _rng := RandomNumberGenerator.new()
 var _arena: Arena
@@ -344,6 +345,11 @@ var _ultra_rest := 0.0
 var _ultra_list: Array[String] = UltraMgr.ids()
 var _ultra_index := 0
 var _ultra_slow := false
+var _campaign_belt: RefCounted
+var _journey: RefCounted
+var _loadout := Build.new()
+var _ticket_fraction := 0
+var _regen := STAMINA_REGEN
 
 ## This attempt began at the second half.
 var _half := false
@@ -366,27 +372,12 @@ var _poise_idle := 0.0
 var _stagger := 0.0
 var _stagger_riposted := false
 var _ai_cooldown := 0.0
-## How long Nick has kept out of reach. He does not let that go on.
-var _far_time := 0.0
-var _last_attack: StringName = &""
-var _last_combo := ""
 ## Where Nick's blade was a frame ago.
 var _blade_was: Array = []
-var _attacks_since_tidal := 0
 var _combo_queue: Array[Dictionary] = []
-## Which side of him Nick got away to, and how often in a row.
-var _flank := 0.0
-## Seconds Nick has spent at his hip or behind him.
-var _hugged := 0.0
-var _flanked := 0
-## The first blows of his last two strings.
-var _openers: Array[StringName] = []
 var _boss_vel := Vector3.ZERO
 var _boss_was := Vector3.ZERO
 var _circle := 1.0
-## Running Nick down before the next blow, and for how long already.
-var _chasing := false
-var _chase := 0.0
 var _pivot_time := 0.0
 var _pivot_length := 0.4
 var _pivot_by := 0.0
@@ -548,6 +539,9 @@ var _fight_time := 0.0
 var _flasks_used := 0
 var _damage_taken := 0.0
 var _damage_dealt := 0.0
+var _ultra_damage := 0.0
+## What did how much of it, for the last page: blade, gun, riposte or an Ultra.
+var _tally := {}
 var _bursts := 0
 var _finales := 0
 var _ripostes := 0
@@ -583,10 +577,25 @@ func configure(confetti_ammo: int, low_graphics: bool, reduced_motion: bool) -> 
 ## The Ultras this fight offers, in switching order. Without a campaign belt
 ## (quick launch) all six stay available.
 func set_ultras(ids: Array[String]) -> void:
-	if ids.is_empty():
+	if _campaign_belt:
 		return
 	_ultra_list = ids.duplicate()
 	_ultra_index = 0
+
+## Read the campaign before staging assets, then again only at a new attempt.
+## Changing keys at the bench cannot change a cast already in flight.
+func bring_belt(belt: RefCounted, journey: RefCounted = null) -> void:
+	if _built:
+		return
+	_campaign_belt = belt
+	_journey = journey
+	_read_belt()
+
+func _read_belt() -> void:
+	_loadout = Build.new(_campaign_belt)
+	_ultra_list = _loadout.ultras
+	_ultra_index = 0
+	_regen = STAMINA_REGEN * _loadout.stamina_multiplier
 
 ## Legacy single level for every boss sound, including zero.
 func set_effects_volume(value: float) -> void:
@@ -633,6 +642,8 @@ func get_state() -> Dictionary:
 		"boss_hp": _boss_hp,
 		"boss_max_hp": BOSS_MAX_HP,
 		"phase": _phase,
+		"pressure": Director.pressure(_boss_hp / BOSS_MAX_HP),
+		"follow_up": not _combo_queue.is_empty(),
 		"player_hp": _player_hp,
 		"player_max_hp": PLAYER_MAX_HP,
 		"stamina": _stamina,
@@ -701,7 +712,9 @@ func press_action(action: StringName) -> bool:
 		_queued = action
 		_queued_dir = _move_vector()
 		# The last thing asked for comes out of whatever he is caught in.
-		_queue_time = clampf(_free_in(action) + 0.15 + (BREATH / STAMINA_REGEN if _stamina <= 0.0 else 0.0), INPUT_QUEUE, 1.25)
+		_queue_time = clampf(_free_in(action) + 0.15 + (BREATH / _regen if _stamina <= 0.0 else 0.0), INPUT_QUEUE, 1.25)
+		if action == &"dodge":
+			_queue_time = DODGE_BUFFER
 	elif done:
 		_queued = &""
 	return done
@@ -718,7 +731,7 @@ func _breath() -> float:
 	var busy := _dodge_total
 	if _melee.busy():
 		busy = float(_melee.spec().windup) + float(_melee.spec().cut) + float(_melee.spec().recover) - _melee.time
-	return maxf(maxf(_stamina_wait, busy), 0.0) - minf(_stamina, 0.0) / STAMINA_REGEN
+	return maxf(maxf(_stamina_wait, busy), 0.0) - minf(_stamina, 0.0) / _regen
 
 func _mid_move() -> bool:
 	return _melee.busy() or _dodge_total > 0.0 or _hit_stun > 0.0 or _drink > 0.0 or _riposting or _casting > 0.0 \
@@ -802,6 +815,7 @@ func force_attack(kind: StringName, options := {}) -> void:
 	if _state != FIGHT:
 		return
 	_combo_queue.clear()
+	_director.interrupt()
 	_attacks.begin_attack(kind, _phase, _player.global_position, options)
 
 func retry() -> void:
@@ -829,22 +843,85 @@ func hud() -> Hud:
 
 func _ready() -> void:
 	_rng.seed = 1212
+	if staged:
+		_request_assets()
 	_build_jobs = [_build_arena, _build_proprietor, _build_projectiles, _build_player,
 		_build_weapon, _build_audio, _build_hud, _build_ending]
 	for id: String in _ultra_list:
 		_build_jobs.append(_build_ultra.bind(id))
-	# Draw the solid, fading and near-camera versions behind the blackout.
-	for frame: Array in [[0.2, 0.0], [0.45, 0.4], [0.7, 0.92], [0.85, 0.4], [-1.0, -1.0]]:
-		_build_jobs.append(_rehearse.bind(frame[0], frame[1]))
+	# The GPU only needs one cast at a time. Put it away before drawing
+	# the next one's solid, fading and near-camera versions. With an empty
+	# belt the wing and HUD still need their own pass.
+	var separate := staged and DisplayServer.get_name() != "headless" and not _ultra_list.is_empty()
+	for slot in (_ultra_list.size() if separate else 1):
+		var only := _ultra_list[slot] if separate else ""
+		for frame: Array in [[0.2, 0.0], [0.45, 0.4], [0.7, 0.92], [0.85, 0.4], [-1.0, -1.0]]:
+			_build_jobs.append(_rehearse.bind(frame[0], frame[1], only))
 	if not staged:
 		start_encounter()
+
+
+## Start disk reads before the arena is assembled. Keep strong references so
+## the ordinary loaders can reuse the resources during construction and play.
+func _request_assets() -> void:
+	var paths: Array[String] = []
+	# The dummy renderer cannot allocate meshes concurrently with the arena.
+	if DisplayServer.get_name() != "headless":
+		paths.append(Cleaner.AVATAR_PATH)
+		Hud.request_art(paths, _ultra_list + _loadout.passives)
+		# Usually already resident after the Works. Cold starts and direct
+		# arena launches can read these while the room is being assembled.
+		for id: String in _ultra_list:
+			var model: String = Build.Skills.CAST_MODELS.get(id, "")
+			if not model.is_empty() and not ResourceLoader.has_cached(model):
+				paths.append(model)
+	if _effects_volume > 0.0:
+		for cue: StringName in BossAudio.CUES:
+			if not BossAudio._cache.has(cue):
+				paths.append(BossAudio.SFX_DIR + String(cue) + ".wav")
+		for id: String in _ultra_list:
+			paths.append("res://assets/audio/skills/ultra_%s.wav" % id)
+	if _music_volume > 0.0:
+		for phase in [1, 2]:
+			paths.append(BossAudio.MUSIC_DIR + "boss_phase%d.ogg" % phase)
+			paths.append(BossAudio.STINGERS[phase])
+	if _voice_volume > 0.0:
+		for line: String in BossAudio.BANTER.data:
+			var folder: String = BossAudio.SPEAKERS[BossAudio.BANTER.data[line].speaker]
+			paths.append("res://assets/audio/%s/%s.mp3" % [folder,line])
+	if not paths.is_empty():
+		_asset_job = WorkerThreadPool.add_task(_read_assets.bind(paths, _prepared_assets), false, "Arena assets")
+
+
+## One reader owns the result until joined. Polling dozens of separate
+## requests while they finished left loader references at shutdown.
+## Only load resources here. The main thread builds and draws the scene.
+static func _read_assets(paths: Array[String], result: Array[Resource]) -> void:
+	for path in paths:
+		if ResourceLoader.exists(path):
+			var asset := ResourceLoader.load(path)
+			if asset:
+				result.append(asset)
+
+
+func _collect_assets(wait: bool) -> bool:
+	if _asset_job == -1:
+		return true
+	if not wait and not WorkerThreadPool.is_task_completed(_asset_job):
+		return false
+	WorkerThreadPool.wait_for_task_completion(_asset_job)
+	_asset_job = -1
+	return true
 
 ## The host advances one job per frame under the Valley's opaque blackout.
 ## Keep input, simulation, the HUD and all playback off until the checkpoint.
 func prepare_next() -> void:
-	if not _build_jobs.is_empty():
-		var job: Callable = _build_jobs.pop_front()
-		job.call()
+	if _build_jobs.is_empty():
+		return
+	if not _collect_assets(false) and _build_jobs.front() == _build_player:
+		return
+	var job: Callable = _build_jobs.pop_front()
+	job.call()
 
 func prepared() -> bool:
 	return _build_jobs.is_empty()
@@ -857,9 +934,16 @@ func _build_ending() -> void:
 	add_child(_ending)
 	_ending.prepare(_low)
 
-func _rehearse(share: float, fade: float) -> void:
+func _rehearse(share: float, fade: float, only: String) -> void:
+	_ultras.rehearse(share, fade, only)
+	if not only.is_empty() and only != _ultra_list.front():
+		return
 	_rig.rehearse_wings(fade)
-	_ultras.rehearse(share, fade)
+	if staged and DisplayServer.get_name() != "headless":
+		if share < 0.0:
+			_hud.rehearse_intro({})
+		elif not _hud.visible:
+			_hud.rehearse_intro(_hud_view())
 
 func _build_ultra(id: String) -> void:
 	_ultras.prepare(id, _reduced)
@@ -869,6 +953,7 @@ func start_encounter() -> void:
 	if _built:
 		return
 	# Direct launches and fast-forwarded finales can have no staging frames.
+	_collect_assets(true)
 	while not _build_jobs.is_empty():
 		prepare_next()
 	staged = false
@@ -878,6 +963,7 @@ func start_encounter() -> void:
 	_start_attempt(true)
 
 func _exit_tree() -> void:
+	_collect_assets(true)
 	_set_mouse_captured(false)
 	BossMeshes.clear_cache()
 	BossAudio.clear_cache()
@@ -890,6 +976,8 @@ func _build_arena() -> void:
 	_arena.name = "Arena"
 	_arena.low_graphics = _low
 	_arena.reduced_motion = _reduced
+	if staged:
+		_build_jobs = _arena.build_steps() + _build_jobs
 	add_child(_arena)
 
 func _build_proprietor() -> void:
@@ -905,6 +993,7 @@ func _build_projectiles() -> void:
 	_attacks.hurt_player = _hurt_from_attack
 	_attacks.rolling = func() -> bool: return _dodge_total > 0.0 and _iframes > 0.0
 	_attacks.boss_hit.connect(_on_boss_hit)
+	_attacks.cap_broken.connect(_cap_broken)
 	_attacks.cue.connect(_on_cue)
 	_attacks.attack_finished.connect(_on_attack_finished)
 	_attacks.ground_cleared.connect(_on_ground_cleared)
@@ -967,9 +1056,13 @@ func _build_hud() -> void:
 	_hud.reduced_motion = _reduced
 	_hud.hide()
 	add_child(_hud)
+	if staged or DisplayServer.get_name() != "headless":
+		Hud.prepare_art(_ultra_list, _loadout.passives)
 	_hud.menu_action.connect(_on_menu_action)
-	_hud.last_hall = last_hall
-	_hud.from_works = from_works
+	_hud.campaign = _journey if from_works else null
+	_hud.kit_enabled = _journey != null and _journey.collection
+	_hud.kit_changed.connect(_prepare_next_kit)
+	_hud.shop_cue.connect(_shop_sound)
 	_hud.setting_changed.connect(func(id: String, value: Variant) -> void:
 		settings[id] = value
 		setting_changed.emit(id, value))
@@ -1014,9 +1107,14 @@ func _spawn_rig() -> Rig:
 	r.name = "Proprietor"
 	r.low_graphics = _low
 	r.reduced_motion = _reduced
+	if staged:
+		var parts := r.build_steps()
+		parts.append(_large_shadows.bind(r))
+		_build_jobs = parts + _build_jobs
 	add_child(r)
 	r.on_step = _on_boss_step
-	_large_shadows(r)
+	if not staged:
+		_large_shadows(r)
 	return r
 
 ## Every part that casts a shadow is drawn twice more. Buttons, bolts and brass
@@ -1046,6 +1144,12 @@ func half_offered() -> bool:
 	return losses >= HALF_AFTER
 
 func _start_attempt(first: bool, half := false) -> void:
+	if _campaign_belt:
+		_read_belt()
+	_ticket_fraction = 0
+	_attacks.loadout = _loadout
+	_attacks.rift_stagger = _loadout.rift_stagger
+	_attacks.prism_bonus = 0.0
 	_half = half
 	_second_try = is_same(help.get("second_try"), true)
 	_second_try_used = false
@@ -1061,11 +1165,14 @@ func _start_attempt(first: bool, half := false) -> void:
 	_phase = 1
 	_poise = POISE_MAX
 	_poise_idle = 0.0
+	_resist = 0.0
+	_director = Director.new()
+	_seen_actions = Vector3i.ZERO
+	_pivot_time = 0.0
+	_circle = 1.0
+	_boss_was = Vector3.ZERO
 	_stagger = 0.0
 	_ai_cooldown = 0.0
-	_last_attack = &""
-	_last_combo = ""
-	_attacks_since_tidal = 0
 	_combo_queue.clear()
 	_boss_vel = Vector3.ZERO
 	_stance_time = 0.0
@@ -1104,6 +1211,7 @@ func _start_attempt(first: bool, half := false) -> void:
 	_ultra_charge = 0.0
 	_ultra_rest = 0.0
 	_ultra_slow = false
+	_early_time = 0.0
 	if _ultras != null:
 		_ultras.cancel()
 	# Each attempt starts from the campaign's confetti, never a drained reserve.
@@ -1139,6 +1247,8 @@ func _start_attempt(first: bool, half := false) -> void:
 	_flasks_used = 0
 	_damage_taken = 0.0
 	_damage_dealt = 0.0
+	_ultra_damage = 0.0
+	_tally = {}
 	_bursts = 0
 	_finales = 0
 	_ripostes = 0
@@ -1148,8 +1258,6 @@ func _start_attempt(first: bool, half := false) -> void:
 	# shape he likes.
 	_unfolded = _form_known and _gun_form
 	_gun_form = _form_known
-	_hugged = 0.0
-	_flanked = 0
 	_switching = 0.0
 	_shoved = 0.0
 	_staggers = 0
@@ -1166,9 +1274,14 @@ func _start_attempt(first: bool, half := false) -> void:
 		_attacks.rig = _rig
 		_arena.set_sunrise(0.0, true)
 		_arena.set_storm(1.0)
+	if _attacks.armor:
+		_attacks.armor.free()
+	_attacks.armor = Attacks.Armor.new()
+	add_child(_attacks.armor)
 	_rig.position = Vector3.ZERO
 	_rig.rotation.y = 0.0
 	_rig.set_pose(&"roar")
+	_attacks.armor.follow(_rig,false,0.0)
 	if _curtain_ok:
 		_curtain.reset_to_idle()
 	_hud.hide_menu()
@@ -1185,9 +1298,15 @@ func _start_attempt(first: bool, half := false) -> void:
 	var announced := first and _audio.announce(1)
 	if not announced:
 		_audio.play_music(1)
-	_audio.play(&"roar", -4.0, 0.9)
+	# A heavy footfall anchors the downbeat. Leave a little space before the
+	# voice so the roar and the opening chord each have their own attack.
+	if first:
+		_audio.play(&"boot", -4.0, 0.76)
+		_audio.later(0.22, &"roar", -2.0, 0.94)
+	else:
+		_audio.play(&"roar", -4.0, 0.9)
 	# The first word waits until the entrance has struck.
-	_audio.callout(&"boss_intro", 0.9 if announced else 0.0)
+	_audio.remark("boss_arrival" if first else ("nick_return" if _attempts%2==0 else "desk_return"),1.35 if announced else 0.45,true)
 	_set_mouse_captured(true)
 	_update_camera(0.0)
 	_update_cleaner(0.0)
@@ -1248,6 +1367,8 @@ func step(delta: float) -> void:
 				_enter_fight()
 		FIGHT:
 			_fight_time += delta
+			_loadout.tick(delta)
+			_regen = STAMINA_REGEN * _loadout.stamina_rate()
 		TRANSITION:
 			_fight_time += delta
 			if _state_time >= TRANSITION_TIME:
@@ -1279,7 +1400,10 @@ func step(delta: float) -> void:
 	_update_player(delta)
 	_update_cast(delta)
 	_update_ultra(delta)
-	_update_boss(delta * (0.35 if _ultra_slow else VICTORY_SLOW if _state == VICTORY and _state_time < VICTORY_SLOW_TIME and not _reduced else 1.0))
+	var boss_rate := CHRONO_RATE if _ultra_slow else 1.0
+	if _state == VICTORY and _state_time < VICTORY_SLOW_TIME and not _reduced:
+		boss_rate = VICTORY_SLOW
+	_update_boss(delta * boss_rate)
 	_update_camera(delta)
 	_update_facing(delta)
 	_update_cleaner(delta)
@@ -1290,7 +1414,9 @@ func step(delta: float) -> void:
 	_service_queue(delta)
 	_service_buffer(delta)
 	_service_trigger()
-	_attacks.step(delta, _player.global_position, _hop)
+	_attacks.step(delta, _player.global_position, _hop, boss_rate)
+	if _collision_view and _collision_view.visible:
+		_collision_view.queue_redraw()
 	_arena.step(delta)
 	_hud.update_view(_hud_view(), delta)
 
@@ -1376,7 +1502,10 @@ func _update_player(delta: float) -> void:
 	elif _stamina_wait > 0.0:
 		_stamina_wait -= delta
 	elif _dodge_total <= 0.0 and not _melee.busy():
-		_stamina = minf(STAMINA_MAX, _stamina + STAMINA_REGEN * delta)
+		# Start the five seconds when recovery can actually take place.
+		if _state == FIGHT and _stamina < STAMINA_MAX*0.25 and _loadout.trigger("overdrive"):
+			_regen = STAMINA_REGEN * _loadout.stamina_rate()
+		_stamina = minf(STAMINA_MAX, _stamina + _regen * delta)
 	if _drink > 0.0:
 		_drink -= delta
 		if not _drink_healed and FLASK_TIME - _drink >= FLASK_HEAL_AT:
@@ -1602,8 +1731,16 @@ func _update_boss(delta: float) -> void:
 	if _rig == null:
 		return
 	_rig.look_target = _cleaner.head_position() if _cleaner != null else _player.global_position + Vector3(0, 1.7, 0)
+	var finale := _state == FIGHT and Director.pressure(_boss_hp / BOSS_MAX_HP) == Director.Band.LAST_CHIME
+	_rig.last_chime = move_toward(_rig.last_chime, 1.0 if finale else 0.0, delta * 0.8)
+	if ai_enabled and _state == FIGHT and _stagger <= 0.0:
+		_observe(delta)
+	elif _stagger > 0.0 or _state != FIGHT:
+		_seen_actions = Vector3i(_swings, _bursts, _dodges)
 	if not _rig.is_shattered() and _stagger <= 0.0 and _state != TRANSITION and not _attacks.facing_locked():
 		var to_player := _player.global_position - _rig.global_position
+		if _attacks.stage == &"telegraph":
+			to_player += _attacks.aim_offset
 		_turn_boss(atan2(to_player.x, to_player.z), delta)
 	else:
 		_pivot_time = 0.0
@@ -1615,17 +1752,19 @@ func _update_boss(delta: float) -> void:
 			_stagger = 0.0
 			_rig.set_pose(&"idle")
 			_rig.core_pulse = false
-			_ai_cooldown = 0.18
+			_resist = POISE_RESIST
+			_ai_cooldown = 0.65
 	elif _state == FIGHT:
+		_resist = maxf(0.0,_resist-delta)
 		_poise_idle += delta
 		if _poise_idle > POISE_REGEN_DELAY:
 			_poise = minf(_poise_full(), _poise + POISE_REGEN * delta)
-	_hugged = _hugged + delta if _riposte_distance() < 3.2 and absf(_riposte_side()) > 0.9 else maxf(0.0, _hugged - delta * 2.0)
-	_far_time = _far_time + delta if _riposte_distance() > 7.0 else maxf(0.0, _far_time - delta * 3.0)
+	if _attacks.stage == &"recover" and not _combo_queue.is_empty() and not _director.can_follow(_combo_queue[0].kind):
+		_combo_queue.clear()
+		_attacks.finish_string()
 	_update_boss_motion(delta)
 	if ai_enabled and _state == FIGHT and _stagger <= 0.0 and not _attacks.is_busy():
 		_ai_cooldown -= delta
-		_chase = _chase + delta if _chasing else 0.0
 		if _ai_cooldown <= 0.0:
 			_next_attack()
 	_rig.step(delta)
@@ -1639,10 +1778,9 @@ func _turn_boss(desired: float, delta: float) -> void:
 		_pivot_time = 0.0
 		_rig.pivoting = _attacks.is_busy() and absf(off) > 0.25
 		# His feet are set before the blow comes: walking round him pays.
-		var rate := float(BOSS_AIM_TURN[_phase - 1]) * (0.8 if _attacks.settling() else 1.0) if _attacks.is_busy() else BOSS_TURN * 1.6
+		var rate := BOSS_AIM_TURN * (0.8 if _attacks.settling() else 1.0) if _attacks.is_busy() else BOSS_TURN * 1.6
 		if _attacks.attack in [&"cleave", &"backhand"]:
-			# Strolling into his armpit is no answer to a wide cut.
-			rate = 3.7
+			rate = 2.75
 		_rig.rotation.y = rotate_toward(_rig.rotation.y, desired, rate * delta)
 		return
 	if _pivot_time <= 0.0:
@@ -1663,28 +1801,17 @@ func _turn_boss(desired: float, delta: float) -> void:
 ## sword low when near. His moves carry him while they last.
 func _update_boss_motion(delta: float) -> void:
 	var before := _rig.position
-	var to := _player.global_position - _rig.position
-	to.y = 0.0
-	var gap := to.length()
-	var ahead := to / maxf(gap, 0.01)
 	var want := Vector3.ZERO
 	if _state == FIGHT and ai_enabled and _stagger <= 0.0 and not _rig.is_shattered() and not _attacks.is_busy():
 		_stance_time -= delta
 		if _stance_time <= 0.0:
-			_stance_time = _rng.randf_range(0.9, 1.8)
-			_circle = 1.0 if _rng.randf() < 0.5 else -1.0
-		if _chasing:
-			want = ahead * BOSS_CHARGE
-		elif gap > 9.0:
-			want = ahead * (BOSS_CHARGE if _far_time > 0.6 else BOSS_RUN)
-		elif gap > 4.6:
-			want = ahead * BOSS_WALK + ahead.cross(Vector3.UP) * _circle * BOSS_CIRCLE * 0.6
-		else:
-			want = ahead.cross(Vector3.UP) * _circle * BOSS_CIRCLE - ahead * (1.0 if gap < 2.6 else 0.0)
+			_stance_time = _director.rng.randf_range(0.95, 1.75)
+			_circle = 1.0 if _director.rng.randf() < 0.5 else -1.0
+		want = _director.footwork(_rig.position, _circle)
 	_boss_vel = _boss_vel.lerp(want, 1.0 - exp(-5.0 * delta))
 	var pos := _rig.position + _boss_vel * delta
 	pos.y = 0.0
-	_rig.position = pos.limit_length(BOSS_RING)
+	_rig.position = pos.limit_length(Arena.BOSS_RADIUS)
 	var speed := _boss_vel
 	if _attacks.is_move() and delta > 0.0:
 		# The feet follow the ground a blow really covered.
@@ -1692,129 +1819,50 @@ func _update_boss_motion(delta: float) -> void:
 	_boss_was = before
 	_rig.glide_velocity = Basis(Vector3.UP, _rig.rotation.y).inverse() * speed.limit_length(14.0)
 
+## Only the visible start of an action counts. During an attack, even a
+## very long wind-up or recovery, no new reactive answer can be reserved.
+func _observe(delta: float) -> void:
+	_director.stride = _attacks.armor.stride()
+	_director.glove = _attacks.armor.health[Attacks.Armor.GLOVE] > 0
+	_director.survey(_time, delta, _boss_hp / BOSS_MAX_HP, _phase == 2, _rig.global_position,
+			_rig.global_basis.z.normalized(), _player.global_position, _vel)
+	var now := Vector3i(_swings, _bursts, _dodges)
+	var action := &""
+	if _drink > 0.0:
+		action = &"drink"
+	elif _reloading:
+		action = &"reload"
+	elif _charging or _melee.charge > 0.12:
+		action = &"charge"
+	var back := now.z != _seen_actions.z and _dodge > 0.0 and _dodge_dir.dot(_director.ahead) > 0.70
+	var busy := _attacks.is_busy() or not _combo_queue.is_empty() or _hit_stun > 0.0 or _time < _director.sidestep_until
+	_director.observe(action, now.x != _seen_actions.x, now.y != _seen_actions.y, back, INF if busy else _ai_cooldown)
+	_seen_actions = now
+
+
 func _next_attack() -> void:
-	var to := _player.global_position - _rig.global_position
-	var gap := Vector2(to.x, to.z).length()
-	if not _combo_queue.is_empty() and gap > 7.0 and not _combo_queue[0].opts.has("close") and not StringName(_combo_queue[0].kind) in [&"thrust", &"leap", &"dash", Attacks.TIDAL]:
-		# Nick has left: the rest of the string would only cut the air.
+	var follow := not _combo_queue.is_empty()
+	if follow and not _director.can_follow(_combo_queue[0].kind):
 		_combo_queue.clear()
-	if _hugged > 0.5 and _last_attack != &"spin":
-		# No use finishing a string at someone who stands behind it.
-		_combo_queue.clear()
-	if _combo_queue.is_empty():
-		_combo_queue = _choose_combo()
-	if _combo_queue.is_empty():
+		_ai_cooldown = _director.rest()
 		return
-	# Some blows are only thrown once he has run Nick down.
-	_chasing = gap > float(_combo_queue[0].opts.get("close", 99.0))
-	if _chasing and _chase < 2.6:
-		return
-	if _chasing:
-		_chasing = false
-		_combo_queue.assign([_beat(&"leap", {"tempo": 0.85})])
+	if not follow:
+		_combo_queue = _director.plan()
+		if _combo_queue.is_empty():
+			if _time < _director.sidestep_until:
+				_ai_cooldown = 0.85
+				_stance_time = _ai_cooldown
+			elif not is_finite(_director.answer_at):
+				_ai_cooldown = 0.13
+			return
 	var beat: Dictionary = _combo_queue.pop_front()
-	_last_attack = beat.kind
-	_attacks_since_tidal = 0 if beat.kind == Attacks.TIDAL else _attacks_since_tidal + 1
-	var opts: Dictionary = beat.opts.duplicate()
+	var opts: Dictionary = beat.opts
 	opts.chained = not _combo_queue.is_empty()
-	if _phase == 2:
-		opts.tempo = float(opts.get("tempo", 1.0)) * 0.9
-	_boss_vel *= 0.3
+	opts.lead = _director.prediction(beat.kind)
+	_director.started(beat.kind, follow, opts.chime, opts.get("wake", false))
+	_boss_vel *= 0.20
 	_attacks.begin_attack(beat.kind, _phase, _player.global_position, opts)
 
-func _beat(kind: StringName, opts := {}) -> Dictionary:
-	return {"kind": kind, "opts": opts}
-
-## What he does next, from where Nick stands. The strings share their first
-## blows, so how long one runs has to be read from his body.
-func _choose_combo() -> Array[Dictionary]:
-	var to := _player.global_position - _rig.global_position
-	var dist := Vector2(to.x, to.z).length()
-	var side := absf(angle_difference(_rig.rotation.y, atan2(to.x, to.z)))
-	# Two rhythms to learn: at once, or held for one long breath.
-	var late := {"hold": HELD_BLOW}
-	var options: Array = []
-	if (_flanked >= 2 or _hugged > 0.5) and dist < 5.4:
-		# He learns the way round him too, and always has an answer to it.
-		_flanked = 0
-		_hugged = 0.0
-		var answers := {
-			"flank": [_beat(&"spin", {"tempo": 0.9}), _beat(&"cleave")],
-			"flank_away": [_beat(&"retreat"), _beat(&"thrust")],
-			"flank_glove": [_beat(&"claw", {"tempo": 1.15}), _beat(&"spin", {"tempo": 0.95})]}
-		answers.erase(_last_combo)
-		if dist > 3.2:
-			answers.erase("flank_glove")
-		_last_combo = answers.keys()[_rng.randi() % answers.size()]
-		var counter: Array[Dictionary] = []
-		counter.assign(answers[_last_combo])
-		_openers.append(StringName(counter[0].kind))
-		return counter
-	if _drink > 0.0 and dist > 3.5 and dist < 13.0:
-		# He sees the bottle.
-		options.append(["greed", 1.0, [_beat(&"thrust" if dist < 8.0 else &"leap")]])
-	elif _far_time > 1.0 and dist > 5.4:
-		# Nobody wins this from across the floor.
-		var cut := {"close": 4.4, "tempo": 0.8}
-		options.append(["hunt_cut", 1.3, [_beat(&"cleave", cut), _beat(&"backhand")]])
-		if dist < 9.5:
-			options.append(["hunt_thrust", 1.4, [_beat(&"thrust", {"tempo": 0.85}), _beat(&"backhand")]])
-		else:
-			options.append(["hunt_leap", 1.0, [_beat(&"leap", {"tempo": 0.85}), _beat(&"cleave", {"tempo": 0.85})]])
-			options.append(["hunt_cranes", 0.8, [_beat(Attacks.CRANES), _beat(&"thrust", {"close": 7.0, "tempo": 0.85})]])
-			if _phase == 2:
-				options.append(["hunt_dash", 1.6, [_beat(&"dash", {"tempo": 0.85}), _beat(&"backhand")]])
-	elif side > 1.5 and dist < 5.0:
-		options.append(["behind_spin", 1.0, [_beat(&"spin", {"tempo": 0.85})]])
-		options.append(["behind_away", 0.6, [_beat(&"retreat"), _beat(&"thrust")]])
-	elif dist < 5.4:
-		options.append(["one_two", 1.2, [_beat(&"cleave"), _beat(&"backhand")]])
-		options.append(["one_two_wait", 1.2, [_beat(&"cleave"), _beat(&"backhand"), _beat(&"overhead", late)]])
-		options.append(["overhead", 0.8, [_beat(&"overhead", late if _rng.randf() < 0.5 else {})]])
-		options.append(["glove", 1.0 if dist < 3.2 else 0.4, [_beat(&"claw"), _beat(&"cleave", {"tempo": 0.8})]])
-		options.append(["away", 0.5 if dist < 3.2 else 0.15, [_beat(&"retreat"), _beat(&"thrust", {"hold": 0.15})]])
-		options.append(["late_cleave", 0.6, [_beat(&"cleave", late)]])
-		if _phase == 2:
-			options.append(["flurry", 1.5, [_beat(&"cleave"), _beat(&"backhand", {"tempo": 0.8}), _beat(&"cleave", {"tempo": 0.7}), _beat(&"spin", {"hold": 0.3})]])
-			options.append(["gust_leap", 0.8, [_beat(Attacks.GUST), _beat(&"overhead", {"tempo": 0.8})]])
-			options.append(["away_dash", 0.8, [_beat(&"retreat"), _beat(&"dash", {"tempo": 0.85})]])
-	elif dist < 9.5:
-		options.append(["thrust", 1.2, [_beat(&"thrust")]])
-		options.append(["thrust_back", 1.0, [_beat(&"thrust"), _beat(&"backhand", {"hold": 0.15})]])
-		options.append(["leap", 0.7, [_beat(&"leap")]])
-		options.append(["step_cleave", 0.9, [_beat(&"cleave"), _beat(&"backhand")]])
-		if _phase == 2:
-			options.append(["dash", 1.4, [_beat(&"dash")]])
-			options.append(["dash_spin", 0.7, [_beat(&"dash"), _beat(&"spin")]])
-	else:
-		options.append(["leap", 1.0, [_beat(&"leap")]])
-		options.append(["cranes", 0.8, [_beat(Attacks.CRANES)]])
-		if _phase == 2:
-			options.append(["cranes_dash", 1.4, [_beat(Attacks.CRANES), _beat(&"dash")]])
-	if _phase == 2 and _attacks_since_tidal >= 9 and dist > 3.5:
-		options.append(["tidal", 1.5, [_beat(Attacks.TIDAL)]])
-	var total := 0.0
-	for o: Array in options:
-		var w := float(o[1]) * ((0.0 if String(o[0]).begins_with("hunt") else 0.3) if String(o[0]) == _last_combo else 1.0)
-		# He does not open the same way three times running.
-		w *= pow(0.25, _openers.count(StringName((o[2] as Array)[0].kind)))
-		o[1] = w
-		total += w
-	var pick := _rng.randf() * total
-	var chosen: Array = options.back()
-	for o: Array in options:
-		pick -= float(o[1])
-		if pick <= 0.0:
-			chosen = o
-			break
-	_last_combo = String(chosen[0])
-	_openers.append(StringName((chosen[2] as Array)[0].kind))
-	if _openers.size() > 2:
-		_openers.pop_front()
-	var out: Array[Dictionary] = []
-	for beat: Dictionary in chosen[2]:
-		out.append(beat)
-	return out
 
 ## The centre of a perspective camera projects along local -Z. Resolve the
 ## closest surface here once, so a second, offset ray cannot shift the tracer.
@@ -1863,6 +1911,8 @@ func _kick_camera(pitch: float, fov_punch: float) -> void:
 func _hud_view() -> Dictionary:
 	var view := get_state()
 	view["stamina_max"] = STAMINA_MAX
+	view["passives"] = _loadout.passives
+	view["passive_cooldowns"] = _loadout.cooldowns
 	view["form_gun"] = _gun_form != (_switching > SWITCH_TIME * 0.5)
 	view["form_lost"] = _form_lost / 0.6
 	view["phase_at"] = PHASE_TWO_HP / BOSS_MAX_HP
@@ -1876,11 +1926,16 @@ func _hud_view() -> Dictionary:
 	view["reload_progress"] = clampf(_reload_time / _reload_length, 0.0, 1.0) if _reloading else 0.0
 	view["charging"] = clampf(_charge_time / HEAVY_WINDUP, 0.0, 1.0) if _charging else 0.0
 	view["boss_visible"] = _state != VICTORY
-	view["teach_switch"] = _state == FIGHT and _state_time < 6.0 and not Options.learned(settings, "switch")
+	# The wing reveal restarts the state clock. Keep the weapon lesson in
+	# the opening, and out of the sight while Nick is already aiming.
+	view["teach_switch"] = _state == FIGHT and _phase == 1 and _fight_time < 6.0 \
+			and _stagger <= 0.0 and not _attacks.is_busy() and _combo_queue.is_empty() \
+			and not _ads and not view.form_gun and not Options.learned(settings, "switch")
 	view["shooting"] = _ads or _gun_form or _aim_stance_timer > 0.0 or _light_time > 0.0 or _heavy_active or _reloading
 	view["stagger_left"] = clampf(_stagger / STAGGER_TIME, 0.0, 1.0)
 	if _stagger > 0.0 and not _stagger_riposted and not _riposting and _is_live():
 		view["riposte_gap"] = _riposte_distance() - RIPOSTE_RANGE
+		view["riposte_front"] = absf(_riposte_side()) < RIPOSTE_FRONT
 		view["stagger_seconds"] = _stagger
 		view["riposte_ready"] = _can_riposte()
 		view["riposte_known"] = _riposte_known
@@ -1893,24 +1948,35 @@ func _hud_view() -> Dictionary:
 	view["paper_short"] = _short_time > 0.0
 	view["ultra_early"] = _early_time > 0.0
 	view["aiming"] = _ads
-	var u_id := _ultra_list[_ultra_index] if not _ultra_list.is_empty() else "annihilator"
+	var u_id := _ultra_list[_ultra_index] if not _ultra_list.is_empty() else ""
 	var u_cfg := UltraMgr.spec(_ultras.active_id if (_ultras != null and _ultras.active) else u_id)
 	view["ultra_charge"] = clampf(_ultra_charge / 100.0, 0.0, 1.0)
-	view["ultra_ready"] = _ultra_charge >= 100.0 and (_ultras == null or not _ultras.active)
+	view["ultra_ready"] = not u_id.is_empty() and _ultra_charge >= 100.0 and (_ultras == null or not _ultras.active)
 	view["ultra_active"] = _ultras != null and _ultras.active
 	if view["ultra_active"]:
 		view["ultra_left"] = clampf(1.0 - _ultras.elapsed / _ultras.duration, 0.0, 1.0)
 	view["ultra_id"] = _ultras.active_id if (_ultras != null and _ultras.active) else u_id
 	view["ultra_list"] = _ultra_list
-	view["ultra_name"] = str(u_cfg.get("short", "GIGA ULTRA"))
+	view["ultra_build"] = _loadout.skills.get(view.ultra_id, {})
+	view["ring_build"] = _campaign_belt != null and _campaign_belt.ring
+	view["ultra_name"] = str(u_cfg.get("short", ""))
+	if not view.ultra_build.is_empty():
+		view["ultra_name"] = Build.Skills.display_name(view.ultra_id)
+		if view.ultra_build.mastered:
+			view["ultra_name"] += "  ·  GIGA ULTRA"
 	view["ultra_title"] = str(u_cfg.get("title", ""))
 	view["ultra_accent"] = u_cfg.get("accent", Color("ffd147"))
 	var lock_visible := false
-	if _locked and _rig != null and not _rig.is_shattered() and _camera.is_inside_tree():
+	var windup := _attacks.windup()
+	if (_locked or windup > 0.0) and _rig != null and not _rig.is_shattered() and _camera.is_inside_tree():
 		var target := _rig.core_position()
 		if not _camera.is_position_behind(target):
-			lock_visible = true
+			lock_visible = _locked
 			view["lock_pos"] = _camera.unproject_position(target)
+			if windup > 0.0:
+				view["windup"] = windup
+				view["planted"] = _attacks.facing_locked()
+				view["chime"] = _attacks._chime
 	view["lock_visible"] = lock_visible
 	if not _locked and _is_live() and _camera.is_inside_tree() and not _boss_in_view():
 		# Which way to turn: right or left of the view, whatever the height.
@@ -1933,6 +1999,17 @@ func _fill() -> void:
 ## The gun helps out, it does not fight for him: every ticket past the first
 ## two loads is won back with the blade.
 func _earn_tickets(count: int) -> void:
+	# Carry fractional earnings across blade hits, never across attempts.
+	if _spare < SPARE_TICKETS:
+		# A blade earns tickets, never ammunition paper. If even an ordinary
+		# refill would exhaust the reserve, keep Magnet for a later opening.
+		var held := _magazine + _spare
+		if count > 0 and held <= (MAGAZINE_SIZE+SPARE_TICKETS)/4 and held+count < _reserve/TICKET_PIECES \
+				and _loadout.trigger("magnet"):
+			count += Build.MAGNET_TICKETS
+		_ticket_fraction += count * _loadout.ticket_bonus
+		count += _ticket_fraction / 100
+		_ticket_fraction %= 100
 	_spare = mini(SPARE_TICKETS, _spare + count)
 
 func _can_attack() -> bool:
@@ -2033,7 +2110,7 @@ func _bite(spot: Vector3, along: Vector3) -> void:
 	if big and not _attacks.is_busy():
 		# A heavy blow stops him in his tracks for a moment.
 		_ai_cooldown = maxf(_ai_cooldown, 0.30)
-	_damage_boss(_melee.damage(), big, _melee.poise())
+	_damage_boss(_melee.damage(), big, _melee.poise(), false, "blade")
 	_charge_ultra(8.0 if big else 4.0)
 	_earn_tickets(EARN_HEAVY if big else EARN_LIGHT)
 	_attacks.blade_impact(spot, (along * 0.8 + _camera.global_basis.z * 0.5).normalized(), 1.0 if big else 0.4)
@@ -2111,7 +2188,7 @@ func _try_switch() -> bool:
 				_attacks.blade_impact(_cleaner.bell_position(), Basis(Vector3.UP, _facing) * Vector3.FORWARD, 1.2)
 				_audio.play(&"boss_hit", -4.0, 1.2)
 				_hud.flash_hit(false, false)
-				_damage_boss(SWITCH_BLAST, false, SWITCH_POISE)
+				_damage_boss(SWITCH_BLAST, false, SWITCH_POISE, false, "gun")
 				_knock = Basis(Vector3.UP, _facing) * Vector3.BACK * SWITCH_SHOVE
 				_shoved = 0.34
 		else:
@@ -2263,6 +2340,8 @@ func _update_riposte(delta: float) -> void:
 
 ## The blade goes into his heart, waits there a breath, and comes out again.
 func _riposte_blow(amount: float, tear: bool) -> void:
+	if tear:
+		_audio.remark("nick_critical")
 	var forward := Basis(Vector3.UP, _facing) * Vector3.FORWARD
 	_attacks.blade_impact(_rig.core_position(), (-forward + Vector3.UP * 0.4).normalized(), 3.0 if tear else 0.6)
 	_audio.play(&"bite", 1.0, 0.7)
@@ -2271,7 +2350,13 @@ func _riposte_blow(amount: float, tear: bool) -> void:
 	_shake = maxf(_shake, 0.7 if tear else 0.4)
 	_hud.flash_hit(true, true)
 	_hit_stop = HIT_STOP_HEAVY * (1.5 if tear else 1.0)
-	_damage_boss(amount, true, 0.0, true)
+	# The second blow completes the riposte. Avoid spending Supernova when
+	# the normal blow already reaches a phase floor or ends the fight.
+	var floor_hp := PHASE_TWO_HP-RIPOSTE_OVER if _phase==1 else 0.0
+	if tear and _boss_vulnerable() and _boss_hp-amount > floor_hp and _loadout.trigger("supernova"):
+		amount += Build.SUPERNOVA_DAMAGE
+		_attacks.blade_impact(_rig.core_position(),Vector3.UP,3.0)
+	_damage_boss(amount, true, 0.0, true, "riposte")
 
 func _refund_heavy() -> void:
 	# Rolling out of the wind-up refunds the four tickets (not the stamina).
@@ -2422,7 +2507,7 @@ func _pause_weapon_audio(paused: bool) -> void:
 		player.stream_paused = paused
 
 func _on_menu_action(action: StringName) -> void:
-	if _exited:
+	if _exited or _hud.fitting():
 		return
 	match action:
 		&"resume":
@@ -2431,6 +2516,9 @@ func _on_menu_action(action: StringName) -> void:
 			_hud.open_settings(settings)
 		&"controls":
 			_hud.open_settings(settings, "Controls")
+		&"kit":
+			if _hud.kit_enabled and _hud.menu_open():
+				_hud.open_kit(_journey)
 		&"restart", &"retry", &"fight_again":
 			_paused = false
 			_start_attempt(false)
@@ -2439,11 +2527,43 @@ func _on_menu_action(action: StringName) -> void:
 			_start_attempt(false, true)
 		&"lobby":
 			_leave(false)
-		&"title", &"quit", &"hall", &"works":
+		&"places":
+			_hud.open_places()
+		&"title", &"quit":
 			_close_encounter()
 			leave_requested.emit(String(action))
 		&"continue":
 			_leave(true)
+		_:
+			if String(action).begins_with("place"):
+				_close_encounter()
+				leave_requested.emit(String(action))
+
+func _shop_sound(cue: StringName) -> void:
+	match cue:
+		&"shop_upgrade": _audio.play(&"seal", -9.0, 1.2)
+		&"shop_denied": _audio.play(&"click", -5.0, 0.7)
+		_: _audio.play(&"click", -10.0)
+
+func _prepare_next_kit() -> void:
+	# Do the cold work under the shop. Never scrub an effect in progress
+	# behind the pause menu or replace the loadout of the suspended attempt.
+	var next := Build.new(_campaign_belt)
+	Hud.prepare_art(next.ultras, next.passives)
+	for id: String in next.ultras:
+		if not _ultras.prepared(id):
+			_build_ultra(id)
+			if DisplayServer.get_name() != "headless":
+				_warm_new_ultra(id)
+
+func _warm_new_ultra(id: String) -> void:
+	for share: float in [0.45, 0.8, -1.0]:
+		if not is_inside_tree() or _ultras.active_id == id:
+			return
+		_ultras.rehearse(share if _hud.fitting() else -1.0, 0.98 if _hud.fitting() and share >= 0.0 else 0.0, id)
+		if not _hud.fitting() or share < 0.0:
+			return
+		await RenderingServer.frame_post_draw
 
 func _leave(from_victory: bool) -> void:
 	if _exited:
@@ -2464,7 +2584,7 @@ func _close_encounter() -> void:
 	_audio.stop_all()
 
 func _set_mouse_captured(on: bool) -> void:
-	if DisplayServer.get_name() == "headless":
+	if not LookMotion.can_capture():
 		return
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
 
@@ -2486,7 +2606,16 @@ func _look(relative: Vector2) -> void:
 	_camera_rig.look_at_mouse(relative, _sensitivity, _locked)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _exited or not _built:
+	if _exited or not _built or _hud.fitting():
+		return
+	if OS.is_debug_build() and event is InputEventKey and event.keycode==KEY_F8 and event.pressed and not event.echo:
+		if not _collision_view:
+			_collision_view = preload("res://game/factory/boss/combat_debug.gd").new()
+			_hud.add_child(_collision_view)
+			_collision_view.setup(self)
+		else:
+			_collision_view.visible = not _collision_view.visible
+		get_viewport().set_input_as_handled()
 		return
 	if _state == VICTORY and not _menu_shown and _state_time > VICTORY_SKIP_AFTER and event.is_pressed() and not event.is_echo() \
 			and (event is InputEventKey or event is InputEventMouseButton):
@@ -2612,34 +2741,41 @@ func _on_sequence_ended() -> void:
 			_try_reload()
 
 func cast_ultra(id := "") -> bool:
-	if not _is_live() or _state != FIGHT or _ultras == null or _ultras.active:
+	if not _is_live() or _state != FIGHT or _ultras == null or _ultras.active or _ultra_list.is_empty():
 		return false
-	if id.is_empty() and _ultra_charge < 100.0:
+	# Direct launches are for standalone rehearsals only.
+	if not id.is_empty():
+		return not _campaign_belt and _release_ultra(id)
+	if _ultra_charge < 100.0:
 		_early_time = 2.2
 		return false
-	var chosen := id if not id.is_empty() else (_ultra_list[_ultra_index] if not _ultra_list.is_empty() else "annihilator")
-	if UltraMgr.spec(chosen).is_empty():
+	if _committed() or _stamina <= 0.0 or _drink > 0.0 or (_melee.busy() and not _melee.can_chain()) or _charging or _heavy_active or _hop > 0.0:
 		return false
-	if id.is_empty():
-		if _committed() or _stamina <= 0.0 or _drink > 0.0 or (_melee.busy() and not _melee.can_chain()) or _charging or _heavy_active or _hop > 0.0:
-			return false
-		_melee.cancel()
-		# He drives the blade into the floor. Struck before that, he keeps the
-		# charge and loses only the moment.
-		_casting = CAST_TIME
-		_cast_id = chosen
-		_sprinting = false
-		_vel = Vector3.ZERO
-		_spend_stamina(CAST_COST)
-		_audio.play(&"swing", -2.0, 0.6)
-		_cleaner.play(Cleaner.IDLE, 0.01)
-		return true
+	_melee.cancel()
+	# He drives the blade into the floor. Struck before that, he keeps the
+	# charge and loses only the moment.
+	_casting = CAST_TIME
+	_cast_id = _ultra_list[_ultra_index]
+	_sprinting = false
+	_vel = Vector3.ZERO
+	_spend_stamina(CAST_COST)
+	_audio.play(&"swing", -2.0, 0.6)
+	_cleaner.play(Cleaner.IDLE, 0.01)
+	return true
+
+func _release_ultra(chosen: String) -> bool:
+	if not _is_live() or _state != FIGHT or _ultras.active or chosen not in _ultra_list:
+		return false
+	var effect: Dictionary = _loadout.skills.get(chosen, {})
+	if _campaign_belt and (effect.is_empty() or _ultra_charge < 100.0):
+		return false
 	var boss_pos := Vector3(_rig.global_position.x, 0.0, _rig.global_position.z) if _rig != null else Vector3.ZERO
-	if not _ultras.launch(chosen, boss_pos, Vector3.ZERO, _reduced):
+	if not _ultras.launch(chosen, boss_pos, Vector3.ZERO, _reduced, effect):
 		return false
+	_attacks.prism_bonus = float(effect.get("precision", 0)) * 0.01
 	_ultra_charge = 0.0
 	_ultra_rest = ULTRA_REST
-	_audio.play_ultra_sfx(chosen)
+	_audio.play_ultra_sfx(chosen, effect)
 	_shake = maxf(_shake, 0.35)
 	return true
 
@@ -2648,13 +2784,13 @@ func _update_cast(delta: float) -> void:
 		return
 	var due := CAST_TIME - CAST_AT
 	if _casting > due and _casting - delta <= due:
-		cast_ultra(_cast_id)
-		_hit_stop = HIT_STOP_HEAVY
-		_cleaner.burst_dust()
+		if _release_ultra(_cast_id):
+			_hit_stop = HIT_STOP_HEAVY
+			_cleaner.burst_dust()
 	_casting = maxf(0.0, _casting - delta)
 
 func cycle_ultra() -> String:
-	if not _is_live() or _ultra_list.is_empty():
+	if not _is_live() or _ultra_list.is_empty() or _casting > 0.0 or (_ultras and _ultras.active):
 		return ""
 	if _ultra_list.size() == 1:
 		return _ultra_list[0]
@@ -2662,10 +2798,10 @@ func cycle_ultra() -> String:
 	_audio.play(&"click", -6.0)
 	return _ultra_list[_ultra_index]
 
-## Combat feeds the GIGA ULTRA gauge; a roaring Ultra never refills itself.
+## An Ultra never refills its own gauge.
 func _charge_ultra(amount: float) -> void:
-	if _ultras != null and not _ultras.active:
-		_ultra_charge = minf(ULTRA_HELD if _ultra_rest > 0.0 else 100.0, _ultra_charge + amount)
+	if not _ultra_list.is_empty() and _ultras != null and not _ultras.active:
+		_ultra_charge = minf(ULTRA_HELD if _ultra_rest > 0.0 else 100.0, _ultra_charge + amount * ULTRA_GAIN)
 
 func _update_ultra(delta: float) -> void:
 	_ultra_slow = false
@@ -2673,12 +2809,17 @@ func _update_ultra(delta: float) -> void:
 	if _ultras == null or _state == VICTORY:
 		return
 	if not _ultras.active:
+		_attacks.prism_bonus = 0.0
 		return
 	# The light is Nick's, but the fight goes on under it.
 	_ultras.protect_floor = true
 	var loose := _attacks.hazard_counts()
 	_ultras.threat = (_attacks.is_busy() and not _attacks.open()) or int(loose.shockwaves) + int(loose.waves) > 0
+	var effect: Dictionary = _loadout.skills.get(_ultras.active_id, {})
+	var source := _ultras.active_id
 	var ev := _ultras.step(delta * ULTRA_RATE)
+	if ev.finished:
+		_attacks.prism_bonus = 0.0
 	_ultra_slow = bool(ev.get("slow_boss", false))
 	var shake := float(ev.get("shake", 0.0))
 	if shake > 0.0:
@@ -2690,13 +2831,28 @@ func _update_ultra(delta: float) -> void:
 		_stamina = minf(STAMINA_MAX, _stamina + rest)
 	for hit in ev.get("hits", []):
 		if _boss_vulnerable():
-			var dealt := _damage_boss(float(hit[1]) * ULTRA_SHARE, bool(hit[3]), 0.0, true)
+			var amount := float(hit[1]) * ULTRA_SHARE
+			var poise := 0.0 if effect.is_empty() else float(hit[2])
+			if _attacks.open() or _stagger > 0.0:
+				poise *= 2.0
+				if hit[3] and effect.has("finish"):
+					amount *= 1.0 + effect.finish * 0.01
+			var dealt := _damage_boss(amount, bool(hit[3]), poise, true, source)
+			_ultra_damage += dealt
 			if dealt > 0.0:
 				_hud.flash_hit(bool(hit[3]), true)
 				_audio.play(&"crit" if bool(hit[3]) else &"boss_hit", -3.0)
 
+func _cap_broken(at: Vector3) -> void:
+	var along := _player.global_position.direction_to(at)
+	_rig.take_hit(along,1.1,at)
+	_attacks.blade_impact(at,Vector3.UP,2.0)
+	_audio.play(&"seal",-1.0,0.82,at)
+	_audio.remark("nick_plate" if _attempts%2 else "desk_plate")
+	_shake = maxf(_shake,0.23)
+
 func _on_boss_hit(amount: float, crit: bool, _at: Vector3, poise: float) -> void:
-	if _damage_boss(amount, crit, poise) <= 0.0:
+	if _damage_boss(amount, crit, poise, false, "gun") <= 0.0:
 		return
 	var heavy := amount >= Attacks.HEAVY_DAMAGE
 	_charge_ultra(5.0 if heavy else 1.0)
@@ -2708,7 +2864,7 @@ func _on_boss_hit(amount: float, crit: bool, _at: Vector3, poise: float) -> void
 		_audio.callout(&"boss_hit")
 
 ## `flat` skips the stagger multiplier (the riposte's chunk).
-func _damage_boss(amount: float, crit: bool, poise: float, flat := false) -> float:
+func _damage_boss(amount: float, crit: bool, poise: float, flat := false, source := "") -> float:
 	if not _boss_vulnerable() or amount <= 0.0:
 		return 0.0
 	var mult := 1.0
@@ -2721,10 +2877,13 @@ func _damage_boss(amount: float, crit: bool, poise: float, flat := false) -> flo
 	_boss_hp = maxf(floor_hp, _boss_hp - amount * mult)
 	var dealt := before - _boss_hp
 	_damage_dealt += dealt
+	# Victory publishes a snapshot below. Credit the final hit before that copy.
+	if not source.is_empty() and dealt > 0.0:
+		_tally[source] = float(_tally.get(source, 0.0)) + dealt
 	_hud.count_damage(dealt)
 	_rig.flash_hit(dealt, crit)
 	if _state == FIGHT and _stagger <= 0.0 and poise > 0.0:
-		_poise -= poise
+		_poise -= poise * (0.35 if _resist>0.0 else 1.0)
 		_poise_idle = 0.0
 		if _poise <= 0.0:
 			_begin_stagger()
@@ -2735,15 +2894,16 @@ func _damage_boss(amount: float, crit: bool, poise: float, flat := false) -> flo
 	return dealt
 
 func _poise_full() -> float:
-	return POISE_MAX + POISE_HARDER * mini(_staggers, 3)
+	return POISE_MAX
 
-## Poise break: the Proprietor kneels for 3.2 s with his furnace core blazing,
+## Poise break: the Proprietor kneels for 3.4 s with his furnace core blazing,
 ## open to the Overpressure Riposte.
 func _begin_stagger() -> void:
 	_stagger = STAGGER_TIME
 	_stagger_riposted = false
 	_staggers += 1
 	_poise = _poise_full()
+	_director.interrupt()
 	_combo_queue.clear()
 	_boss_vel = Vector3.ZERO
 	_attacks.cancel_attack()
@@ -2751,6 +2911,7 @@ func _begin_stagger() -> void:
 	_rig.core_pulse = true
 	_rig.core_hit()
 	_audio.play(&"stagger", -3.0)
+	_audio.remark("boss_kneel")
 	_shake = maxf(_shake, 0.35)
 
 func _begin_transition() -> void:
@@ -2758,6 +2919,7 @@ func _begin_transition() -> void:
 	_state_time = 0.0
 	_stagger = 0.0
 	_riposting = false
+	_director.interrupt()
 	_combo_queue.clear()
 	_boss_vel = Vector3.ZERO
 	_attacks.cancel_attack()
@@ -2771,7 +2933,7 @@ func _begin_transition() -> void:
 	_flasks = _tonics()
 	if not _audio.announce(2):
 		_audio.play_music(2)
-	_audio.callout(&"boss_phase2")
+	_audio.remark("boss_wings" if _attempts%2 else "desk_rise",1.0,true)
 	_audio.play(&"roar", 0.0)
 	# The wings open 0.7 s in and catch 1.1 s later.
 	_audio.later(0.8, &"wing_unfold", -2.0)
@@ -2788,6 +2950,7 @@ func _enter_victory() -> void:
 	_jump_buffer = 0.0
 	_stagger = 0.0
 	_riposting = false
+	_director.interrupt()
 	_combo_queue.clear()
 	_attacks.cancel_attack()
 	_attacks.clear_hazards()
@@ -2831,6 +2994,7 @@ func _stand_up_again() -> void:
 	_second_try = false
 	_second_try_used = true
 	_player_hp = SECOND_TRY_HP
+	_director.interrupt()
 	_combo_queue.clear()
 	_ai_cooldown = 1.6
 	_stamina = STAMINA_MAX
@@ -2859,6 +3023,7 @@ func _enter_defeat() -> void:
 	_paper_won = Book.after_loss(_start_ammo) - _start_ammo
 	_start_ammo += _paper_won
 	fight_lost.emit()
+	_director.interrupt()
 	_combo_queue.clear()
 	_attacks.cancel_attack()
 	_attacks.clear_hazards()
@@ -2877,9 +3042,18 @@ func _enter_defeat() -> void:
 	# The last blow is still heard, then it goes quiet.
 	_audio.play(&"hurt", -2.0)
 	_audio.later(0.09, &"defeat", -3.0)
+	_audio.remark("boss_fall",0.7,true)
 
 func _hurt_from_attack(amount: float, source: StringName) -> bool:
-	return _hurt(amount, source, false)
+	if _iframes>0.0 and _dodge>0.0 and Rig.MOVES.has(source) and not _backstep:
+		_audio.remark("nick_dodge" if _dodges%2 else "desk_dodge")
+	var hit := _hurt(amount, source, false)
+	if hit:
+		_director.landed(source)
+		_director.forget_answer()
+		_combo_queue.clear()
+		_attacks.finish_string()
+	return hit
 
 func _hurt(amount: float, source: StringName, ignore_grace: bool) -> bool:
 	if _paused or _exited or not (_state == INTRO or _state == FIGHT or _state == TRANSITION):
@@ -2940,6 +3114,8 @@ func _hurt(amount: float, source: StringName, ignore_grace: bool) -> bool:
 func _note_blow(source: StringName) -> void:
 	_hits[source] = int(_hits.get(source, 0)) + 1
 	_last_blow = {"source": source, "drinking": _drink > 0.0 and not _drink_healed, "locked": _locked,
+		"chime": source == &"overhead" and _attacks._chime,
+		"follow": source == _director.last_attack and _director.second_beat,
 		"seen": not _camera.is_inside_tree() or _boss_in_view(), "since_roll": _since_roll, "iframes": DODGE_IFRAMES,
 		"breathless": _stamina <= 0.0, "swinging": not _gun_form and (_melee.busy() or _light_time > 0.0 or _heavy_active),
 		"firing": _gun_form and (_light_time > 0.0 or _heavy_active), "tonics": _flasks}
@@ -2969,6 +3145,8 @@ func _on_cue(cue_name: StringName, at: Vector3) -> void:
 			_audio.play(&"gust", -2.0 + far, 1.0, at)
 		&"wind_claw":
 			_audio.play(cue_name, 8.0, 1.0, at)
+		&"chime_high", &"chime_low":
+			_audio.play(&"last_chime", -9.0, 1.14 if cue_name == &"chime_high" else 0.86)
 		_:
 			_audio.play(cue_name, -2.0 + (0.0 if cue_name in BossAudio.WARNINGS else far), 1.0, at)
 
@@ -2979,19 +3157,21 @@ func _on_ground_cleared(_source: StringName, _at: Vector3) -> void:
 	_vaults += 1
 	if _grace > 0.0 or _hit_stun > 0.0:
 		return
+	# Use the same gain and post-cast ceiling as a hit. An active Ultra,
+	# empty belt or full gauge cannot spend a ready Time Warp.
+	if _state == FIGHT and _loadout.ready("time_warp"):
+		var before := _ultra_charge
+		_charge_ultra(Build.WARP_CHARGE)
+		if _ultra_charge > before:
+			_loadout.trigger("time_warp")
 	_audio.play(&"jump", -6.0, 1.35)
 	_shake = maxf(_shake, 0.06)
 	_kick_camera(0.01, 0.0)
 
-func _on_attack_finished(_kind: StringName) -> void:
-	var round := _riposte_side()
-	if absf(round) > 0.7 and _riposte_distance() < 5.0:
-		_flanked = _flanked + 1 if signf(round) == _flank else 1
-		_flank = signf(round)
-	if not _combo_queue.is_empty():
-		_ai_cooldown = 0.0
-		return
-	_ai_cooldown = _rng.randf_range(0.40, 0.85) if _phase == 1 else _rng.randf_range(0.30, 0.70)
+func _on_attack_finished(kind: StringName) -> void:
+	_director.finished(kind)
+	var rest := _director.rest() if _combo_queue.is_empty() else Director.NEXT_BEAT
+	_ai_cooldown = maxf(_ai_cooldown, rest)
 	_stance_time = 0.0
 
 func _summary(victory: bool) -> Dictionary:
@@ -3005,6 +3185,7 @@ func _summary(victory: bool) -> Dictionary:
 		"flasks_used": _flasks_used,
 		"damage_taken": _damage_taken,
 		"damage_dealt": _damage_dealt,
+		"damage_by": _tally.duplicate(),
 		"bursts": _bursts,
 		"finales": _finales,
 		"ripostes": _ripostes,

@@ -1,11 +1,8 @@
 extends Button
-## The ✕ in a header strip: a dark key with an ivory cross, teal when lit.
-## The key is as tall as the strip; the area that takes the click is larger.
+## The ✕ of every page: a thin ring with an ivory cross, lit in ice.
 const P := preload("ui_theme.gd")
-const Quiet := preload("quiet_list.gd")
 
-var side := 19.0
-var line := P.INK_MUTED
+var side := 30.0
 
 
 func _init() -> void:
@@ -20,10 +17,9 @@ func _init() -> void:
 		change.connect(queue_redraw)
 
 
-## In a menu it stands on dark metal beside the title: larger, with a rim.
+## In a menu it stands beside the title and takes no more room than its ring.
 func on_metal() -> void:
 	side = 32.0
-	line = P.STEEL
 	custom_minimum_size = Vector2(side, side)
 	size = custom_minimum_size
 
@@ -34,9 +30,11 @@ func drawn_rect() -> Rect2:
 
 
 func _draw() -> void:
-	var lit := is_hovered() or has_focus()
-	draw_style_box(Quiet.chip_box(P.TEAL if lit else P.INK, P.TEAL_LIGHT if lit else line), drawn_rect())
+	var lit := is_hovered() or has_focus(true)
 	var c := size * 0.5
-	var r := side * 0.21
+	var r := side * 0.5 - 1.0
+	draw_circle(c, r, Color(P.TEAL, 0.55) if lit else Color(P.GRAPHITE, 0.6), true, -1.0, true)
+	draw_arc(c, r, 0, TAU, 48, P.TEAL_LIGHT if lit else Color(P.STEEL, 0.8), 2.0 if has_focus(true) else 1.2, true)
+	var arm := side * 0.17
 	for way: float in [1.0, -1.0]:
-		draw_line(c + Vector2(-r, -r * way), c + Vector2(r, r * way), P.IVORY, 2.0, true)
+		draw_line(c + Vector2(-arm, -arm * way), c + Vector2(arm, arm * way), P.IVORY, 1.8, true)

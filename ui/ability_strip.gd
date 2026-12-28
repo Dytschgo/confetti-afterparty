@@ -1,22 +1,30 @@
 extends Control
-## One shared lower-right shelf. The existing metal plate supplies the wells.
+## The three active skills on the lower right shelf, as the medallions of the
+## Skills page. A lit ring is ready, a gold one is running, and a grey one fills
+## while the skill rests. The passives that run right now stand beside them.
 const Belt = preload("res://game/campaign/ability_belt.gd")
 const HUD = preload("res://ui/hud.gd")
-const Skills = preload("res://game/campaign/skill_registry.gd")
-const ROMAN := ["","I","II","III","IV","V","VI","VII","VIII","IX","X"]
+const Ring = preload("res://game/campaign/skill_ring.gd")
 const Controls = preload("res://game/controls.gd")
 const Options = preload("res://game/options.gd")
-const Cyan := Color("69f4de")
-const Gold := Color("ffcc6b")
-const White := Color("fff3df")
-const Waiting := Color("a9bdbb")
-const Shade := Color("111b1e")
+const P = preload("res://ui/ui_theme.gd")
+const Glow = preload("res://ui/afterglow.gd")
+## Measured from the middle of a medallion.
+const RADIUS := 25.0
+const KEY_AT := Vector2(18,18)
+const TIME_AT := Vector2(0,10)
+const PAUSE_BARS := [Rect2(-5,-13,4,12),Rect2(1,-13,4,12)]
+## Passives stand left of the shelf, clear of the prompt in the middle.
+const SMALL := 14.0
+const MOST := 3
+## A passive that works in one stroke stays in view this long.
+const SHOWN := 2.5
 var belt: Belt
 var _state := []
+var _passives := []
 var _elapsed := 0.0
 var _stow_c := false
 var _stow_x := false
-const PAUSE_BARS := [Rect2(-4,-11,3,9),Rect2(1,-11,3,9)]
 
 # Region is transient. A resumed scene always derives it from the new pose,
 # including when the saved timers came from a different attachment.
@@ -78,6 +86,10 @@ func _refresh() -> void:
 			_state[i] = status
 			changed = true
 	get_parent().visible = _state.any(func(s): return s.level > 0)
+	var running := _running()
+	if running != _passives:
+		_passives = running
+		changed = true
 	if changed:
 		var summary := PackedStringArray()
 		for i in _state.size():
@@ -96,6 +108,8 @@ func _refresh() -> void:
 				else:
 					status += " cooldown"
 				summary.append(_key(i) + " " + status)
+		for passive: Array in _passives:
+			summary.append(Glow.skill_name(passive[0]) + " active")
 		accessibility_name = ", ".join(summary)
 		queue_redraw()
 
@@ -109,7 +123,24 @@ static func readout(s: Dictionary) -> String:
 		return str(maxi(1,ceili(remaining-Belt.EPS)))+"s"
 	return "×2" if s.charges > 1 else ""
 
-## The text setting counts here too, as far as a word fits its well.
+## Passives at work now: [id, part left, seconds left]. The last is 0 for a stroke.
+func _running() -> Array:
+	var out := []
+	if not belt.ring:
+		return out
+	for id: String in Ring.PASSIVES:
+		if out.size() == MOST:
+			break
+		var s := belt.passive_status(id)
+		if not s.level or s.ready:
+			continue
+		if s.active_seconds > 0.0:
+			out.append([id,s.active_seconds/float(Ring.DURATION[id]),ceili(s.active_seconds)])
+		elif not Ring.DURATION.has(id) and Ring.CLEAN_WAIT[s.level]-s.seconds < SHOWN:
+			out.append([id,1.0,0])
+	return out
+
+## The text setting counts here too, as far as a word fits its medallion.
 func _px(value: String, font_size: int, room := 44.0) -> int:
 	var font := get_theme_font("font","HudKey")
 	var px := roundi(font_size*Options.text)
@@ -123,100 +154,59 @@ func _text(center: Vector2, value: String, font_size: int, color: Color, room :=
 	var w := font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
 	var baseline := (font.get_ascent(font_size)-font.get_descent(font_size))*0.5
 	var at := (center+Vector2(-w*0.5,baseline)).round()
-	draw_string_outline(font,at,value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,3,Shade)
+	draw_string_outline(font,at,value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,5,P.SHADE)
 	draw_string(font,at,value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,color)
 
-func _skill(i: int) -> String:
-	return str(_state[i].get("id",Belt.IDS[i])) if i < _state.size() else Belt.IDS[i]
+func center(i: int) -> Vector2:
+	return ((HUD.WELLS[i] as Rect2).get_center()*size).round()
 
-func _icon(i: int, p: Vector2, color: Color) -> void:
-	var id := _skill(i)
-	var tex := Skills.icon_texture(id)
-	if tex:
-		draw_texture_rect(tex,Rect2(p-Vector2(12,12),Vector2(24,24)),false,color)
-		return
-	match id:
-		"shock":
-			draw_arc(p,8,-0.4,PI+0.8,18,color,1.8,true)
-			draw_arc(p,8,PI+1.3,TAU-0.9,12,color,1.8,true)
-			draw_circle(p,3.5,color,false,1.7,true)
-		"overdrive":
-			for x in [-7,0]:
-				draw_polyline(PackedVector2Array([p+Vector2(x,-6),p+Vector2(x+6,0),p+Vector2(x,6)]),color,2.4,true)
-		"magnet":
-			draw_arc(p,7,0,PI,16,color,3.7,true)
-			for x in [-7,7]:
-				draw_line(p+Vector2(x,0),p+Vector2(x,-6),color,3.7,true)
-		"annihilator":
-			_sigil(p,color)
-		_:
-			draw_circle(p,7,color,false,1.8,true)
-			draw_circle(p,2.5,color)
-
-# Six-point star (two interlocked triangles) inside two arcane rings.
-func _sigil(p: Vector2, color: Color) -> void:
-	draw_circle(p,9.5,Color(color,0.55),false,1.2,true)
-	draw_circle(p,7.5,color,false,1.4,true)
-	for turn in [-PI*0.5,PI*0.5]:
-		var tri := PackedVector2Array()
-		for k in 4:
-			tri.append(p+Vector2.from_angle(turn+k*TAU/3.0)*7.0)
-		draw_polyline(tri,color,1.5,true)
-	for k in 6:
-		draw_circle(p+Vector2.from_angle(-PI*0.5+k*TAU/6.0)*9.5,1.1,color)
-	draw_circle(p,1.6,color)
+func _ring(at: Vector2, r: float, part: float, color: Color, wide: float) -> void:
+	draw_arc(at,r,0,TAU,56,Color("33646a"),wide,true)
+	if part > 0.0:
+		draw_arc(at,r,-PI*0.5,-PI*0.5+TAU*minf(part,1.0),56,color,wide,true)
 
 func _draw() -> void:
 	for i in _state.size():
-		var s: Dictionary = _state[i]
-		var well: Rect2 = HUD.WELLS[i]
-		var center := well.get_center()*size
-		if not s.level:
-			draw_arc(center+Vector2(0,-1),5,PI,TAU,14,Color("7c898a"),2,true)
-			draw_rect(Rect2(center-Vector2(7,1),Vector2(14,9)),Color("7c898a"))
-			continue
-		# Inset to leave the upper left of the 50 x 48 well for the key.
-		var key_at := center+Vector2(-18,-17)
-		center += Vector2(2,1)
-		var r := minf(size.x*well.size.x,size.y*well.size.y)*0.397
-		var id := _skill(i)
-		var plugin := Skills.is_plugin(id)
-		var ready_tint: Color = Skills.spec(id).get("accent",Cyan) if plugin else Cyan
-		var color := Gold if s.active else (ready_tint if s.ready else White)
-		var end := -PI*0.5+TAU*float(s.fraction)
-		var text := readout(s)
-		draw_arc(center,r,0,TAU,48,Color("475254"),2.5,true)
-		if s.ready or s.active:
-			draw_circle(center,r,Color(color,0.08),true,-1,true)
-			draw_arc(center,r,-PI*0.5,end,48,Color(color,0.16),7,true)
-			if s.paused:
-				# Replace only the attachment pictogram. Keep the hotkey,
-				# frozen gold fraction and remaining seconds in place.
-				for bar: Rect2 in PAUSE_BARS:
-					draw_rect(Rect2(center.round()+bar.position,bar.size),Color(Gold,0.88))
-			else:
-				_icon(i,center if text.is_empty() else center+Vector2(0,-6),color)
-			if text:
-				_text(center+Vector2(0,9),text,12,color)
-			elif plugin and s.ready and not s.paused:
-				# Stage badge at the bottom of the well, clear of the sigil.
-				var stage := int(s.get("stage",s.level))
-				_text(center+Vector2(0,r-4),ROMAN[clampi(stage,0,ROMAN.size()-1)],9,color)
-		elif s.pulls_needed:
-			_icon(i,center+Vector2(0,-5),Color(White,0.2))
-			_text(center+Vector2(0,-4),text,14,Color("d3dede"))
-			var pulls := "pull" if s.pulls_needed==1 else "pulls"
-			# The ring is narrow this far down: one short word has room.
-			_text(center+Vector2(0,9),pulls,10,Color("b9cccc"),30.0)
-		else:
-			# Built like the running skill beside it: symbol above, seconds
-			# below, and a ring that fills until it is ready again.
-			_icon(i,center+Vector2(0,-6),Color(White,0.62))
-			_text(center+Vector2(0,9),text,13,White)
-		if s.fraction > 0.0:
-			draw_arc(center,r,-PI*0.5,end,48,color if s.ready or s.active else Waiting,2.5,true)
-		# A long key name is smaller and starts at the same edge, inside the frame.
-		var key := _key(i)
-		var px := 12 if key.length()<2 else 10
-		var half := get_theme_font("font","HudKey").get_string_size(key,HORIZONTAL_ALIGNMENT_LEFT,-1,_px(key,px)).x*0.5
-		_text(Vector2(maxf(key_at.x,well.position.x*size.x+5.0+half),key_at.y),key,px,White)
+		_medal(i,_state[i])
+	for i in _passives.size():
+		var passive: Array = _passives[i]
+		var at := Vector2(-SMALL-8.0-i*(SMALL*2.0+5.0),size.y-SMALL-6.0)
+		Glow.glow(self,at,SMALL*1.7,Color(P.AMBER,0.3))
+		Glow.face(self,at,SMALL-1.0,passive[0])
+		_ring(at,SMALL,passive[1],P.AMBER,2.0)
+		if passive[2]:
+			_text(at+Vector2(0,SMALL-4.0),str(passive[2]),12,P.GOLD)
+
+func _medal(i: int, s: Dictionary) -> void:
+	var at := center(i)
+	if not s.level:
+		draw_circle(at,RADIUS,Color(P.GRAPHITE_DEEP,0.6),true,-1.0,true)
+		for n in 18:
+			draw_arc(at,RADIUS,TAU*n/18.0,TAU*(n+0.55)/18.0,5,Color(P.HINT,0.6),1.3,true)
+		return
+	var id := str(s.get("id",Belt.IDS[i]))
+	var lit: bool = s.ready or s.active
+	var tone := P.AMBER if s.active else (P.TEAL_LIGHT if s.ready else P.STEEL)
+	if lit:
+		Glow.glow(self,at,RADIUS*1.5,Color(tone,0.34))
+	Glow.face(self,at,RADIUS-1.5,id,lit)
+	if not lit or s.paused:
+		draw_circle(at,RADIUS-1.5,Color(P.SHADE,0.62),true,-1.0,true)
+	_ring(at,RADIUS,1.0 if s.ready and not s.active else float(s.fraction),tone,2.6)
+	var words := readout(s)
+	if s.paused:
+		# The frozen ring and the seconds stay; only the picture gives way.
+		for bar: Rect2 in PAUSE_BARS:
+			draw_rect(Rect2(at+bar.position,bar.size),P.AMBER)
+		_text(at+TIME_AT,words,14,P.GOLD)
+	elif lit:
+		if words:
+			_text(at+TIME_AT,words,15,P.GOLD if s.active else P.TEAL_LIGHT)
+	elif s.pulls_needed:
+		_text(at+Vector2(0,-6),words,18,P.IVORY)
+		# The ring is narrow this far down: one short word has room.
+		_text(at+TIME_AT,"pull" if s.pulls_needed==1 else "pulls",11,P.STEEL_LIGHT,32.0)
+	else:
+		_text(at+Vector2(0,-1),words,19,P.IVORY)
+	var key := _key(i)
+	Glow.key(self,at+KEY_AT,key,11 if key.length()<3 else 9,tone)

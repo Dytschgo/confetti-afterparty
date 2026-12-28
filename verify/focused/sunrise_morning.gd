@@ -145,7 +145,6 @@ func _run() -> void:
 	_blow()
 	t.check(Score.HARMONY.size() == Score.BARS, "every bar of the recording has its notes")
 	journey = _prepare()
-	journey.kit.levels["shock"] = 1
 	set_meta("journey_session", journey)
 	game = load("res://game/scale/grand_tour.tscn").instantiate()
 	root.add_child(game)
@@ -192,13 +191,14 @@ func _run() -> void:
 	# The tall pile is the job while a strong skill rests ready, and only then.
 	game.hunt.restore({})
 	t.check(show.pile_goal().is_empty(), "no word of a skill the player does not have")
-	journey.kit.levels["solar_guillotine"] = 0
-	while journey.kit.level("solar_guillotine") < 1:
-		if not journey.kit.buy("solar_guillotine"):
-			break
-	journey.kit.equip_skill(0,"solar_guillotine")
+	t.check(Staged.prepare(journey,{"solar_guillotine":1}), "learn Find and Solar Guillotine with skill points")
+	t.check(journey.fit_skill("solar_guillotine",2), "move the skill to the third socket")
 	var goal: String = show.pile_goal()
-	t.check(goal.length() <= 45 and ":" in goal and goal.contains("tall pile"), "the pile is named: %s" % goal)
+	t.check(goal.length() <= 45 and goal.begins_with("X at the tall pile:"), "the pile names the equipped key: %s" % goal)
+	var belt = journey.kit.belt
+	t.check(belt.activate_skill("solar_guillotine") and show.pile_goal().is_empty(), "the hint rests during cooldown")
+	belt.tick(belt.slot_at(2).seconds)
+	t.check(not goal.is_empty() and show.pile_goal() == goal, "the tall pile is named again when the skill is ready")
 	for c in game.field.cell_count:
 		if game.field.centers[c].distance_to(Field.HEAP) < 2.7:
 			game.field.live_count -= game.field.remaining[c]

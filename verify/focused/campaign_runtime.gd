@@ -159,6 +159,7 @@ func run() -> void:
 	print("CUT %d IDs including 1 hand pickup; %d vacuum pulses; %.2f s active vacuum route, %.2f s headless wall time" %
 		[trace.size(), pulses - pulses_before, cut_ticks * DT, cut_wall_ms / 1000.0])
 	await stop_scene()
+	await Main.Sounds.drain(self)
 	t.finish(self)
 
 func stage_legacy(path: String) -> PackedByteArray:

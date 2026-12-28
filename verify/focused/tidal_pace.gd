@@ -6,10 +6,17 @@ extends SceneTree
 ##   --save-dir=<new> --gear=lean|mid|rich [--skip-crossing] [--no-tide]
 const Fixture = preload("res://verify/focused/fixture.gd")
 const Hall = preload("res://game/scale/grand_tour.gd")
+const Staged = preload("res://verify/fixtures/staged_skills.gd")
 const GEAR := {
-	"lean":{"vacuum":1,"motor":8,"bag":11,"pull":4,"speed":4,"wide":4,"reach":4,"walk":4,"sprint":4,"shock":3},
-	"mid":{"vacuum":1,"motor":9,"bag":12,"pull":5,"speed":5,"wide":5,"reach":5,"walk":5,"sprint":5,"shock":4,"annihilator":2,"typhoon_drones":2},
-	"rich":{"vacuum":1,"motor":11,"bag":13,"pull":7,"speed":7,"wide":7,"reach":7,"walk":6,"sprint":6,"shock":6,"annihilator":4,"typhoon_drones":4}}
+	"lean":{"vacuum":1,"motor":8,"bag":11,"pull":4,"speed":4,"wide":4,"reach":4,"walk":4,"sprint":4},
+	"mid":{"vacuum":1,"motor":9,"bag":12,"pull":5,"speed":5,"wide":5,"reach":5,"walk":5,"sprint":5},
+	"rich":{"vacuum":1,"motor":11,"bag":13,"pull":7,"speed":7,"wide":7,"reach":7,"walk":6,"sprint":6}}
+# Shockwave is automatic. Lean keeps only the passive, the other two
+# profiles also cast the two skills that unlocked it on their old C/X keys.
+const BUILDS := {
+	"lean":{"annihilator":3,"typhoon_drones":3,"shock":1},
+	"mid":{"annihilator":3,"typhoon_drones":3,"shock":2},
+	"rich":{"annihilator":4,"typhoon_drones":4,"shock":3}}
 const DT := 1.0/30.0
 const TURN := 2.6
 const LIMIT := 900.0
@@ -119,15 +126,16 @@ func _run() -> void:
 	j.begin()
 	j.visited = 2047
 	j.kit.cash = 900000000
-	var slot := 0
-	for id: String in GEAR[gear]:
-		for i in GEAR[gear][id]:
-			if not j.kit.buy(id):
-				print("could not buy ",id," ",i+1)
-				break
-		if id in ["shock","annihilator","typhoon_drones"]:
-			j.kit.equip_skill(slot,id)
-			slot += 1
+	var equipped := Staged.equipment(j,GEAR[gear]) and Staged.prepare(j,BUILDS[gear])
+	if gear == "lean":
+		equipped = equipped and j.fit_skill("",0) and j.fit_skill("",1)
+	else:
+		equipped = equipped and j.fit_skill("annihilator",1) and j.fit_skill("typhoon_drones",2)
+	if not equipped:
+		push_error("Could not prepare Tidal loadout "+gear)
+		quit(1)
+		return
+	print("PACE gear=%s motor=%d SP=%d skills=%s" % [gear,j.kit.level("motor"),j.skill_rewards().spent,j.kit.belt.equipped_ids()])
 	hotel.settings["low_graphics"] = true
 	hotel.settings["volume"] = 0.0
 	j._select(9)

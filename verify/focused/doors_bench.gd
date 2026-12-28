@@ -6,6 +6,7 @@ extends SceneTree
 ## An empty folder is a first run with the Lobby just cleaned; --bought gives it
 ## the machine and six skills of a later lap. A folder that holds
 ## a collection06-v3 is played as it is. Without a window the graphics cost nothing.
+const Staged = preload("res://verify/fixtures/staged_skills.gd")
 const Card = preload("res://ui/room_card.gd")
 const Journey = preload("res://game/campaign/journey.gd")
 var opts := {}
@@ -53,14 +54,14 @@ func _journey() -> Journey:
 		j.visited = 2047
 		if opts.has("bought"):
 			j.kit.cash = 475000000
-			for item: Array in [["vacuum",1],["motor",11],["bag",13]]:
-				for i: int in item[1]:
-					j.kit.buy(item[0])
-			var n := 0
+			if not Staged.equipment(j,{"vacuum":1,"motor":11,"bag":13}):
+				return null
+			var levels := {}
 			for id: String in Journey.Kit.Skills.plugin_ids():
-				if n < 6 and j.kit.buy(id):
-					j.kit.equip_skill(n,id)
-					n += 1
+				levels[id] = 1
+			if not Staged.prepare(j,levels):
+				push_error("Could not stage the six skills for the door benchmark")
+				return null
 		print("DOORS new belt=%s" % [j.kit.belt.equipped_ids()])
 	return j
 
@@ -69,8 +70,11 @@ func _open() -> bool:
 
 func _run() -> void:
 	var way := Array(String(opts.way).split(",")).map(func(s: String) -> int: return int(s))
-	set_meta("journey_session",_journey())
-	var j: Journey = get_meta("journey_session")
+	var j := _journey()
+	if not j:
+		quit(1)
+		return
+	set_meta("journey_session",j)
 	j._select(way[0])
 	set_meta("room_card",true)
 	counting = true

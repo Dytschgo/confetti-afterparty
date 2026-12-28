@@ -188,7 +188,7 @@ func _case() -> bool:
 			g._update_hud()
 			if not t.check(s.facing_prize(g.eye)==(not turn)
 					and (g.link.prompt()=="E  Take "+s.prize)==(not turn)
-					and g.hud._prompt_text==g.link.prompt() and g.hud.prompt_panel.is_visible_in_tree()==(not turn)
+					and g.hud._prompt_text==g.link.prompt() and g.hud.prompt_panel.is_visible_in_tree()==(not g.link.prompt().is_empty())
 					and g.hud.gate_panel.visible==turn and g.hud.progress_pct.text=="100%"
 					and (not turn or g.hud.gate_label.text=="Passage open"),
 					"discovery prompt clears return sign, %d turn=%s draw=%d"%[stage,turn,draw]):

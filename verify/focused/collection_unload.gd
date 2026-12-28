@@ -43,10 +43,21 @@ func _prepare_bag() -> bool:
 	t.check(k.buy("bag") and k.buy("bag") and offer.call().get("target")==1380 and not k.affordable("bag")
 		and not k.buy("bag"),"the first bag for the big halls waits for After Hours")
 	k.bag_offer = Callable()
-	for id in ["vacuum","bag","shock","overdrive","magnet"]:
+	for id in ["vacuum","bag"]:
 		if not t.check(k.collection and k.buy(id),"stage "+id):
 			return false
-	return t.check(k.capacity()==k.Bags.BASE[3] and k.belt.grant_shock(),"the third bag and one Q")
+	if not t.check(k.capacity()==k.Bags.BASE[3],"the third bag"):
+		return false
+	# A carried hotel set plus the starter grant pays for Find and three casts.
+	var j = current_scene.journey
+	var cash: int = k.cash
+	if not t.check(j.earn("skate") and j.earn("remote") and j.skill_points()==4,"stage a complete hotel set"):
+		return false
+	for id in ["find","annihilator","prism_ricochet","phantom_express"]:
+		if not t.check(j.train_skill(id),"train "+id):
+			return false
+	return t.check(k.cash==cash and j.skill_points()==0 and k.belt.equipped_ids()==["annihilator","prism_ricochet","phantom_express"],
+			"all three active slots cost SP only")
 
 func _hotel_sale(instant: bool) -> bool:
 	var g = current_scene
@@ -81,7 +92,7 @@ func _ballroom_sales() -> bool:
 	_at(g,0,8.6)
 	var delays := [2.8,2.2,1.8,1.4,1.1,0.8]
 	for tier in delays.size():
-		if tier and not t.check(k.buy("empty"),"buy Easy Empty "+str(tier)):
+		if tier and not t.check((not k.half_next("empty") or k.buy("empty")) and k.buy("empty"),"buy Easy Empty "+str(tier)):
 			return false
 		var held: int = k.capacity() if tier==1 else 1800
 		var seconds: float = delays[tier]
@@ -94,7 +105,7 @@ func _ballroom_sales() -> bool:
 		if tier==0:
 			_at(g,0,6.8)
 			g.eye.rotation.y = PI
-			t.check(g.link.prompt()=="Move closer to sell · $1,800 pending","same out-of-range cue as the Lobby")
+			t.check(g.link.prompt()=="Move closer to sell","same out-of-range cue as the Lobby")
 			_tap(KEY_E)
 			t.check(not j.unloading() and k.count==held and k.cash==cash,"approach guidance cannot start a sale")
 			_at(g,0,8.6)
@@ -102,14 +113,15 @@ func _ballroom_sales() -> bool:
 		g._update_hud()
 		if not t.check(j.unloading() and g.journey.hotel.unload_duration==seconds and j.intake_blocked() \
 				and hud.unload_panel.is_visible_in_tree() and hud.unload_value.text=="0%" \
-				and hud.unload_caption.text=="Unloading • stay in range" and not hud.prompt_panel.visible,
+				and hud.unload_caption.text=="Unloading" and not hud.prompt_panel.visible,
 				"one progress bar from zero at tier "+str(tier)):
 			return false
 		g._physics_process(seconds/2)
 		for key in [KEY_E,KEY_Q,KEY_X,KEY_C]:
 			_tap(key)
 		t.check(hud.unload_value.text=="50%" and not g._can_draw_paper() and not g._sweep(false) \
-				and k.belt.ready("shock") and not k.belt.slot("magnet").active and not k.belt.slot("overdrive").active,
+				and k.belt.ready("annihilator") and k.belt.ready("prism_ricochet") and k.belt.ready("phantom_express")
+				and k.count==held and k.cash==cash,
 				"no repeat, cast or intake while transferring")
 		if tier==0:
 			_tap(KEY_ESCAPE)
@@ -149,6 +161,7 @@ func _freight_sales() -> bool:
 		return false
 	_tap(KEY_E)
 	g.link.action("donate",3)
+	g.link.action("resume",null)
 	t.check(j.donated==3 and k.count==17 and k.cash==cash and not j.unloading(),"gift remains voluntary and unpaid")
 	_at(g,west.x+1.6,west.y)
 	_tap(KEY_E)
@@ -158,7 +171,7 @@ func _freight_sales() -> bool:
 	g._physics_process(0.4)
 	t.check(g.hud.unload_value.text=="50%" and k.count==17 and k.cash==cash,"mapped Ocean station follows Easy Empty V")
 	g._physics_process(0.4)
-	if not t.check(not k.count and j.pace().cash_paid==17 and k.cash==cash+17 and k.buy("empty"),"station sale and final tier"):
+	if not t.check(not k.count and j.pace().cash_paid==17 and k.cash==cash+17 and k.buy("empty") and k.buy("empty"),"station sale and final tier"):
 		return false
 	cash = k.cash
 	_at(g,0,8.6)

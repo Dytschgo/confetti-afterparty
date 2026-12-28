@@ -381,6 +381,11 @@ func _test_wreck_rules() -> void:
 func _test_wreck_run() -> void:
 	var a := _open_site(Trials.Site.WRECK)
 	var g = a.game
+	var gate: Vector2i = g.gate_cell()
+	var p := Wreck.cell_centre(gate.x,gate.y)
+	var grille: Node3D = a._view._grille
+	t.check(grille.visible and grille.position.is_equal_approx(Vector3(p.x,0,p.y))
+		and a._view._locks.size() == 3,"the three-lock grille covers the blocked cell")
 	var held := {}
 	var legs: Array = [
 		[_cell(7, 9), _cell(7, 8), _cell(3.5, 8), _cell(3.5, 6), _cell(2, 6), _cell(2, 5), _cell(2, 2)],
@@ -398,6 +403,8 @@ func _test_wreck_run() -> void:
 		if not ok:
 			break
 	t.check(ok and g.keys_found() == 3 and g.gate_open, "wreck three keys collected by driving, grille open")
+	t.check(not grille.visible and a._view._locks.all(func(lock): return lock.material_override == a._view._unlocked),
+		"all three lock faces light and the grille clears the sub")
 	ok = ok and _drive(a, held, _cell(10.5, 10), 1200, 0.25)
 	ok = ok and _face(a, held, g.bell_spot(), 600)
 	for _i in 30:

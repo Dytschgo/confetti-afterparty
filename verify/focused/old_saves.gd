@@ -37,7 +37,34 @@ func _lost(before: Dictionary, after: Dictionary) -> String:
 	return "; ".join(out)
 
 func _same(before: Dictionary, j: Journey, what: String) -> bool:
-	var lost := _lost(before,Facts.of(j))
+	# Legacy cash tiers remain in the permanent ledger. The three former
+	# buttons now unlock passive pairs. Preserve every other key and verify
+	# the conversion independently, including the two battle slots.
+	var expected := before.duplicate(true)
+	expected.levels.find = 1.0
+	expected.levels.luck = 0.0
+	var pairs := {"shock":["typhoon_drones","annihilator"],"overdrive":["phantom_express","typhoon_drones"],
+		"magnet":["prism_ricochet","chrono_singularity"]}
+	var boss := ["",""]
+	for id in pairs:
+		if before.skills.has(id):
+			var tier: int = int(before.skills[id])
+			expected.skills[id] = 3.0 if tier>=8 else (2.0 if tier>=4 else 1.0)
+			for parent in pairs[id]:
+				expected.skills[parent] = maxf(3.0,before.skills.get(parent,0.0))
+	for i in 3:
+		var id: String = before.sockets[i]
+		if id in pairs:
+			expected.sockets[i] = ""
+			if before.skills.has(id) and "" in boss:
+				boss[boss.find("")] = id
+	for id in pairs:
+		if not before.skills.has(id) and expected.skills.get(pairs[id][0],0)>=3 and expected.skills.get(pairs[id][1],0)>=3:
+			expected.skills[id] = 1.0
+	t.check(j.kit.belt.boss_passives()==boss and j.skill_points()>=0,what+" converts slots and covers the paid ranks")
+	var lost := _lost(expected,Facts.of(j))
+	if j.kit.motor_steps!=0 or j.kit.half("motor"):
+		lost += " unexpected Motor fitting"
 	return t.check(lost.is_empty(),what+("" if lost.is_empty() else ": "+lost))
 
 func _opens(name: String, save: Dictionary) -> void:
@@ -83,7 +110,7 @@ func _long_timers(saves: Dictionary) -> void:
 	_same(saves[name].facts,j,"long timers cost nothing else")
 	var belt := j.kit.belt
 	for id in belt.IDS + Journey.Kit.Skills.plugin_ids():
-		if belt.skill_level(id):
+		if saves[name].facts.skills.has(id):
 			var left: float = belt.slot(id).seconds
 			t.check(left > 0.0 and left < 300.0,"%s waits no longer than today (%.1f s)" % [id,left])
 	t.check(j.checkpoint() and Facts.open(path) != null,"the cut timers save and open again")
@@ -124,4 +151,8 @@ func _halls(saves: Dictionary) -> void:
 		t.check(hall.journey.checkpoint(hall._room_snapshot()),name+" saves inside the hall")
 		_same(facts,hall.journey,name+" lost nothing by walking in")
 		hall.free()
-	await create_timer(0.3).timeout
+	# At fixed FPS a simulated 300 ms can end before the Dummy driver
+	# processes a single block. Let it retire the last room's two decks.
+	await process_frame
+	await process_frame
+	OS.delay_msec(300)

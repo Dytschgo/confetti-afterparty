@@ -1,31 +1,77 @@
 extends RefCounted
-## Modern metallic palette, fonts and Theme for the Confetti Afterparty interface.
-## Plates and buttons come from the approved artwork via ui_assets.gd; when a texture is
-## missing the same theme falls back to flat graphite boxes.
+## The Afterglow palette, fonts and Theme for the Confetti Afterparty interface:
+## deep teal glass, ice for what is on or owned, amber for what to do next.
+## Surfaces come from ui_assets.gd.
 
 const A := preload("ui_assets.gd")
 
-# Charcoal anodized metal, satin silver, petrol teal and warm ivory (sampled from the art).
-const GRAPHITE := Color("2a2c2e")
-const GRAPHITE_DEEP := Color("151719")
-const STEEL := Color("a7abad")
-const STEEL_LIGHT := Color("d6d8d8")
-const IVORY := Color("efe4d4")
-const INK := Color("1d2022")
-const INK_MUTED := Color("4a4f52")
-const TEAL := Color("0b7a70")
-const TEAL_LIGHT := Color("43d1c1")
-const CORAL := Color("ec7448")
-const AMBER := Color("f1b23c")
-const RED := Color("f05a4a")
-const SHADE := Color("0d1416")
+# Dark glass, from the lightest to the darkest.
+const GRAPHITE := Color("0a2c34")
+const GRAPHITE_DEEP := Color("03141a")
+const SHADE := Color("010b10")
+# Quiet words and outlines.
+const STEEL := Color("9fbdc6")
+const STEEL_LIGHT := Color("d3e5e8")
+const HINT := Color("7da3ab")
+const LINE := Color("649b97")
+# Words.
+const IVORY := Color("fff4da")
+# Words on an amber button, and nothing else.
+const INK := Color("1a1204")
+const INK_MUTED := Color("9fbdc6")
+const TEAL := Color("0a8f84")
+const TEAL_LIGHT := Color("69ffe1")
+const CORAL := Color("ff8a6a")
+const AMBER := Color("ffc146")
+const GOLD := Color("ffde85")
+const BRASS := Color("d19435")
+const RED := Color("ff6a5a")
 
 const FOCUS := TEAL_LIGHT
 
 const FONT_FAMILIES := ["Bahnschrift", "DIN Alternate", "Segoe UI", "Helvetica Neue", "Arial", "Liberation Sans", "sans-serif"]
 
 
+static var _fonts := {}
+
+
+## One font per look. Drawn text needs it to stay: its letters go with it.
 static func font(weight := 400, tabular := false, spacing := 0) -> Font:
+	var look := Vector3i(weight, int(tabular), spacing)
+	if not _fonts.has(look):
+		_fonts[look] = _font(weight, tabular, spacing)
+	return _fonts[look]
+
+
+## The lettering of the game's own name, for the title and big wins.
+static func party() -> Font:
+	return _face("party", "res://ui/fonts/Shrikhand-Regular.ttf")
+
+
+## Carved capitals for the fight: its titles, names and end screens.
+static func fight(weight := 600, spacing := 0) -> Font:
+	var look := "fight%d/%d" % [weight, spacing]
+	if not _fonts.has(look):
+		var variation := FontVariation.new()
+		variation.base_font = load("res://ui/fonts/Cinzel.ttf")
+		variation.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): weight}
+		variation.spacing_glyph = spacing
+		_fonts[look] = variation
+	return _fonts[look]
+
+
+## The same capitals with flourishes. For the one great name.
+static func fight_ornate() -> Font:
+	return _face("ornate", "res://ui/fonts/CinzelDecorative-Bold.ttf")
+
+
+static func _face(look: String, path: String) -> Font:
+	if not _fonts.has(look):
+		_fonts[look] = load(path)
+	return _fonts[look]
+
+
+static func _font(weight: int, tabular: bool, spacing: int) -> Font:
 	var system := SystemFont.new()
 	system.font_names = PackedStringArray(FONT_FAMILIES)
 	system.font_weight = weight
@@ -44,10 +90,10 @@ static func font(weight := 400, tabular := false, spacing := 0) -> Font:
 	return variation
 
 
-# -- Plates (slice fractions l, t, r, b; content margins in 1280x720 units) -----------
+# -- Plates (content margins in 1280x720 units) ---------------------------------------
 
 static func dialog() -> StyleBox:
-	return A.plate("dialog_frame", [0.045, 0.135, 0.045, 0.06], [34, 50, 34, 30])
+	return A.plate("dialog_frame", [0.045, 0.135, 0.045, 0.06], [34, 32, 34, 30])
 
 
 static func button_plate(name: String, modulate := Color.WHITE) -> StyleBox:
@@ -64,7 +110,7 @@ static func build() -> Theme:
 	t.default_font = body
 	t.default_font_size = 18
 
-	# Labels on dark metal ---------------------------------------------------------
+	# Labels ---------------------------------------------------------
 	t.set_color("font_color", "Label", IVORY)
 	_label(t, "Eyebrow", caps, 13, TEAL_LIGHT)
 	_label(t, "EyebrowDark", caps, 14, TEAL_LIGHT)
@@ -79,21 +125,23 @@ static func build() -> Theme:
 	_label(t, "Setting", semibold, 19, IVORY)
 	_label(t, "CardTitle", semibold, 20, IVORY)
 	_label(t, "CardCost", numbers, 20, IVORY)
-	# Labels on ivory and silver faces -----------------------------------------------
-	_label(t, "InkCaps", caps, 11, INK_MUTED)
-	_label(t, "InkValue", numbers, 16, INK)
-	_label(t, "InkBody", semibold, 16, INK)
-	_label(t, "InkTitle", semibold, 15, INK)
-	_label(t, "InkHeading", bold, 20, INK)
-	_label(t, "InkDetail", body, 13, INK)
-	_label(t, "Readout", numbers, 18, INK)
-	_label(t, "Stat", numbers, 26, INK)
-	_label(t, "StatCaption", semibold, 12, INK_MUTED)
-	_label(t, "PaperBody", semibold, 16, INK)
+	# Figures and captions on the small plates ----------------------------------------
+	_label(t, "InkCaps", caps, 11, STEEL)
+	_label(t, "InkValue", numbers, 16, IVORY)
+	_label(t, "InkBody", semibold, 16, IVORY)
+	_label(t, "InkTitle", semibold, 15, IVORY)
+	_label(t, "InkHeading", bold, 20, IVORY)
+	_label(t, "InkDetail", body, 13, STEEL_LIGHT)
+	_label(t, "Readout", numbers, 18, IVORY)
+	_label(t, "Stat", numbers, 26, IVORY)
+	_label(t, "StatCaption", semibold, 12, STEEL)
+	_label(t, "PaperBody", semibold, 16, IVORY)
 	# HUD ------------------------------------------------------------------------------
 	_label(t, "HudLabel", caps, 12, STEEL_LIGHT)
 	_label(t, "HudTab", caps, 13, IVORY)
 	_label(t, "HudTitle", semibold, 19, IVORY)
+	_label(t, "RoomNumber", numbers, 14, TEAL_LIGHT)
+	t.set_stylebox("normal", "RoomNumber", A.glass("tab_number", [7, 2, 7, 3]))
 	_label(t, "HudNumber", numbers, 25, IVORY)
 	_label(t, "HudValue", numbers, 17, IVORY)
 	_label(t, "HudBody", semibold, 16, IVORY)
@@ -108,44 +156,34 @@ static func build() -> Theme:
 
 	# Panels ---------------------------------------------------------------------------
 	_panel(t, "Dialog", dialog())
-	_panel(t, "RoomPlate", A.plate("room_plate", [0.05, 0.3, 0.17, 0.3], [18, 6, 10, 6]))
-	_panel(t, "ObjectivePlate", A.plate("objective_plate", [0.12, 0.3, 0.035, 0.3], [40, 10, 14, 10]))
-	_panel(t, "CashPlate", A.plate("cash_plate", [0.29, 0.3, 0.07, 0.3], [6, 4, 20, 4]))
-	_panel(t, "PendingPlate", A.plate("pending_plate", [0.12, 0.3, 0.05, 0.3], [30, 4, 14, 4]))
+	_panel(t, "RoomPlate", A.plate("room_plate", [0.05, 0.3, 0.17, 0.3], [16, 6, 8, 6]))
+	_panel(t, "ObjectivePlate", A.plate("objective_plate", [0.12, 0.3, 0.035, 0.3], [18, 8, 16, 8]))
+	_panel(t, "CashPlate", A.plate("cash_plate", [0.29, 0.3, 0.07, 0.3], [8, 4, 18, 4]))
+	_panel(t, "PendingPlate", A.plate("pending_plate", [0.12, 0.3, 0.05, 0.3], [16, 4, 16, 4]))
 	_panel(t, "ToolPlate", A.plate("tool_plate", [0.08, 0.3, 0.08, 0.3], [30, 4, 30, 4]))
-	_panel(t, "AlertPlate", A.plate("alert_plate", [0.12, 0.25, 0.08, 0.22], [24, 13, 18, 13]))
-	_panel(t, "PromptPlate", A.plate("prompt_plate", [0.27, 0.27, 0.06, 0.27], [62, 9, 18, 9]))
+	_panel(t, "AlertPlate", A.plate("alert_plate", [0.12, 0.25, 0.08, 0.22], [22, 13, 22, 13]))
+	_panel(t, "PromptPlate", A.plate("prompt_plate", [0.27, 0.27, 0.06, 0.27], [18, 8, 18, 8]))
 	_panel(t, "KeyCap", A.plate("keycap", [0.24, 0.24, 0.24, 0.24], [8, 3, 8, 4]))
 	_panel(t, "StatPlate", A.plate("stat_plate", [0.11, 0.25, 0.11, 0.2], [24, 12, 24, 10]))
 	_panel(t, "SlotEmpty", A.plate("slot_empty", [0.2, 0.2, 0.2, 0.2], [8, 8, 8, 8]))
 	_panel(t, "SlotOwned", A.plate("slot_owned", [0.2, 0.2, 0.2, 0.2], [8, 8, 8, 8]))
 	_panel(t, "ReadoutPlate", A.plate("readout_plate", [0.14, 0.3, 0.14, 0.3], [14, 3, 14, 4]))
-	var chip := StyleBoxFlat.new()
-	chip.bg_color = Color(GRAPHITE_DEEP, 0.82)
-	chip.border_color = Color(STEEL, 0.55)
-	chip.set_border_width_all(1)
-	chip.set_corner_radius_all(3)
-	chip.content_margin_left = 10
-	chip.content_margin_right = 10
-	chip.content_margin_top = 2
-	chip.content_margin_bottom = 3
+	var chip := A.glass("tool_plate", [10, 2, 10, 3])
 	_panel(t, "HudChip", chip)
 	t.set_stylebox("panel", "TooltipPanel", chip)
 	t.set_color("font_color", "TooltipLabel", IVORY)
 
 	# Buttons ----------------------------------------------------------------------------
-	var focus := A.plate("button_focus_overlay", [0.075, 0.32, 0.075, 0.32], [0, 0, 0, 0])
-	var pressed := button_plate("button_pressed")
-	var disabled := button_plate("button_disabled", Color(1, 1, 1, 0.85))
-	# Primary: satin ivory face.
-	_button(t, "Button", semibold, 19, button_plate("button_primary"), button_plate("button_primary", Color(1.08, 1.08, 1.06)),
-		pressed, disabled, focus, INK, INK, IVORY, Color(IVORY, 0.45))
-	_button(t, "DarkPrimaryButton", semibold, 20, button_plate("button_primary"), button_plate("button_primary", Color(1.08, 1.08, 1.06)),
-		pressed, disabled, focus, INK, INK, IVORY, Color(IVORY, 0.45))
-	# Secondary: graphite face.
+	var focus := button_plate("button_focus_overlay")
+	var disabled := button_plate("button_disabled")
+	# Primary: lit amber, the one thing to do next.
+	for v in ["Button", "DarkPrimaryButton"]:
+		_button(t, v, semibold, 19 if v == "Button" else 20, button_plate("button_primary"), button_plate("button_primary_hover"),
+			button_plate("button_primary_down"), disabled, focus, INK, INK, INK, Color(STEEL, 0.75))
+	# Secondary: quiet glass.
 	for v in ["GhostButton", "DarkGhostButton"]:
-		_button(t, v, semibold, 19, button_plate("button_secondary"), button_plate("button_secondary", Color(1.25, 1.25, 1.25)),
-			pressed, disabled, focus, IVORY, Color.WHITE, IVORY, Color(IVORY, 0.45))
+		_button(t, v, semibold, 19, button_plate("button_secondary"), button_plate("button_secondary_hover"),
+			button_plate("button_pressed"), disabled, focus, IVORY, Color.WHITE, TEAL_LIGHT, Color(STEEL, 0.6))
 
 	# Upgrade rows and the Lobby Vac card.
 	var row := A.plate("shop_row", [0.235, 0.2, 0.22, 0.2], [0, 0, 0, 0])
@@ -159,30 +197,19 @@ static func build() -> Theme:
 	var card_off := A.plate("slot_empty", [0.2, 0.2, 0.2, 0.2], [14, 14, 14, 14], Color(0.8, 0.8, 0.8, 0.95))
 	_button(t, "ToolCard", semibold, 16, card, card_on, card_down, card_off, card_on, IVORY, IVORY, IVORY, Color(IVORY, 0.5))
 
-	# A quiet backing for the room list. The shop artwork has a price
-	# inlay across the middle, where the destination and game count go.
-	var room := StyleBoxFlat.new()
-	room.bg_color = Color("1b2023")
-	room.border_color = Color(STEEL, 0.36)
-	room.set_border_width_all(1)
-	room.set_corner_radius_all(5)
-	var room_hover := room.duplicate() as StyleBoxFlat
-	room_hover.bg_color = Color("243d3f")
-	room_hover.border_color = TEAL_LIGHT
-	var room_down := room_hover.duplicate() as StyleBoxFlat
-	room_down.bg_color = Color("113334")
-	var room_focus := focus_box(FOCUS, 5)
-	room_focus.set_expand_margin_all(0)
-	room_focus.border_width_left = 6
-	_button(t, "RoomChoice", semibold, 19, room, room_hover, room_down, room, room_focus,
-		IVORY, IVORY, IVORY, Color(IVORY, 0.5))
+	# The room list: the same rows, taller, with a place for the game count.
+	_button(t, "RoomChoice", semibold, 19, A.glass("shop_row"), A.glass("button_secondary_hover"), A.glass("button_pressed"), A.glass("shop_row"),
+		A.glass("shop_row_selected"), IVORY, IVORY, IVORY, Color(IVORY, 0.5))
 
-	# Menu lists: faint rows, one ivory row for the selection.
+	# Menu lists: faint rows, one lit row for the selection.
 	const Quiet := preload("quiet_list.gd")
 	var lit := Quiet.row_box(true)
 	_button(t, "QuietRow", semibold, 20, Quiet.row_box(false), Quiet.row_box(false, true), Quiet.row_box(true, false, true), Quiet.row_box(false), lit,
-		IVORY, IVORY, INK, Color(IVORY, 0.35))
-	t.set_color("font_focus_color", "QuietRow", INK)
+		IVORY, IVORY, TEAL_LIGHT, Color(IVORY, 0.35))
+	t.set_color("font_focus_color", "QuietRow", Color.WHITE)
+
+	t.set_stylebox("background", "ProgressBar", A.glass("progress_track", [0, 0, 0, 0]))
+	t.set_stylebox("fill", "ProgressBar", A.glass("progress_fill", [0, 0, 0, 0]))
 
 	# Sliders and toggles ----------------------------------------------------------------
 	t.set_stylebox("slider", "HSlider", A.plate("slider_track", [0.06, 0.3, 0.06, 0.3], [0, 10, 0, 10]))
@@ -204,7 +231,7 @@ static func build() -> Theme:
 	flat.content_margin_bottom = 4
 	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
 		t.set_stylebox(state, "CheckButton", flat)
-	t.set_stylebox("focus", "CheckButton", focus_box(FOCUS, 15))
+	t.set_stylebox("focus", "CheckButton", focus_box(FOCUS, 17))
 	var on := A.half("toggle_on")
 	var off := A.half("toggle_off")
 	if on and off:
@@ -261,7 +288,7 @@ static func _button(t: Theme, type: String, f: Font, size: int, normal: StyleBox
 
 
 static func focus_box(color: Color, radius: int) -> StyleBoxFlat:
-	# A thin teal reveal ring outside the control, matching the focused-button inlay.
+	# A thin ice ring outside the control.
 	var box := StyleBoxFlat.new()
 	box.draw_center = false
 	box.border_color = color

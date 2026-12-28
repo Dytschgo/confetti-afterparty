@@ -109,7 +109,7 @@ func _run() -> void:
 		t.check(line.length() <= 34,"board line fits: %s" % line)
 	print("SCHEDULE goals ",goals.keys().filter(func(g: String) -> bool: return not g.begins_with("Clear") or g.contains("24M")))
 	hall.free()
-	await create_timer(0.3).timeout
+	await Fixture.drain_audio(self, 0.3)
 	t.finish(self)
 
 func _stand(at: Vector2, target: Vector2) -> void:

@@ -7,6 +7,7 @@ extends SceneTree
 const Fixture = preload("res://verify/focused/fixture.gd")
 const BoostRegistry = preload("res://game/campaign/boost_registry.gd")
 const BoostManager = preload("res://game/campaign/boost_manager.gd")
+const Garden = preload("res://game/scale/maps/winter/works.gd")
 const BoostHud = preload("res://ui/boost_hud.gd")
 const BoostFxOverlay = preload("res://ui/boost_fx_overlay.gd")
 const KeyLore = preload("res://game/campaign/key_lore.gd")
@@ -26,6 +27,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	_check_boost_system()
+	_check_garden_glass()
 	_check_keys_and_free_upgrades()
 	await _check_key_cards()
 	await _check_dialogue_turns()
@@ -73,6 +75,35 @@ func _check_boost_system() -> void:
 	hud.queue_free()
 	fx.queue_free()
 
+func _check_garden_glass() -> void:
+	# Entering the garden with a running boost must rebuild the right glass
+	# on the vacuum, including the time left in it.
+	var field := preload("res://game/scale/field.gd").new()
+	if not t.check(field.setup(3000000, 4926, {}, true, true), "Winter Garden floor loads"):
+		return
+	Garden.register()
+	for i in Garden.COUNT:
+		var boosts := BoostManager.new()
+		boosts.grant(Garden.BOOSTS[i])
+		boosts.tick(Garden.SECONDS / 2.0)
+		var vacuum := Node3D.new()
+		var works := Garden.new()
+		works.setup({"journey": {"boosts": boosts}, "upgrades": {"_model": vacuum}}, field, true, true)
+		var glass := vacuum.get_node_or_null("JuiceGlass") as Node3D
+		var label: String = Garden.NAMES[i]
+		t.check(works._head is MeshInstance3D and works._wheel is MeshInstance3D
+				and works._stand_sap != null and works._stand_sap.mesh != null, "press can fill the glass for " + label)
+		t.check(glass != null and glass.visible and works._glass_sap != null and works._glass_sap.mesh != null
+				and is_equal_approx(works._glass_sap.scale.y, 0.5), "half-full glass restored for " + label)
+		var charms := works._charms.filter(func(charm: Node3D) -> bool: return charm.visible)
+		t.check(charms.size() == 1 and charms[0].name == "GlassCharm%d" % i
+				and charms[0].mesh != null, "only the active juice charm shows for " + label)
+		boosts.tick(Garden.SECONDS / 2.0)
+		works._pose_glass(0.0)
+		t.check(glass != null and not glass.visible, "empty glass disappears for " + label)
+		works.free()
+		vacuum.free()
+
 func _check_key_cards() -> void:
 	var cards := preload("res://game/discoveries.gd").new()
 	root.add_child(cards)
@@ -115,11 +146,8 @@ func _check_keys_and_free_upgrades() -> void:
 		t.check(model != null, "unique Blender room key loads for stage %d" % stage)
 		if model != null:
 			model.free()
-		t.check(not KeyLore.title(stage).is_empty() and KeyLore.hint(stage).length() > 30,
-			"KeyLore has title and rich next-room hint for stage %d" % stage)
-	for juice: String in ["winter_juice_leaf.glb", "winter_juice_fruit.glb"]:
-		var packed := ResourceLoader.load("res://assets/props/rebuild/" + juice) as PackedScene
-		t.check(packed != null, "Winter Garden mini juice GLB loads: " + juice)
+		t.check(not KeyLore.title(stage).is_empty() and KeyLore.hint(stage).length() in range(10, 70),
+			"KeyLore has a title and one short line for stage %d" % stage)
 	var kit := Kit.new(true)
 	kit.cash = 0
 	var rng := RandomNumberGenerator.new()

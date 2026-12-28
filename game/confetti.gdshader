@@ -13,10 +13,12 @@ varying vec2 paper_uv;
 varying flat int shape_id;
 varying flat float brightness;
 varying flat float rumple;
+varying flat float charged;
 
 void vertex() {
 	VERTEX.xz *= paper_scale;
-	shape_id = int(INSTANCE_CUSTOM.x);
+	charged = step(5.5,INSTANCE_CUSTOM.x);
+	shape_id = int(INSTANCE_CUSTOM.x)-int(charged)*6;
 	paper_uv = UV;
 	brightness = INSTANCE_CUSTOM.z;
 	rumple = INSTANCE_CUSTOM.w;
@@ -65,6 +67,11 @@ void fragment() {
 	}
 	float fold_shade = mix(1.0, mix(0.76, 1.0, smoothstep(0.42, 0.54, paper_uv.x)), max(0.0,rumple));
 	vec3 tissue = COLOR.rgb * mix(vec3(1.0), paper.rgb, 0.54) * brightness * fold_shade;
+	if (charged>0.5) {
+		float seam = abs(paper_uv.x-0.5+0.34*(abs(paper_uv.y-0.5)-0.25));
+		vec3 foil_dye = mix(vec3(0.43,0.10,0.85),vec3(0.20,0.87,1.25),smoothstep(0.25,0.96,paper_uv.y));
+		tissue = mix(mix(tissue,foil_dye,0.76),vec3(1.22,1.07,1.72),1.0-smoothstep(0.04,0.14,seam));
+	}
 	if (rumple < 0.0) {
 		float detail = 1.0 - smoothstep(0.047, 0.126, max(footprint.x,footprint.y));
 		// The 1.0 to 3.4 mm tent already in this mesh gets a shaded leaf,

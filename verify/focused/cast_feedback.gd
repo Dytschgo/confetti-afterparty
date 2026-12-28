@@ -99,7 +99,7 @@ func _receipt(screen: Control, hud: HUD, r: Receipt) -> void:
 	r.show_cast(0,100)
 	t.check(not r.visible and not r.is_processing(),"zero pickup is silent")
 	r.show_cast(1,0)
-	t.check(r.number.text=="1" and r.caption.text=="PIECE · SHOCKWAVE" and r.pending_delta==0,"single pickup without pending dollars")
+	t.check(r.number.text=="1" and r.caption.text=="PIECE" and r.pending_delta==0,"single pickup without pending dollars")
 	r._process(0.95)
 	t.check(r.modulate.a>0.0 and r.modulate.a<1.0,"brief fade")
 	r.show_cast(100000000,999999999)
@@ -108,8 +108,8 @@ func _receipt(screen: Control, hud: HUD, r: Receipt) -> void:
 	r.set_process(false)
 	await process_frame
 	var center := screen.size*0.5
-	t.check(r.get_node_or_null("PendingGain")==null and hud.pending_panel!=null,
-			"Q uses the single pending total and cannot display a second unbanked cash delta")
+	t.check(r.get_node_or_null("PendingGain")==null and hud.find_child("PendingPanel",true,false)==null,
+			"money appears only once it is paid")
 	print("Receipt bounds: ",r.number.get_global_rect()," caption ",r.caption.get_global_rect())
 	t.check(r.number.get_theme_font_size("font_size")==36 and absf(r.number.get_global_rect().get_center().x-center.x)<=1
 			and r.number.get_global_rect().end.y<r.caption.get_global_rect().position.y

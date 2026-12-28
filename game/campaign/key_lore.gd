@@ -21,7 +21,7 @@ const ENTRIES := {
 		"glb": KEY_DIR + "key_101.glb",
 		"title": "Frost-Glass Key",
 		"next_room": "Winter Garden",
-		"hint": "Cold to the touch, filigree shaped like greenhouse frost. Beyond the next doors, snow drifts indoors under glass—and rumor says tiny botanical tonics lie buried beneath the paper.",
+		"hint": "Cold as frost. The next hall has snow under glass.",
 		"wall_missing": "Find the Frost-Glass Key in Sunrise Ballroom   ·   Unlocks a free Store upgrade",
 	},
 	1: {
@@ -29,7 +29,7 @@ const ENTRIES := {
 		"glb": KEY_DIR + "key_102.glb",
 		"title": "Harbour Helm Key",
 		"next_room": "Ocean Terminal",
-		"hint": "Smells faintly of sea salt and polished brass. Up ahead, ocean liners wait at the pier, baggage chutes are jammed, and the harbour cutters are revving for a race.",
+		"hint": "It smells of sea salt.",
 		"wall_missing": "Find the Harbour Helm Key in Winter Garden   ·   Unlocks a free Store upgrade",
 	},
 	2: {
@@ -37,7 +37,7 @@ const ENTRIES := {
 		"glb": KEY_DIR + "key_103.glb",
 		"title": "Synth-Star Key",
 		"next_room": "Neon Arena",
-		"hint": "Hums like a bass amp left on overnight. The next hall burns neon from floor to skyline—expect stage drums, star pinball, and a rooftop kart circuit built for speed.",
+		"hint": "It hums like an amp left on overnight.",
 		"wall_missing": "Find the Synth-Star Key in Ocean Terminal   ·   Unlocks a free Store upgrade",
 	},
 	3: {
@@ -45,7 +45,7 @@ const ENTRIES := {
 		"glb": KEY_DIR + "key_104.glb",
 		"title": "Sun-Forge Key",
 		"next_room": "Ember Foundry",
-		"hint": "Still warm from the furnace. Beyond the arena, molten glass pours through Venetian canals, overhead cranes haul hot iron, and the Sun Press stamps gold in the dark.",
+		"hint": "Still warm from the furnace.",
 		"wall_missing": "Find the Sun-Forge Key in Neon Arena   ·   Unlocks a free Store upgrade",
 	},
 	4: {
@@ -53,7 +53,7 @@ const ENTRIES := {
 		"glb": KEY_DIR + "key_105.glb",
 		"title": "Abyssal Nautilus Key",
 		"next_room": "Tidal Observatory",
-		"hint": "Coiled like a deep-sea shell and glistening with saltwater. Next stop sits beneath an ocean dome where glowing whales cruise the glass and sunken treasure waits below.",
+		"hint": "Coiled like a deep-sea shell.",
 		"wall_missing": "Find the Abyssal Nautilus Key in Orbital Pavilion   ·   Unlocks a free Store upgrade",
 	},
 	5: {
@@ -61,7 +61,7 @@ const ENTRIES := {
 		"glb": KEY_DIR + "key_106.glb",
 		"title": "Confetti Works Master Key",
 		"next_room": "Confetti Works Valley",
-		"hint": "Stamped with twin smokestacks and a folded paper crane. This opens the service exit to the valley itself—four roaring factories and the Proprietor who started this mess.",
+		"hint": "Stamped with twin smokestacks. It opens the service exit.",
 		"wall_missing": "Find the Confetti Works Master Key in Aurora Grand Finale   ·   Unlocks a free Store upgrade",
 	},
 	6: {
@@ -69,7 +69,7 @@ const ENTRIES := {
 		"glb": KEY_DIR + "key_107.glb",
 		"title": "Celestial Orrery Key",
 		"next_room": "Orbital Pavilion",
-		"hint": "Balanced on tiny interlocking brass rings. Past the foundry doors, miniature planets orbit overhead, an eclipse waits to align, and rocket gliders tear through an ice belt.",
+		"hint": "Tiny brass rings turn around it.",
 		"wall_missing": "Find the Celestial Orrery Key in Ember Foundry   ·   Unlocks a free Store upgrade",
 	},
 	7: {
@@ -77,7 +77,7 @@ const ENTRIES := {
 		"glb": KEY_DIR + "key_108.glb",
 		"title": "Conductor's Express Key",
 		"next_room": "Midnight Express",
-		"hint": "A winged rail wheel with a ruby lantern glint. Ahead lies the alpine concourse—switching tracks at Clocktower Junction, velvet Pullman cars, and a steam run up the summit.",
+		"hint": "A winged rail wheel with a ruby lantern.",
 		"wall_missing": "Find the Conductor's Express Key in Tidal Observatory   ·   Unlocks a free Store upgrade",
 	},
 	8: {
@@ -85,7 +85,7 @@ const ENTRIES := {
 		"glb": KEY_DIR + "key_109.glb",
 		"title": "Aurora Crown Key",
 		"next_room": "Aurora Grand Finale",
-		"hint": "Cuts the light into green and violet ribbons. Only the grand polar ballroom remains now—curtains of northern light above, a hundred million scraps below, and the final door beyond.",
+		"hint": "It splits the light into green and violet.",
 		"wall_missing": "Find the Aurora Crown Key in Midnight Express   ·   Unlocks a free Store upgrade",
 	},
 }

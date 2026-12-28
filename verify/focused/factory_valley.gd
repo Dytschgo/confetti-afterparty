@@ -199,13 +199,47 @@ func _banks(scene: Valley) -> void:
 	t.check(paper.collect_area(from, from, 1.0, 12345) == 12345 and before - paper.left() == 12345, "a skill never exceeds its budget")
 	paper.collect_area(from, from, 1.5, 100_000_000, Vector3(-22, 0, 13))
 	t.check(paper.depth_at(Vector3(-26, 0, 13)) == 0.0, "Express clears a continuous lane")
+	_express_lane(paper)
 	# Walls hold: nothing leaves a workshop through its side.
 	var mill := scene.world.factories[1].position
 	t.check(not paper.aim(mill + Vector3(-14.5, 1.6, 3), Vector3(1, -0.25, 0).normalized(), 9.0).is_finite(), "no paper through a workshop wall")
-	var again := scene.Paper.new()
-	again.build(true, 40_000_000)
-	t.check(absi(again.swept() - 40_000_000) < 10, "a second visit finds the swept paper gone: %d" % again.swept())
-	again.free()
+	for swept: int in [1, 40_000_000, scene.Paper.TOTAL]:
+		var again := scene.Paper.new()
+		again.build(true, swept)
+		t.check(again.swept() == swept and again.left() == scene.Paper.TOTAL - swept,
+				"a second visit restores the exact sweep of %d, found %d" % [swept, again.swept()])
+		if swept == 40_000_000:
+			t.check(again.floors[0].field.live_count == 54_600_000 and again.floors[1].field.live_count == 5_400_000,
+					"the yard and terrace keep their 91% and 9% shares")
+		again.free()
+
+
+## End a tier VI Express run on live paper. A bare final stop can mask
+## a stale surface by clearing the last disc's dirty prefix.
+func _express_lane(paper: Valley.Paper) -> void:
+	var yard := paper.floors[0]
+	var terrace := paper.floors[1].field.live_count
+	var pulse := yard.field.pulse
+	var before := paper.left()
+	var from := Vector3(46, 0, 13)
+	var express := paper.collect_area(from, from, 2.8, 20_000_000, Vector3(12, 0, 13))
+	t.check(express > 0 and before - paper.left() == express and yard.field.last_take == express
+			and yard.field.pulse == pulse + 1 and paper.floors[1].field.live_count == terrace,
+			"Express reports one exact yard pickup and leaves the terrace alone")
+	var chunks := {}
+	var stale_shadows := 0
+	for i in range(0, yard.field.taken.size(), 3):
+		var c := yard.field.taken[i]
+		chunks[yard.view._touch[c] & 65535] = true
+		if yard.view._contact[c] != 0:
+			stale_shadows += 1
+	var stale_chunks := 0
+	for chunk: int in chunks:
+		var packed := yard.view._pack_chunk(chunk)
+		if yard.view._chunk_data[chunk] != packed[0].slice(0, packed[1] * 16):
+			stale_chunks += 1
+	t.check(paper.depth_at(Vector3(29, 0, 13)) == 0.0 and stale_shadows == 0 and stale_chunks == 0,
+			"Express redraws the entire lane, including surviving edges (%d stale chunks, %d shadows)" % [stale_chunks, stale_shadows])
 
 
 ## Paper holds the player up and never shuts a road, a door or a counter.

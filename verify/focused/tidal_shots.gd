@@ -2,9 +2,10 @@ extends "res://verify/focused/room_gallery.gd"
 ## Pictures of the Tidal Observatory's own events with the real renderer.
 ##   python scripts/gpu_run.py --seconds 60 -- --resolution 1600x900
 ##     --script res://verify/focused/tidal_shots.gd -- --save-dir=<empty dir>
-##     --out=<dir> [--low] [--calm] [--set=tide|east|spring|ebb|edges|turning|jobs|cross|choice|rocks|sign|site|timing] [--tide=1..4] [--dry] [--measure]
+##     --out=<dir> [--low] [--calm] [--set=engulf|tide|east|spring|ebb|edges|turning|jobs|cross|choice|rocks|sign|site|timing] [--tide=1..4] [--dry] [--measure]
 var group := "tide"
 var calm := false
+const Front = preload("res://game/scale/deliveries/tidal_recipe.gd")
 
 func _run() -> void:
 	room = 9
@@ -37,6 +38,53 @@ func _clean(share: float) -> void:
 		game.view._rebuild_contact()
 	game.view._refresh_chunks()
 
+## Sample one stationary visitor just before, inside and beyond the roller.
+## Step the real director, including the paper that raises the player's footing.
+func _engulf() -> void:
+	game.set_physics_process(false)
+	var wave := 0
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--tide="):
+			wave = clampi(int(arg.trim_prefix("--tide="))-1,0,3)
+	for i in wave:
+		game.field.release_wave()
+		game.field.land(2.0)
+	_clean(Front.TRIGGERS[wave]-0.001)
+	game.deliveries.start()
+	var show_node = game.deliveries.show_node
+	show_node.set_process(false)
+	var place := Vector2(0.0,6.0)
+	var reach := Front.reach(wave,place)
+	_at(place.x,place.y,Vector3(9.0 if wave%2 else -9.0,1.8,4.0))
+	# Isolate the actual immersion pass on transparent black so that the
+	# shader, including its floor mask and the camera's height, is tested.
+	var probe := SubViewport.new()
+	probe.size = Vector2i(16,16)
+	probe.own_world_3d = true
+	probe.transparent_bg = true
+	probe.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(probe)
+	var camera := Camera3D.new()
+	probe.add_child(camera)
+	if show_node._wash:
+		var wash := show_node._wash.duplicate() as MeshInstance3D
+		probe.add_child(wash)
+		wash.show()
+	var passed: bool = (show_node._wash == null) == calm
+	for stop: Array in [["approach",-5.0],["face",-1.3],["inside",0.95],["clear",4.5]]:
+		while game.deliveries.active() and show_node.head < reach+stop[1]:
+			game.deliveries.tick(1.0/60.0)
+			game._follow_surface(place,1.0/60.0)
+		camera.transform = game.eye.transform
+		game._update_hud()
+		await process_frame
+		await _shot("engulf_"+stop[0])
+		var alpha := probe.get_texture().get_image().get_pixel(8,8).a
+		print("ENGULF ",stop[0]," t=",game.deliveries.clock," head=",show_node.head," eye=",game.eye.position," immersion alpha=",alpha)
+		passed = passed and (alpha > 0.25 if stop[0] == "inside" and not calm else alpha < 0.01)
+	probe.free()
+	quit(0 if passed else 1)
+
 func _tide() -> void:
 	_clean(0.125)
 	game.deliveries.start()
@@ -66,7 +114,7 @@ func _pass(label: String, way: float) -> void:
 	for stop: Array in [[0.10,Vector2(2.5,6.5),Vector3(-10,0.6,1)],[0.28,Vector2(2,6.5),Vector3(-7,0.4,0)],
 			[0.40,Vector2(-1.5,6.2),Vector3(-3.2,0.2,2)],[0.55,Vector2(-3,8.2),Vector3(4,0.4,2)],[0.78,Vector2(-9.0,5),Vector3(4,0.5,1)],
 			[0.97,Vector2(6.5,7.5),Vector3(-5,0,-2)]]:
-		await _until(stop[0]*46.0)
+		await _until(stop[0]*game.deliveries.show_node.seconds(0 if way > 0.0 else 1))
 		_unpause()
 		_at(stop[1].x*way,stop[1].y,Vector3(stop[2].x*way,stop[2].y,stop[2].z))
 		await _wait(0.1)
@@ -206,7 +254,7 @@ func _spring() -> void:
 		game.field.land(2.0)
 	_clean(0.055)
 	game.deliveries.start()
-	await _follow("spring",37.0,[[0.05,Vector2(0,8.6),Vector3(-6,0.8,0)],[0.30,Vector2(-4,8.0),Vector3(-8,0.4,1)],[0.55,Vector2(0,8.6),Vector3(-1,0.4,1)],[0.74,Vector2(3.4,7.2),Vector3(0,0.7,0)]])
+	await _follow("spring",game.deliveries.show_node.seconds(2),[[0.05,Vector2(0,8.6),Vector3(-6,0.8,0)],[0.30,Vector2(-4,8.0),Vector3(-8,0.4,1)],[0.55,Vector2(0,8.6),Vector3(-1,0.4,1)],[0.74,Vector2(3.4,7.2),Vector3(0,0.7,0)]])
 
 func _ebb() -> void:
 	for wave in 3:
@@ -214,7 +262,7 @@ func _ebb() -> void:
 		game.field.land(2.0)
 	_clean(0.045)
 	game.deliveries.start()
-	await _follow("ebb",66.0,[[0.06,Vector2(2.5,-6.5),Vector3(0.6,0.4,-7)],[0.16,Vector2(9.5,5),Vector3(6,0.4,-4)],[0.33,Vector2(7,8),Vector3(7,0.4,0.5)],[0.50,Vector2(3,8.6),Vector3(-1,0.5,3)],[0.70,Vector2(-8.5,7),Vector3(-6,0.4,-2)],[0.90,Vector2(-2,-8.6),Vector3(-3,0.4,-5)]])
+	await _follow("ebb",game.deliveries.show_node.seconds(3),[[0.06,Vector2(2.5,-6.5),Vector3(0.6,0.4,-7)],[0.16,Vector2(9.5,5),Vector3(6,0.4,-4)],[0.33,Vector2(7,8),Vector3(7,0.4,0.5)],[0.50,Vector2(3,8.6),Vector3(-1,0.5,3)],[0.70,Vector2(-8.5,7),Vector3(-6,0.4,-2)],[0.90,Vector2(-2,-8.6),Vector3(-3,0.4,-5)]])
 
 func _follow(label: String, length: float, stops: Array) -> void:
 	for stop: Array in stops:
@@ -254,7 +302,7 @@ func _jobs() -> void:
 				_unpause()
 				await process_frame
 		else:
-			await _until(stop[0])
+			await _until(stop[0]*game.deliveries.show_node.seconds(only-1)/game.deliveries.show_node.CALM_SECONDS[only-1])
 		_unpause()
 		_at(stop[1].x,stop[1].y,stop[2])
 		await _wait(0.15)
@@ -353,7 +401,7 @@ func _edges() -> void:
 			["well_east",5.6,Vector3(3.6,1.5,4.6),Vector3(5.6,0.2,2.2)],
 			["northeast",9.0,Vector3(7.2,1.4,-6.6),Vector3(9.6,0.2,-8.2)],
 			["sill_east",12.2,Vector3(10.4,1.3,-2.2),Vector3(12.9,0.2,-3.6)]]:
-		game.deliveries.clock = maxf(game.deliveries.clock,(row[1]+13.75)/27.5*46.0)
+		game.deliveries.clock = maxf(game.deliveries.clock,(row[1]+13.75)/Front.RUN[0]*game.deliveries.show_node.seconds(0))
 		await _wait(0.05)
 		await _free("edges_"+row[0],_over(row[2]),row[3],72.0)
 	quit()
@@ -380,7 +428,7 @@ func _turning() -> void:
 			["tank_left",0.71,Vector3(-3.9,1.2,1.2),Vector3(-1.5,0.2,-0.9)],
 			["gate",0.84,Vector3(-7.4,1.4,-7.2),Vector3(-9.2,0.3,-9.2)],
 			["sink",0.93,Vector3(1.0,1.5,-5.0),Vector3(-0.8,0.2,-8.4)]]:
-		game.deliveries.clock = maxf(game.deliveries.clock,row[1]*66.0)
+		game.deliveries.clock = maxf(game.deliveries.clock,row[1]*game.deliveries.show_node.seconds(3))
 		await _wait(0.05)
 		await _free("turning_"+row[0],_over(row[2]),row[3],72.0)
 	quit()

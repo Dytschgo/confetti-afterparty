@@ -14,6 +14,8 @@ const MANUAL_HOLD := 1.0
 const SEEK_SECONDS := 0.5
 
 var reduced_motion := false
+## A boost the host keeps itself (Easy Empty), in the same format.
+var own := {}
 var _bound = null
 var _found = null
 var _found_journey = null
@@ -51,6 +53,8 @@ func show_list(list: Array) -> void:
 func _process(delta: float) -> void:
 	_manual_age += delta
 	var list := _pull(delta)
+	if not own.is_empty():
+		list = list + [own]
 	_sync(list)
 	if _badges.is_empty():
 		if visible:
@@ -146,16 +150,15 @@ static func icon_for(path: String) -> Texture2D:
 	return tex
 
 
-## One art-deco pill: icon well, name, live seconds and a depleting bar.
+## One glass pill: icon well, name, live seconds and a depleting bar.
 class Badge extends Control:
-	const SIZE := Vector2(232, 50)
+	const SIZE := Vector2(248, 50)
 	const WARN_SECONDS := 5.0
 	const POP_SECONDS := 0.24
 	const FADE_SECONDS := 0.3
-	const INK := Color("102c39")
-	const PLATE := Color("0f1d24")
-	const BRASS := Color("e4ab58")
-	const IVORY := Color("fff3ce")
+	const INK := P.GRAPHITE_DEEP
+	const EDGE := Color("4fb5b0")
+	const IVORY := P.IVORY
 	var id: StringName
 	var label := ""
 	var short := ""
@@ -164,6 +167,8 @@ class Badge extends Control:
 	var icon: Texture2D
 	var icon_path := ""
 	var remaining := 0.0
+	# "Ready" or "Paused" instead of the seconds.
+	var said := ""
 	var ratio := 1.0
 	var shown := -1.0
 	var born := 0.0
@@ -173,13 +178,15 @@ class Badge extends Control:
 	var font_time: Font
 	var _clock := 0.0
 	var _reduced := false
-	var _box := StyleBoxFlat.new()
+	var _plate := P.A.glass("tool_plate")
+	var _track := P.A.glass("progress_track")
+	var _fill := P.A.glass("progress_fill")
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		focus_mode = Control.FOCUS_NONE
 		custom_minimum_size = SIZE
-		_box.anti_aliasing = true
+		_plate.radius = SIZE.y * 0.5
 		size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 
 	func take(item: Dictionary) -> void:
@@ -189,6 +196,7 @@ class Badge extends Control:
 		color = c if c is Color else Color(str(c))
 		tag = StringName(item.get("vfx_tag", &"all"))
 		remaining = maxf(0.0, float(item.get("remaining", 0.0)))
+		said = str(item.get("said", ""))
 		ratio = clampf(float(item.get("ratio", 1.0)), 0.0, 1.0)
 		if shown < 0.0:
 			shown = ratio
@@ -223,16 +231,11 @@ class Badge extends Control:
 		if _warning() and not _reduced:
 			pulse = 0.5 + 0.5 * sin(_clock * 7.0)
 		var r := Rect2(Vector2.ZERO, SIZE)
-		# Shadow, plate and a stepped deco border.
-		_pill(r.grow(1.5).abs(), Color(0, 0, 0, 0.35 * alpha), 0.0)
-		_pill(r, Color(PLATE, 0.9 * alpha), 0.0)
-		var edge := BRASS.lerp(color, 0.35 + 0.45 * pulse)
-		_pill(r, Color(edge, alpha), 1.6)
-		_pill(r.grow(-3.5), Color(edge, 0.28 * alpha), 1.0)
-		# Chevron step on the right shoulder.
-		for k in 3:
-			var x := SIZE.x - 9.0 - k * 4.0
-			draw_line(Vector2(x, 7), Vector2(x + 3, 10), Color(edge, (0.55 - k * 0.15) * alpha), 1.2, true)
+		var edge := EDGE.lerp(color, 0.35 + 0.45 * pulse)
+		_plate.line_top = Color(edge, 0.9)
+		_plate.line_bottom = Color(edge, 0.45)
+		_plate.modulate.a = alpha
+		draw_style_box(_plate, r)
 		# Icon well.
 		var c := Vector2(25, 25)
 		draw_circle(c, 21.0, Color(INK, alpha), true, -1, true)
@@ -243,7 +246,7 @@ class Badge extends Control:
 			_glyph(c, alpha)
 		# Name and seconds.
 		var px := 13
-		var seconds := "%ds" % ceili(remaining)
+		var seconds := said if said else "%ds" % ceili(remaining)
 		var time_w := font_time.get_string_size(seconds, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x if font_time else 28.0
 		var room := SIZE.x - 56.0 - time_w - 18.0
 		var title := label.to_upper()
@@ -254,34 +257,22 @@ class Badge extends Control:
 		if font_time:
 			var tint := color.lerp(Color.WHITE, 0.35 * pulse)
 			draw_string(font_time, Vector2(SIZE.x - 14.0 - time_w, 22), seconds, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(tint, alpha))
-		# Depleting bar with quarter ticks and a bright leading edge.
-		var bar := Rect2(54, 30, SIZE.x - 68.0, 8)
-		draw_rect(bar, Color(INK, 0.95 * alpha))
+		# The bar that runs out, with a bright leading edge.
+		var bar := Rect2(54, 31, SIZE.x - 72.0, 7)
+		_track.modulate.a = alpha
+		draw_style_box(_track, bar.grow(1.0))
 		var fill := bar
 		fill.size.x = bar.size.x * clampf(shown, 0.0, 1.0)
 		if fill.size.x > 0.5:
-			var glow := 0.18 + 0.22 * pulse
-			draw_rect(fill, Color(color.lerp(Color.WHITE, glow * 0.5), alpha))
-			draw_rect(Rect2(fill.position, Vector2(fill.size.x, 2)), Color(1, 1, 1, 0.28 * alpha))
-			draw_rect(Rect2(fill.end.x - 2.0, fill.position.y, 2.0, fill.size.y), Color(1, 1, 1, (0.55 + 0.4 * pulse) * alpha))
-		for q in [0.25, 0.5, 0.75]:
-			var x: float = bar.position.x + bar.size.x * q
-			draw_line(Vector2(x, bar.position.y), Vector2(x, bar.end.y), Color(PLATE, 0.8 * alpha), 1.0)
-		draw_rect(bar, Color(edge, 0.55 * alpha), false, 1.0)
+			var lit := color.lerp(Color.WHITE, 0.25 + 0.2 * pulse)
+			_fill.top = lit
+			_fill.bottom = color.darkened(0.12)
+			_fill.line_top = lit.lerp(Color.WHITE, 0.5)
+			_fill.line_bottom = color
+			_fill.glow = Color(color, 0.2 + 0.25 * pulse)
+			_fill.modulate.a = alpha
+			draw_style_box(_fill, fill)
 		draw_set_transform(Vector2.ZERO)
-
-	# Rounded on the left like a pill, squared deco corner on the right.
-	func _pill(r: Rect2, tint: Color, width: float) -> void:
-		var box := _box
-		box.bg_color = tint if width <= 0.0 else Color(0, 0, 0, 0)
-		box.draw_center = width <= 0.0
-		box.border_color = tint
-		box.set_border_width_all(int(ceilf(width)) if width > 0.0 else 0)
-		box.corner_radius_top_left = int(r.size.y * 0.5)
-		box.corner_radius_bottom_left = int(r.size.y * 0.5)
-		box.corner_radius_top_right = 6
-		box.corner_radius_bottom_right = 6
-		draw_style_box(box, r)
 
 	# Fallback emblem until the boost PNGs are imported.
 	func _glyph(c: Vector2, alpha: float) -> void:

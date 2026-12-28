@@ -217,5 +217,5 @@ func _run() -> void:
 	_key(g,KEY_G)
 	t.check(g.garden_pass == null and g.eye.position == start and g.charge == 0,"Sunrise has no Winter shortcut")
 	g.free()
-	await create_timer(0.35).timeout
+	await Fixture.drain_audio(self, 0.35)
 	t.finish(self)

@@ -105,9 +105,9 @@ func _enter() -> void:
 	var journey := _finished_aurora()
 	# The machine room_gallery.gd takes along, so the pictures compare.
 	journey.kit.cash = 475000000
-	for item: Array in [["vacuum", 1], ["motor", 11], ["bag", 13], ["pull", 4]]:
-		for i: int in item[1]:
-			journey.kit.buy(item[0])
+	if not Staged.equipment(journey, {"vacuum": 1, "motor": 11, "bag": 13, "pull": 4}):
+		quit(1)
+		return
 	set_meta("factory_launch", {"mode": "valley", "save_dir": save, "confetti": 0, "low": "--low" in OS.get_cmdline_user_args(),
 		"reduced": "--reduced" in OS.get_cmdline_user_args(), "journey": journey, "campaign_return": true})
 	host = load("res://game/factory/factory_host.tscn").instantiate()

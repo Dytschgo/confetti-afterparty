@@ -2,7 +2,7 @@ extends Node
 ## Scene-local mix. The score and dialogue have dedicated players so rapid
 ## shots can never steal a music or speech voice. Cues play on the World bus,
 ## the score on Music and commentary on Voice (Master when a bus is missing).
-## Captions name their speaker "Narrator" or "Cleaner"; each has its own gain.
+## The two hotel speakers retain their gains. The Proprietor uses the voice bus.
 
 signal subtitle(speaker: String, line: String)
 
@@ -13,7 +13,10 @@ const SFX_DIR := "res://assets/audio/boss/"
 const NARRATOR := "Narrator"
 const CLEANER := "Cleaner"
 ## Caption speaker -> recorded voice folder under res://assets/audio/.
-const SPEAKERS := {"Narrator": "narrator", "Cleaner": "night_shift"}
+const SPEAKERS := {"Narrator": "narrator", "Cleaner": "night_shift", "Proprietor":"proprietor"}
+const BANTER = preload("res://game/factory/boss/combat_dialogue.json")
+var _heard := {}
+var _quiet := 0.0
 const SFX_BUS := &"World"
 const MUSIC_BUS := &"Music"
 const VOICE_BUS := &"Voice"
@@ -32,18 +35,20 @@ const CUES := [&"telegraph", &"crane", &"whoosh", &"slam", &"shockwave", &"sweep
 	&"victory", &"defeat", &"click", &"lock", &"stagger", &"burst", &"blast", &"rift", &"seal",
 	&"reload_latch", &"reload_eject", &"reload_slam", &"reload_rack", &"gust", &"riposte", &"swing", &"bite", &"boot",
 	&"wind_thrust", &"wind_heavy", &"wind_sweep", &"wind_claw", &"wing_unfold", &"paper_cascade",
-	&"step_1", &"step_2", &"step_3", &"land", &"breath"]
+	&"step_1", &"step_2", &"step_3", &"land", &"breath", &"master_latch", &"last_chime"]
 ## Cues that tell the player what is coming. Speech and gunfire stay below them.
-const WARNINGS := [&"telegraph", &"shockwave", &"wind_thrust", &"wind_heavy", &"wind_sweep", &"wind_claw"]
+const WARNINGS := [&"telegraph", &"shockwave", &"wind_thrust", &"wind_heavy", &"wind_sweep", &"wind_claw", &"last_chime"]
 ## How long everything else steps back when one of these begins.
 const CLEARS := {&"telegraph": 0.2, &"wind_thrust": 0.2, &"wind_heavy": 0.2, &"wind_sweep": 0.2, &"wind_claw": 0.25,
-	&"shockwave": 0.45, &"wing_unfold": 1.0}
+	&"shockwave": 0.45, &"wing_unfold": 1.0, &"last_chime": 0.22}
 const CLEAR_DB := 3.5
 ## Nick's own weapon steps back further: bursts, hits and the beats of a reload
 ## are what covers the first moment of a warning.
 const WEAPON_CLEAR_DB := 9.0
 ## And the band leaves a small gap, too short to hear as a dip.
 const MUSIC_CLEAR_DB := 2.5
+const BATTLE_TRIM_DB := -1.0
+const ENTRANCE_GAIN_DB := 1.5
 const WEAPON := [&"blast", &"burst", &"rift", &"hit_confirm", &"boss_hit", &"crit", &"bite", &"swing",
 	&"reload_latch", &"reload_eject", &"reload_slam", &"reload_rack", &"click"]
 ## A warning during held fire lifts itself over the gun as well: the shots are
@@ -93,6 +98,7 @@ const HOME_FADE := 3.5
 const HOME_DB := -7.0
 const STINGERS := {1: SFX_DIR + "score_arena.ogg", 2: SFX_DIR + "score_phase2.ogg"}
 var _stinger: AudioStreamPlayer
+var _entrance := false
 var _home_wait := 0.0
 ## 0..1 while it fades in, below 0 when it is not playing.
 var _home := -1.0
@@ -185,11 +191,11 @@ func _mix_speech() -> void:
 	_speech.volume_db = linear_to_db(maxf(level, 0.00001))
 
 func _mix_music() -> void:
-	var trim := -6.0 if _music.stream is AudioStreamWAV else -4.5
+	var trim := -6.0 if _music.stream is AudioStreamWAV else BATTLE_TRIM_DB
 	if _home >= 0.0:
 		trim = HOME_DB + linear_to_db(maxf(0.001, _home))
 	_music.volume_db = linear_to_db(maxf(_music_level, 0.00001)) + trim - _duck - MUSIC_CLEAR_DB * _clear_mix
-	_stinger.volume_db = linear_to_db(maxf(_music_level, 0.00001)) - 0.6 * _duck - MUSIC_CLEAR_DB * _clear_mix
+	_stinger.volume_db = linear_to_db(maxf(_music_level, 0.00001)) + (ENTRANCE_GAIN_DB if _entrance else 0.0) - 0.6 * _duck - MUSIC_CLEAR_DB * _clear_mix
 
 ## A single trigger can layer Curtain Call, blast, hit and crit over an Ultra.
 ## Ride those tails together, including sounds already playing when a line starts.
@@ -262,6 +268,7 @@ func announce(phase: int) -> bool:
 	if not ResourceLoader.exists(path):
 		return false
 	_phase = 0
+	_entrance = phase == 1
 	_music.stop()
 	if _music_level > 0.0:
 		_stinger.stream = load(path)
@@ -321,6 +328,19 @@ func _score_for(number: int) -> AudioStream:
 			return ogg
 	return Score.render_loop(number)
 
+func remark(id: String, wait := 0.0, story := false) -> void:
+	if not story and (critical or _heard.has(id) or _quiet>0.0 or _speech.playing or _caption_left > 0.0):
+		return
+	_quiet = 13.0
+	if story:
+		_lines.clear()
+	var line: Dictionary = BANTER.data[id]
+	_heard[id] = true
+	_lines.append([line.speaker,line.text,StringName(id)])
+	_caption_left = maxf(_caption_left,wait)
+	if _caption_left <= 0.0 and not _speech.playing:
+		_next_line()
+
 func callout(beat: StringName, wait := 0.0) -> void:
 	if beat in [&"boss_hit", &"boss_danger"] and (not _pace.optional() or _speech.playing or _caption_left > 0.0):
 		return
@@ -377,6 +397,7 @@ func _next_line() -> void:
 	subtitle.emit(speaker, line)
 
 func step(delta: float) -> void:
+	_quiet = maxf(0.0,_quiet-delta)
 	_pace.observe(delta,_speech.playing or _caption_left > 0.0)
 	_since_blast += delta
 	_gun_duck_left = maxf(0.0, _gun_duck_left - delta)
@@ -487,7 +508,7 @@ func prepare_ultra(id: String) -> AudioStream:
 		_ultra_cache[id] = ResourceLoader.load(path)
 	return _ultra_cache.get(id)
 
-func play_ultra_sfx(id: String) -> void:
+func play_ultra_sfx(id: String, effect := {}) -> void:
 	if effects_volume <= 0.0 or _ultra == null:
 		return
 	var stream := prepare_ultra(id)
@@ -498,6 +519,10 @@ func play_ultra_sfx(id: String) -> void:
 	_ultra.volume_db = _ultra_gain_db()
 	_ultra.pitch_scale = 1.0
 	_ultra.play()
+	if effect.get("mastered", false):
+		play(&"master_latch", -4.0)
+	elif int(effect.get("tier", 0)) >= 3:
+		play(&"seal", -7.0, 0.80)
 
 func stop_all() -> void:
 	_pace = VoiceLines.new()
@@ -538,6 +563,8 @@ func fade_battle(progress: float) -> void:
 	_ultra.volume_db += trim
 
 static func stream_for(cue: StringName) -> AudioStreamWAV:
+	if cue == &"last_chime":
+		return preload("res://assets/audio/express/station_bell.wav")
 	if _cache.has(cue):
 		return _cache[cue] as AudioStreamWAV
 	var path := SFX_DIR + String(cue) + ".wav"
@@ -584,6 +611,11 @@ static func _synth(cue: StringName) -> PackedFloat32Array:
 			return _mix(_thud(0.92, 148.0, 42.0, 0.72, rng), _tone_glide(0.6, 1260.0, 78.0, 0.21, [1.0, 1.51, 2.02], rng, 0.0))
 		&"seal":
 			return _mix(_noise_sweep(0.066, 0.44, 0.92, 0.24, rng), _tone_glide(0.125, 1260.0, 720.0, 0.26, [1.0, 2.34], rng, 0.0))
+		&"master_latch":
+			# A struck brass catch, followed by its spring snapping home.
+			var brass := _tone_glide(0.38, 1160.0, 1140.0, 0.32, [1.0, 2.71, 4.23], rng, 0.0)
+			var latch := _mix(_thud(0.085, 400.0, 92.0, 0.38, rng), _noise_sweep(0.04, 0.38, 0.94, 0.2, rng))
+			return _mix(brass, _mix(latch, _delay(latch, 0.071)))
 		&"telegraph":
 			return _tone_glide(0.55, 660.0, 990.0, 0.32, [1.0, 2.01, 3.02], rng, 0.0)
 		&"crane":

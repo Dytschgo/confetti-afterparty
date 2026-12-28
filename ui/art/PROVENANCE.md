@@ -1,46 +1,61 @@
 # UI art provenance
 
-Every texture in this folder is a crop of the approved **modern metallic** UI artwork for Confetti Afterparty. That artwork is original ImageGen output made for this project and approved by the project owner after a composited review. The 19 source PNGs and their prompts were kept outside Git in the project evidence folder (`ui-modern-metallic/`, with `index.md` and `prompts.md`).
+The interface follows the owner's approved [Afterglow design](../../docs/interaction-options/Afterglow-SP.html).
+`ui/ui_assets.gd` draws the glass surfaces, including button states, meter tracks and fills.
+The following 34 pictures are the textures used by the interface.
 
-`tools/extract_ui_art.py` produced these files. It:
+## Title
 
-- crops a search box from a source sheet;
-- keeps the sprite's connected pixels and drops faint generation fringe around them;
-- trims to the sprite and downsamples with Lanczos in premultiplied alpha to twice the 1280×720 display size.
+`title_party.jpg` is the 2560×1440 title and settings backdrop. The approved source is
+[`title_party_a.png`](../../docs/interaction-options/title_party_a.png). Encoding its RGB pixels
+with Pillow at JPEG quality 93 and default subsampling reproduces the shipped image.
 
-It does not repaint or regenerate pixels. There are two exceptions:
+## Afterglow
 
-- The five button states are resized to one shared 960×92 footprint. In the source sheet they share a footprint, and only their trimmed fringe differs.
-- `button_focus_overlay.png` keeps only the teal reveal line from the focused-button sprite, so the line can sit over any button face.
+`tools/extract_afterglow.py` cuts nine skill medallions from the approved concept sheet
+`01-afterglow.png`. It covers the tick badges on Shockwave and Magnet with detail
+from the opposite corner. Supernova, Disco Ball and Time Warp come from the vector
+symbols in the approved HTML. Pass their PNG renders as the optional glyph folder.
 
-The two backdrops are re-encoded as JPEG at quality 88.
+| Texture | Used for |
+| --- | --- |
+| skill_* (12) | Skill tree, loadout, skill shelf, boss Ultras and passives |
+| wake_train, wake_saw, wake_prism | Backgrounds behind skill details |
+| confetti_left, confetti_right, confetti_floor | Skill tree sky |
 
-`tools/manifest.json` records the source sheet, search box, scale and output size for each texture, plus the SHA-256 of each source sheet. To rebuild:
+`tools/draw_controls.py` draws the four remaining control pictures. The settings
+theme displays `slider_thumb`, `toggle_on` and `toggle_off` at half size. The HUD
+uses `progress_tick` to mark the gate on its cleanup meter.
+
+## Modern metallic
+
+The approved modern metallic artwork is original ImageGen output made for
+Confetti Afterparty. The owner approved it after a composited review. The 19
+original PNGs and their prompts were kept outside Git in the project evidence
+folder (`ui-modern-metallic/`, with `index.md` and `prompts.md`). Seven source
+sheets supply the 11 sprites still used by the game.
+
+| Texture | Source sheet | Used for |
+| --- | --- | --- |
+| bag_fill | 04 Bag and tool | Green-to-amber-to-red confetti strip in the bag meter |
+| icon_width, icon_speed, icon_capacity, icon_value, icon_unload | 10 Upgrade icons | Upgrade rows and tool icons |
+| item_skate | 15 Disco Skate | Relic shelf |
+| item_remote | 16 Stage-fan remote | Relic shelf |
+| item_fan | 17 Stage fan | Relic shelf |
+| item_crown | 18 Party Crown | Shop and boss report |
+| item_vac | 19 Lobby Vac | Supplies shop and stock vacuum |
+
+`tools/manifest.json` records the approved source SHA-256 hashes, search boxes,
+original scales and final pixel sizes. The extractor checks the source hashes,
+keeps connected sprite pixels, trims the fringe and downsamples in premultiplied
+alpha with Lanczos. It uses the exact sizes in the manifest, including 644×52
+for the bag strip, so the old bag faceplate is no longer needed for scaling.
+
+Rebuild these 11 PNGs with Pillow, NumPy and SciPy installed. An optional second
+argument directs the output to a separate folder for comparison.
 
 ```sh
 python -I ui/art/tools/extract_ui_art.py <path-to>/ui-modern-metallic
 ```
 
-| Texture | Source sheet | Used for |
-| --- | --- | --- |
-| room_plate, objective_plate | 01 Room and objective | HUD room plaque, objective banner |
-| progress_plate, progress_tick, progress_fill | 02 Cleanup progress | Cleanup instrument, gate tick, teal fills (cleanup, unload) |
-| cash_plate, pending_plate, delta_chip | 03 Cash and pending | Cash plaque, pending payout tab, cash change chip |
-| bag_plate, bag_fill, tool_plate | 04 Bag and tool | Bag faceplate, green→amber→red confetti strip, equipped-tool tab |
-| keycap, prompt_plate, unload_plate, alert_plate | 05 Interaction and alerts | Prompt keycaps and plate, unload backplate, notices |
-| relic_shelf, slot_empty, slot_owned | 06 Relic shelf | HUD relic shelf, acquired-slot inlay, Lobby Vac shop card |
-| button_primary, button_secondary, button_pressed, button_disabled, button_focus_overlay | 07 Button states | All menu buttons |
-| slider_track, slider_fill, slider_thumb, toggle_off, toggle_on, readout_plate | 08 Settings controls | Settings sliders, low-graphics switch, value readouts |
-| shop_shell, shop_row, shop_row_selected | 09 Supplies shop | Supplies shell and upgrade rows (selected = hover/focus) |
-| icon_width, icon_speed, icon_capacity, icon_value, icon_unload | 10 Upgrade icons | Upgrade row icons |
-| dialog_frame, stat_plate | 11 Menu shells | Pause, settings and ending dialogs; ending stat plaques |
-| photo_frame | 12 Photo frame | Before-and-after photo mounts |
-| title_backdrop | 13 Title backdrop | Title and title-settings backdrop |
-| sunrise_backdrop | 14 Sunrise backdrop | End-of-shift backdrop |
-| item_skate | 15 Disco Skate | Relic shelf |
-| item_remote | 16 Stage-fan remote | Relic shelf |
-| item_fan | 17 Stage fan | Relic shelf (fan milestone) |
-| item_crown | 18 Party Crown | End-of-shift trophy |
-| item_vac | 19 Lobby Vac | Supplies shop tool card |
-
-`tools/` contains a `.gdignore`, so Godot neither imports nor exports it.
+`tools/.gdignore` keeps the authoring tools out of Godot imports and exports.

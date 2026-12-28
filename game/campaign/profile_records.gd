@@ -62,7 +62,7 @@ func current() -> bool:
 	# damaged, the other can still be newer than the active session.
 	var changed := false
 	for index in 2:
-		var file := path(index)
+		var file := _read_path(index)
 		if _stamps[index] == _stamp(file):
 			continue
 		changed = true
@@ -85,6 +85,25 @@ func current() -> bool:
 
 func path(slot: int) -> String:
 	return folder.path_join("journey-%d.save" % slot)
+
+# If a Windows writer stopped between the two renames, its verified old
+# slot is still part of this generation. Readers never finish the write.
+func _read_path(slot: int) -> String:
+	var live := path(slot)
+	if OS.get_name()!="Windows" or FileAccess.file_exists(live):
+		return live
+	var claim := folder.path_join(CLAIM)
+	if not DirAccess.dir_exists_absolute(claim) or not DirAccess.get_files_at(claim).is_empty():
+		return live
+	var token := _claim_marker(DirAccess.get_directories_at(claim))
+	if token.is_empty():
+		return live
+	var marker := claim.path_join(token)
+	var prior := _prior_slot(marker)
+	if prior.is_empty() or prior.get_slice("-",1)!=str(slot):
+		return live
+	var proof := _witness(token)
+	return marker.path_join(prior) if _matches(proof,token) or not _retired_witness(token).is_empty() else live
 
 func _envelope(file_name: String, line_body := false) -> Dictionary:
 	var f := FileAccess.open(file_name,FileAccess.READ)
@@ -139,10 +158,11 @@ func open(directory: String, accept: Callable, base := "", number := 0, can_resu
 	var found := false
 	# An explicit New Game can still publish a separate run after refusal.
 	# Capture both stamps even if the first slot stops validation.
+	var names := [_read_path(0),_read_path(1)]
 	for slot in 2:
-		_stamps[slot] = _stamp(path(slot))
+		_stamps[slot] = _stamp(names[slot])
 	for slot in 2:
-		var name := path(slot)
+		var name: String = names[slot]
 		if not FileAccess.file_exists(name):
 			continue
 		found = true
@@ -185,9 +205,32 @@ func _release(directory: String, token: String) -> void:
 func _witness(token: String) -> String:
 	return folder.path_join(".writer-"+token)
 
+func _retirements(token: String) -> PackedStringArray:
+	var prefix := _witness(token).get_file()+".reap"
+	var names := PackedStringArray()
+	for name in DirAccess.get_files_at(folder):
+		if name==prefix or name.begins_with(prefix+"-"):
+			names.append(folder.path_join(name))
+	return names
+
+# Older writers left a single .reap file. A new probe adds its own
+# random suffix. Never authorize cleanup from ambiguous or foreign files.
+func _retired_witness(token: String) -> String:
+	var path := _witness(token)
+	var legacy := path+".reap"
+	if FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path) or DirAccess.dir_exists_absolute(legacy):
+		return ""
+	var proofs := _retirements(token)
+	if proofs.size()!=1:
+		return ""
+	var proof := proofs[0]
+	if proof!=legacy and not _hex_field(proof.trim_prefix(legacy+"-"),24):
+		return ""
+	return proof if _matches(proof,token) else ""
+
 func _hold(token: String) -> FileAccess:
 	var path := _witness(token)
-	if FileAccess.file_exists(path) or FileAccess.file_exists(path+".reap"):
+	if FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path+".reap") or not _retirements(token).is_empty():
 		return null
 	var handle := FileAccess.open(path,FileAccess.WRITE)
 	if handle:
@@ -216,12 +259,15 @@ func _owner_alive(token: String) -> bool:
 	if OS.get_name()!="Windows":
 		return _process_alive(token.get_slice("-",0).to_int())
 	var path := _witness(token)
-	var retired_file := path+".reap"
-	if FileAccess.file_exists(retired_file):
-		return FileAccess.file_exists(path) or not _matches(retired_file,token)
-	if not _matches(path,token) or DirAccess.dir_exists_absolute(retired_file):
-		return true
-	return DirAccess.rename_absolute(path,retired_file)!=OK or not _matches(retired_file,token)
+	if FileAccess.file_exists(path) and not DirAccess.dir_exists_absolute(path+".reap") \
+			and _retirements(token).is_empty() and _matches(path,token):
+		# Godot on Windows deletes an existing destination even if another
+		# reader already moved the source. Each probe needs a distinct name.
+		var retired := path+".reap-"+Crypto.new().generate_random_bytes(12).hex_encode()
+		if not FileAccess.file_exists(retired) and not DirAccess.dir_exists_absolute(retired):
+			DirAccess.rename_absolute(path,retired)
+	# A peer may have won the rename. Both readers use the surviving proof.
+	return _retired_witness(token).is_empty()
 
 func _close_hold(handle: FileAccess, token: String) -> void:
 	if handle:
@@ -231,7 +277,7 @@ func _close_hold(handle: FileAccess, token: String) -> void:
 		if not DirAccess.dir_exists_absolute(folder.path_join(CLAIM).path_join(token)):
 			DirAccess.remove_absolute(_witness(token))
 
-func _recover_abandoned(directory: String) -> void:
+func _recover_abandoned(directory: String, destination: String) -> void:
 	if not DirAccess.get_files_at(directory).is_empty():
 		return
 	# Another writer can disappear or be replaced between reads. A unique
@@ -249,11 +295,20 @@ func _recover_abandoned(directory: String) -> void:
 	if _owner_alive(token):
 		busy = true
 	else:
-		_release(directory,token)
+		var prior := _prior_slot(directory.path_join(token),false) if OS.get_name()=="Windows" else ""
+		if prior.is_empty():
+			_release(directory,token)
+		else:
+			_recover_slot(directory,token,prior,destination)
 		if OS.get_name()=="Windows" and not DirAccess.dir_exists_absolute(directory.path_join(token)):
-			var retired_file := _witness(token)+".reap"
-			if _matches(retired_file,token):
+			var retired_file := _retired_witness(token)
+			if not retired_file.is_empty():
 				DirAccess.remove_absolute(retired_file)
+
+# Filenames contain unsigned hex strings. Godot also accepts a leading
+# plus sign when validating a hexadecimal number.
+func _hex_field(value: String, width: int) -> bool:
+	return value.length()==width and not value.begins_with("+") and value.is_valid_hex_number(false)
 
 func _claim_marker(entries: PackedStringArray) -> String:
 	if entries.size()!=1:
@@ -261,7 +316,7 @@ func _claim_marker(entries: PackedStringArray) -> String:
 	var token := entries[0]
 	var parts := token.split("-")
 	if parts.size()!=2 or not parts[0].is_valid_int() or parts[0].to_int()<1 or parts[0].to_int()>4294967295 \
-			or parts[0]!=str(parts[0].to_int()) or parts[1].length()!=24 or not parts[1].is_valid_hex_number(false):
+			or parts[0]!=str(parts[0].to_int()) or not _hex_field(parts[1],24):
 		return ""
 	return token
 
@@ -276,16 +331,122 @@ func publishing() -> bool:
 	var token := _claim_marker(DirAccess.get_directories_at(claim))
 	return not token.is_empty() and _owner_alive(token)
 
+func _move_claim(pending: String, claim: String) -> Error:
+	return DirAccess.rename_absolute(pending,claim)
+
+func _acquire_claim(pending: String, claim: String, token: String) -> bool:
+	if _move_claim(pending,claim)==OK:
+		return true
+	if OS.get_name()!="Windows":
+		return false
+	# Windows sometimes refuses the first rename of a just-created folder.
+	# Retry only our intact, unpublished marker while the destination is
+	# absent. Keep the witness open. The slot check still runs under the claim.
+	for ms in [1,3,7,15]:
+		if DirAccess.dir_exists_absolute(claim) or FileAccess.file_exists(claim):
+			return false
+		OS.delay_msec(ms)
+		if not DirAccess.dir_exists_absolute(pending.path_join(token)) \
+				or DirAccess.dir_exists_absolute(claim) or FileAccess.file_exists(claim):
+			return false
+		if _move_claim(pending,claim)==OK:
+			return true
+	return false
+
+func _new_token() -> String:
+	return "%d-%s" % [OS.get_process_id(),Crypto.new().generate_random_bytes(12).hex_encode()]
+
+# A displaced slot is the only file allowed inside our marker. Its name
+# records the exact old and intended hashes without writing another body.
+func _prior_slot(marker: String, verify_bytes := true) -> String:
+	if not DirAccess.dir_exists_absolute(marker):
+		return ""
+	var files := DirAccess.get_files_at(marker)
+	if files.size()!=1 or not DirAccess.get_directories_at(marker).is_empty():
+		return ""
+	var parts := files[0].split("-")
+	if parts.size()!=4 or parts[0]!="prior" or parts[1] not in ["0","1"] \
+			or not _hex_field(parts[2],64) or not _hex_field(parts[3],64):
+		return ""
+	if verify_bytes and _stamp(marker.path_join(files[0]))!=parts[2]:
+		return ""
+	return files[0]
+
+func _recover_slot(claim: String, abandoned: String, prior: String, destination: String) -> void:
+	var target := path(prior.get_slice("-",1).to_int())
+	var expected := prior.get_slice("-",3)
+	var original := claim.path_join(abandoned)
+	var parked := _stamp(original.path_join(prior))
+	var live := _stamp(target)
+	if parked.is_empty() or DirAccess.dir_exists_absolute(target) or (live.is_empty() and FileAccess.file_exists(target)):
+		return
+	if parked!=prior.get_slice("-",2) or (not live.is_empty() and live!=expected):
+		# Only a session that opened these slots may set aside a witnessed
+		# conflict. Never replace an occupied conflicting slot to do so.
+		if (not live.is_empty() and destination==target) or not current():
+			return
+		var archive := folder.path_join(".journey-conflict-"+abandoned.get_slice("-",1))
+		if not FileAccess.file_exists(archive) and not DirAccess.dir_exists_absolute(archive) \
+				and DirAccess.rename_absolute(original,archive)==OK:
+			DirAccess.remove_absolute(claim)
+		return
+	# Two reapers can observe the same dead handle. Only the one that
+	# takes the marker under a fresh witness may touch the live path.
+	var token := _new_token()
+	var witness := _hold(token)
+	if not witness:
+		return
+	var marker := claim.path_join(token)
+	if DirAccess.rename_absolute(original,marker)==OK and _prior_slot(marker)==prior:
+		var backup := marker.path_join(prior)
+		if not FileAccess.file_exists(target) and not DirAccess.dir_exists_absolute(target):
+			DirAccess.rename_absolute(backup,target)
+		elif _stamp(target)==expected:
+			DirAccess.remove_absolute(backup)
+		_release(claim,token)
+	_close_hold(witness,token)
+
+func _move_slot(source: String, target: String) -> Error:
+	return DirAccess.rename_absolute(source,target)
+
+func _replace_slot(source: String, marker: String, slot: int, stamp: String) -> bool:
+	# On Windows Godot deletes an existing destination before MoveFileW.
+	# Park the old slot under this claim so a refused move can roll back.
+	var target := path(slot)
+	var backup := ""
+	if not _stamps[slot].is_empty():
+		backup = marker.path_join("prior-%d-%s-%s"%[slot,_stamps[slot],stamp])
+		if FileAccess.file_exists(backup) or DirAccess.rename_absolute(target,backup)!=OK:
+			return false
+	var moved := not FileAccess.file_exists(target) and _move_slot(source,target)==OK
+	if not moved and not FileAccess.file_exists(source):
+		moved = _stamp(target)==stamp
+	if not backup.is_empty():
+		if moved:
+			DirAccess.remove_absolute(backup)
+		elif not FileAccess.file_exists(target) and not DirAccess.dir_exists_absolute(target):
+			DirAccess.rename_absolute(backup,target)
+		# A refused rollback or cleanup leaves a nonempty marker and its
+		# witness. Only the next owner can finish the interrupted operation.
+	return moved
+
 func publish(source: String, target: String) -> bool:
 	busy = false
+	# Hash the staged file before taking the claim. A restart publishes a
+	# directory instead and must leave this session's slot stamps alone.
+	var slot := (generation+1)%2
+	var checkpoint := target==path(slot)
+	var stamp := _stamp(source) if checkpoint else ""
+	if checkpoint and stamp.is_empty():
+		return false
 	var claim := folder.path_join(CLAIM)
 	if FileAccess.file_exists(claim):
 		return false
 	if DirAccess.dir_exists_absolute(claim):
-		_recover_abandoned(claim)
+		_recover_abandoned(claim,target)
 		if busy or DirAccess.dir_exists_absolute(claim):
 			return false
-	var token := "%d-%s" % [OS.get_process_id(),Crypto.new().generate_random_bytes(12).hex_encode()]
+	var token := _new_token()
 	var pending := claim+"-"+token
 	if DirAccess.make_dir_recursive_absolute(pending.path_join(token)) != OK:
 		return false
@@ -295,13 +456,23 @@ func publish(source: String, target: String) -> bool:
 		if not witness:
 			_release(pending,token)
 			return false
-	if DirAccess.rename_absolute(pending,claim) != OK:
+	if not _acquire_claim(pending,claim,token):
 		_release(pending,token)
 		_close_hold(witness,token)
 		# Its owner may already have finished by the time we look again.
 		busy = true
 		return false
-	var ok := current() and DirAccess.rename_absolute(source,target)==OK
+	var ok := current()
+	if ok:
+		if checkpoint and witness:
+			ok = _replace_slot(source,claim.path_join(token),slot,stamp)
+		elif not checkpoint and (FileAccess.file_exists(target) or DirAccess.dir_exists_absolute(target)):
+			# A numbered campaign may have been occupied during staging.
+			ok = false
+		else:
+			ok = DirAccess.rename_absolute(source,target)==OK
+	if ok and checkpoint:
+		_stamps[slot] = stamp
 	_release(claim,token)
 	_close_hold(witness,token)
 	return ok
@@ -365,16 +536,12 @@ func save(state: Dictionary) -> bool:
 	f.close()
 	if ok:
 		ok = _read(temp).get("seq",0) == next
-	# Stamp our bytes before unlocking. A peer can publish another slot
-	# immediately after the rename.
-	var stamp := _stamp(temp) if ok else ""
-	if stamp.is_empty() or not publish(temp,file_name):
+	if not ok or not publish(temp,file_name):
 		DirAccess.remove_absolute(temp)
 		return false
 	generation = next
 	_opened_format = state.format
 	sources.clear()
 	_import_source = null
-	_stamps[slot] = stamp
 	damaged = false
 	return true

@@ -201,4 +201,4 @@ func check_scene(path: String) -> void:
 		and reopened.venue.fan_rotor.basis == stopped, "reopened ending keeps the stage fan off")
 	reopened.queue_free()
 	# Let the headless audio server release the stopped streams before quitting.
-	await create_timer(0.5).timeout
+	await Fixture.drain_audio(self, 0.5)

@@ -16,6 +16,11 @@ const Milestones = preload("res://game/campaign/milestones.gd")
 const Records = preload("res://game/campaign/profile_records.gd")
 const Press = preload("res://game/campaign/winter_press.gd")
 const Activities = preload("res://game/campaign/activity_record.gd")
+const Training = preload("res://game/campaign/skill_training.gd")
+signal skill_points_earned(reason: String, amount: int, balance: int)
+var _skill_claims := {}
+var _saving_finale := false
+var race_gold := false
 const Ship = preload("res://game/campaign/mail_ship.gd")
 const Boosts = preload("res://game/campaign/boost_manager.gd")
 const TOTALS := Identity.TOTALS
@@ -65,11 +70,12 @@ var donated := 0
 var ship_award := false
 var warning := ""
 var started := false
-# New campaigns pace motor introductions. An existing unrestricted
-# campaign stays unrestricted until the player chooses a new run.
+# This saved flag belongs to the classic route. Collection looks up the
+# next fitting by venue so the reordered doors do not change its meaning.
 var drives_paced := false
 # The shop hint follows a visit back to the hotel but is never saved.
 var seen_drive := 0
+var _announced_fitting := -1
 var imported := false
 var legacy_return := 0
 var blocked := false
@@ -96,6 +102,7 @@ func open(campaign: Campaign, prior: Ledger) -> bool:
 	if records.damaged:
 		warning = "Recovered the previous checkpoint."
 	_bind()
+	_skill_claims = _stamps()
 	return true
 
 # The incoming Campaign still names the old root, including its latest
@@ -140,6 +147,8 @@ func _open_previous(source: Records) -> bool:
 				return false
 			_legacy_access.terms = kit.legacy_terms()
 			_bind()
+			if not Training.migrate(kit,_stamps(),{}):
+				return false
 			if not _restore(_snapshot(),true):
 				return false
 		else:
@@ -175,6 +184,7 @@ func _block() -> bool:
 func _bind() -> void:
 	kit.bonuses(milestone)
 	kit.motor_offer = drive_gate
+	kit.motor_prize_offer = collection_drive_gate.bind(true) if collection else Callable()
 	kit.bag_offer = bag_gate
 	hotel.bank = null
 	hotel.kit = kit
@@ -344,11 +354,41 @@ const DRIVE_NUMERALS := ["","I","II","III","IV","V","VI","VII","VIII","IX","X","
 const FIRST_PACED_DRIVE := 5
 const DRIVE_STOPS := ["Ballroom","Winter","Ocean","Neon","Orbital","Aurora","Ember","Tidal"]
 
+## Fit the next part at any shop once the named floor is far enough along.
+## Neither a later room ID nor a souvenir key is proof of a sweep. Already
+## installed parts, including equipment in older saves, never pass this check.
+func collection_drive_gate(whole := false) -> Dictionary:
+	var level := kit.level("motor")
+	if level>=Kit.Trial.MOTOR_STOPS.size():
+		return {}
+	var stops: Array = Kit.Trial.MOTOR_STOPS[level]
+	if stops.is_empty():
+		return {}
+	var step: Array = stops[0] if not whole and kit.half_next("motor") else stops.back()
+	var venue: String = step[0]
+	var percent: int = step[1]
+	var room := WORKS if venue=="works" else Identity.room_for(venue)
+	var size: int = Identity.WORKS_TOTAL if room==WORKS else TOTALS[room]
+	var target := (size*percent+99)/100
+	var cleaned := 0
+	if room==WORKS:
+		cleaned = valley_swept
+	elif room==current:
+		cleaned = removed()
+	elif room<clocks.size():
+		cleaned = clocks[room].removed
+	if cleaned>=target:
+		return {}
+	var label := "Orbital" if venue=="orbit" else venue.capitalize()
+	return {"room":room,"label":"%s %d%%"%[label,percent],"target":target,"cleaned":cleaned}
+
 ## Motor IV is within reach after the first $1,800 sale. The seven
 ## later machines each have a venue launch. Your access follows your
 ## progress to every shop, including on the way back to the hotel.
 ## Keys on the item wall grant early access even on voluntary replays.
 func drive_gate() -> Dictionary:
+	if collection:
+		return collection_drive_gate()
 	var next := kit.level("motor")+1
 	if not drives_paced or next < FIRST_PACED_DRIVE or next > Kit.COSTS.motor.size():
 		return {}
@@ -368,7 +408,19 @@ func unseen_drive() -> int:
 	var tier := kit.level("motor")+1
 	if tier<4 or tier<=seen_drive or not kit.affordable("motor"):
 		return 0
-	return 0 if kit.service_ready(hotel_clean()) else tier
+	return 0 if not collection and kit.service_ready(hotel_clean()) else tier
+
+## B opens Supplies on the floor. Mention a fitting once when the player
+## has both the cleanup milestone and enough spendable cash, even mid-bag.
+func fitting_notice() -> String:
+	if not collection or kit.level("motor")<3 or not kit.count:
+		return ""
+	var mark := 2*kit.level("motor")+int(kit.half("motor"))
+	if mark==_announced_fitting or not unseen_drive():
+		return ""
+	_announced_fitting = mark
+	var step := "Finish Motor " if kit.half("motor") else "Fit Motor "
+	return "B  Supplies   ·   "+step+DRIVE_NUMERALS[kit.level("motor")+1]
 
 ## The first bag for the big halls would swallow all of After Hours at once.
 func bag_gate() -> Dictionary:
@@ -378,7 +430,12 @@ func bag_gate() -> Dictionary:
 	return {"room":1,"label":"After Hours 100%","target":target,"cleaned":target-hotel.fields[1].left}
 
 func buy(id: String) -> bool:
-	return kit.buy(Kit.HOTEL.get(id,id))
+	if not kit.buy(Kit.HOTEL.get(id,id)):
+		return false
+	if id=="motor" and kit.half(id):
+		# Seeing the head in the shop does not acknowledge its later upgrade.
+		seen_drive = mini(seen_drive,kit.level(id))
+	return true
 
 func hotel_clean() -> bool:
 	return hotel.fields[0].left == 0 and hotel.fields[1].left == 0
@@ -419,6 +476,31 @@ func can_reach(place: int) -> bool:
 		WORKS: return can_enter_factory()
 		FIGHT: return can_enter_factory() and (valley_cleared or boss_defeated)
 	return can_travel(place)
+
+## Every scrap of a place is gone.
+func swept(room: int) -> bool:
+	if room == current:
+		return removed() == TOTALS[room]
+	if room < 2:
+		return hotel.fields[room].left == 0
+	return clocks[room].removed == TOTALS[room]
+
+## "Where to?" in the pause menu opens the Lobby and every place that is swept.
+## A place left half done opens from the Lobby and by its own doors.
+## `here` is where the player stands: the Works and the fight are places too.
+func can_teleport(target: int, here := current) -> bool:
+	if blocked or not started or target == here or target < 0:
+		return false
+	if not collection:
+		return can_travel(target)
+	if target >= WORKS:
+		return can_reach(target)
+	if target == 0:
+		return true
+	# A door to the neighbouring room does not unlock a pause shortcut.
+	if here == 0 and current == 0 and can_travel(target):
+		return true
+	return target in places() and (swept(target) or (here >= WORKS and target == last_hall()))
 
 func place_title(place: int) -> String:
 	return "Confetti Works" if place == WORKS else ("The Proprietor" if place == FIGHT else title(place))
@@ -479,17 +561,28 @@ func has_star_finish() -> bool:
 func can_enter_factory() -> bool:
 	return started and not blocked and factory_unlocked
 
+# During a reversible checkpoint sync() sees the proposed stamps. Only show
+# them to the player once the save has actually been published.
+func _checkpoint_finale() -> bool:
+	_saving_finale = true
+	var saved := checkpoint()
+	_saving_finale = false
+	if saved:
+		refresh_skill_points()
+	return saved
+
 func record_valley_cleared(paper := 0) -> bool:
 	if not can_enter_factory():
 		return false
 	if valley_cleared:
 		return true
+	var prior_paper := fight_paper
 	valley_cleared = true
 	fight_paper = paper
-	if checkpoint():
+	if _checkpoint_finale():
 		return true
 	valley_cleared = false
-	fight_paper = 0
+	fight_paper = prior_paper
 	return false
 
 # The factory owns its score. The campaign records finale progress and the wall trophy.
@@ -500,7 +593,7 @@ func record_proprietor_victory(summary: Dictionary) -> bool:
 	boss_defeated = true
 	kit.items[CROWN] = true
 	note_proprietor_win(summary)
-	if checkpoint():
+	if _checkpoint_finale():
 		return true
 	boss_defeated = false
 	proprietor = book
@@ -669,7 +762,109 @@ func sync(snap: Dictionary = {}) -> bool:
 			earn("skate")
 		if hotel.remote:
 			earn("remote")
-	return commit_main_pickup()
+	if not commit_main_pickup():
+		return false
+	refresh_skill_points()
+	return true
+
+func _stamps() -> Dictionary:
+	return Training.stamps(clocks,rooms,kit.items,valley_cleared,boss_defeated,race_gold,
+		valley_swept,kit.belt.legacy_credit) if collection else {}
+
+func refresh_skill_points() -> void:
+	if not collection or _saving_finale:
+		return
+	var previous := _skill_claims
+	_skill_claims = _stamps()
+	var balance := Training.balance(_skill_claims,kit.belt.training)
+	# New receipts can replace migration credit at the lifetime cap. Compare
+	# the same build so a reset or purchase never counts as an award.
+	var gained := balance-Training.balance(previous,kit.belt.training)
+	for key: String in _skill_claims:
+		if gained <= 0:
+			break
+		if previous.has(key) or key.begins_with("start/") or key.begins_with("legacy/"):
+			continue
+		var parts := key.split("/")
+		var room := int(parts[1])
+		var reason := place_title(room)
+		match parts[0]:
+			"quarter": reason += " · %s%% cleared" % parts[2]
+			"stage": reason += " cleared"
+			"set": reason += " collection complete"
+			"game":
+				reason += " · Game %d won" % (int(parts[2])+1)
+				if room == Activities.OCEAN and parts[2]=="2":
+					reason = "Lighthouse Island · First place"
+		var amount := mini(gained,_skill_claims[key])
+		gained -= amount
+		skill_points_earned.emit(reason,amount,balance)
+
+func skill_points() -> int:
+	return Training.balance(_stamps(),kit.belt.training)
+
+func skill_tree() -> Array[Array]:
+	if not collection:
+		return []
+	return Training.tree(kit,_stamps())
+
+func skill_rewards() -> Dictionary:
+	return Training.rewards(_stamps(),kit.belt.training)
+
+func train_skill(id: String) -> bool:
+	if blocked or not collection or not kit.belt.ring:
+		return false
+	var cost := Training.Ring.cost(id,kit.belt.skill_level(id))
+	if not cost or cost > skill_points():
+		return false
+	return _save_skill("train",id)
+
+## Q, C, X occupy 0..2. Boss passives occupy 3..4. Empty string clears a slot.
+## Keeping a default argument lets a stale cash offer fail without spending.
+func fit_skill(id: String, socket := -1) -> bool:
+	if blocked or not collection or not kit.belt.ring or socket < 0 or socket > 4:
+		return false
+	return _save_skill("equip",id,socket)
+
+func reset_skills() -> bool:
+	if blocked or not collection or not kit.belt.ring or kit.cash < Training.RESET_PRICE:
+		return false
+	if Training.Ring.spent(kit.belt.training) <= kit.level("find"):
+		return false
+	return _save_skill("reset","find")
+
+func _save_skill(action: String, id: String, socket := -1) -> bool:
+	var previous := kit.belt
+	var candidate := Kit.Belt.new()
+	candidate.collection = true
+	if not candidate.restore(previous.snapshot()):
+		return false
+	candidate.legacy_credit = previous.legacy_credit
+	var cash := kit.cash
+	var find_level := kit.level("find")
+	match action:
+		"train":
+			if not candidate.train(id):
+				return false
+		"equip":
+			if not candidate.equip(socket,id):
+				return false
+		"reset":
+			if not candidate.set_build({"find":1},["","",""],["",""]):
+				return false
+			kit.cash -= Training.RESET_PRICE
+		_:
+			return false
+	kit.belt = candidate
+	kit.levels.find = candidate.skill_level("find")
+	var saved := checkpoint()
+	kit.belt = previous
+	if not saved:
+		kit.cash = cash
+		kit.levels.find = find_level
+		return false
+	# The Works and the arena retain this same belt by reference.
+	return previous.restore(candidate.snapshot())
 
 func contribute(ship: Ship, amount: int) -> int:
 	if current != 4 or not ship or donated != ship.snapshot():
@@ -692,6 +887,12 @@ func _snapshot(include_identity := true) -> Dictionary:
 	var state := {"started":started,"drives_paced":drives_paced,"hotel":hotel.snapshot(),"kit":kit.snapshot(),"marks":milestone.snapshot(),
 		"wall":kit.items,"current":current,"last_away":last_away,"visited":visited,"rooms":rooms,
 		"clocks":timers,"travel":stats,"completed":completed,"legacy_return":legacy_return,"ship":donated,"award":ship_award}
+	if collection and kit.belt.ring:
+		# The canonical ranks and sockets live together on the belt. Receipts
+		# and balance are derived at read time, never trusted from a cache.
+		stats.training = {"version":2,"race_gold":race_gold}
+		if kit.belt.legacy_credit > 0:
+			stats.training.legacy = kit.belt.legacy_credit
 	if collection and include_identity:
 		stats.factory_unlocked = factory_unlocked
 		stats.valley_cleared = valley_cleared
@@ -802,7 +1003,7 @@ func travel_saved() -> bool:
 
 ## finale: where the player really comes from when that is the Works or the fight.
 func travel(target: int, snap: Dictionary = {}, aside := false, finale := 0) -> bool:
-	if not started or not sync(snap) or not can_travel(target):
+	if not started or not sync(snap) or not (can_travel(target) or (target != Identity.END and can_teleport(target))):
 		return false
 	if target == Identity.END:
 		var done := completed
@@ -1009,7 +1210,7 @@ func _restore(d: Dictionary, validate_only := false) -> bool:
 	var cleared: Variant = stats.get("valley_cleared", false)
 	if not won is bool or not cleared is bool or not stats.get("factory_unlocked",false) is bool:
 		return false
-	if not Kit.integer(stats.get("fight_paper", 0), 1_000_000_000) or not Kit.integer(stats.get("valley_swept", 0), 100_000_000):
+	if not Kit.integer(stats.get("fight_paper", 0), 1_000_000_000) or not Kit.integer(stats.get("valley_swept", 0), Identity.WORKS_TOTAL):
 		return false
 	if cleared and (format_id != Records.AURORA or not d.started):
 		return false
@@ -1117,6 +1318,19 @@ func _restore(d: Dictionary, validate_only := false) -> bool:
 		if proof.is_empty() or not k.adopt_collection():
 			return false
 		proof.terms = k.legacy_terms()
+	var gold := false
+	if collection:
+		var saved: Variant = stats.get("training",{"ranks":{},"race_gold":false})
+		if not saved is Dictionary or not saved.get("race_gold") is bool:
+			return false
+		gold = saved.race_gold
+		if gold and not (Activities.bits(Activities.OCEAN,d.rooms.get("4",{})) & 4):
+			return false
+		# The room records determine both earned and remaining points.
+		# Never trust the cached display balance or grant a claim twice.
+		var claims := Training.stamps(timing,d.rooms,k.items,cleared,won,gold,int(stats.get("valley_swept",0)))
+		if not Training.restore(k,claims,saved):
+			return false
 	if validate_only:
 		return true
 	_legacy_access = proof
@@ -1141,6 +1355,8 @@ func _restore(d: Dictionary, validate_only := false) -> bool:
 	fight_paper = int(stats.get("fight_paper", 0))
 	valley_swept = int(stats.get("valley_swept", 0))
 	boss_defeated = won
+	race_gold = gold
+	_skill_claims = _stamps()
 	var finale: Variant = stats.get("last_finale", 0)
 	last_finale = int(finale) if Kit.integer(finale, FIGHT) and int(finale) >= WORKS else 0
 	proprietor = Proprietor.read(stats.get("proprietor"))
@@ -1197,7 +1413,7 @@ func _drop_boosts(path: String) -> String:
 func _publish_lobby(seed_input: int, m: Milestones, carry_progress: bool) -> String:
 	var path := profile.base.path_join("%08d" % (profile.number+1))
 	var staging := profile.base.path_join(".new-"+Crypto.new().generate_random_bytes(8).hex_encode())
-	if DirAccess.dir_exists_absolute(path) or DirAccess.make_dir_recursive_absolute(staging)!=OK:
+	if FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path) or DirAccess.make_dir_recursive_absolute(staging)!=OK:
 		return ""
 	var fresh = get_script().new()
 	fresh.collection = collection

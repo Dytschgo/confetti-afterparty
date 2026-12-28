@@ -338,7 +338,9 @@ func _move(i: int, delta: float) -> void:
 	var gone := false
 	if wave == Front.EAST_TIDE:
 		var z: float = LANES[i]+(0.0 if calm else 0.35*sin(item.age*0.8+i*2.0))
-		var x := Front.reach(Front.EAST_TIDE,Vector2(0,z))-(_head-0.55)
+		# Ride the breaking face at arm height. At the old crest offset the
+		# bottles would disappear overhead before the hold ring could fill.
+		var x := Front.reach(Front.EAST_TIDE,Vector2(0,z))-_head+(0.55 if calm else 0.22)
 		item.node.visible = x < 12.2
 		item.node.position = Vector3(x,(0.55 if calm else 1.18+0.08*sin(item.age*1.9+i))*smoothstep(12.9,11.0,absf(x)),z)
 		item.node.get_child(0).rotation = Vector3(0.4*sin(item.age*0.7+i),PI*0.5+0.5*sin(item.age*0.5+i),0.22 if calm else 0.22+0.18*sin(item.age*2.1+i))

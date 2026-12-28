@@ -5,6 +5,9 @@ const Controls = preload("res://game/controls.gd")
 const Options = preload("res://game/options.gd")
 const Tour = preload("res://game/scale/tour.gd")
 const Field = preload("res://game/scale/field.gd")
+const MaterialPull = preload("res://game/scale/material_pull.gd")
+const PaperResponse = preload("res://game/scale/paper_response.gd")
+const PaperHint = preload("res://ui/paper_hint.gd")
 const View = preload("res://game/scale/view.gd")
 const Rooms = preload("res://game/scale/rooms.gd")
 const Plan = preload("res://game/campaign/hall_plan.gd")
@@ -95,6 +98,9 @@ const Organ = preload("res://game/scale/organ_surprise.gd")
 var organ: Organ
 var tour := Tour.new()
 var field: Field
+var material_pull: MaterialPull
+var paper_response: PaperResponse
+var paper_hint: PaperHint
 var view: View
 var room: Rooms
 const Station := preload("res://game/scale/service_station.gd")
@@ -103,8 +109,6 @@ const LostKey := preload("res://game/scale/lost_key.gd")
 var lost_key: LostKey
 var _pending_key_upgrade := {}
 var shopping := false
-var shop_repeat := false
-var riptide_wait := false
 var dock_paid := false
 # -1 is the cleanup station. A chute sale must finish at its original end.
 var _unload_chute := -1
@@ -230,6 +234,8 @@ const MailFoley = preload("res://game/campaign/mail_foley.gd")
 const Ferry = preload("res://game/campaign/mail_ship.gd")
 const Cast = preload("res://game/campaign/shock_pull.gd")
 const SkillRegistry = preload("res://game/campaign/skill_registry.gd")
+const Cleaning = preload("res://game/campaign/cleaning_passives.gd")
+const Flash = preload("res://game/campaign/cleaning_flash.gd")
 const SkillCast = preload("res://game/campaign/skills/skill_cast.gd")
 const AnnihilatorBehavior = preload("res://game/campaign/skills/annihilator_behavior.gd")
 const Link = preload("res://game/campaign/venue_link.gd")
@@ -335,6 +341,9 @@ func _ready() -> void:
 		add_child(pages)
 		pages.setup(journey,hud,link.action)
 		pages.menu_cue.connect(sound.play_ui)
+		preload("res://ui/skill_point_notice.gd").install(pages, func() -> bool:
+			return playing and ready_to_save and not save_failed and not finds.current \
+				and finds.pending.is_empty() and not (arcade and arcade.active()))
 		await Card.beat("pages")
 		scan = Finder.new()
 		add_child(scan)
@@ -407,6 +416,10 @@ func _load_stage(clear_platform := false) -> void:
 	room = Rooms.new()
 	await Card.beat("old room")
 	field = Field.new()
+	material_pull = null
+	paper_response = null
+	if paper_hint:
+		paper_hint.clear()
 	Mould.hold()
 	Card.models(tour.stage+Plan.Identity.HOTEL_COUNT)
 	# An existing checkpoint owns its ID spans and relief, even before the first pickup.
@@ -515,6 +528,10 @@ func _load_stage(clear_platform := false) -> void:
 			room.add_child(service_beacon)
 			service_beacon.setup(tour.stage,service.title,low,"E" if journey else "G")
 			service_beacon.set_claimed(service.claimed)
+			if mapped and arcade and tour.stage == 8 and service.completed() < 3:
+				# The three games are in the station. Board only once the
+				# Conductor's Cam is waiting in the observation car.
+				service_beacon.hide()
 			if arcade and service.instruments:
 				await Card.beat("service",true)
 				service.game_names = arcade.NAMES[tour.stage+2]
@@ -631,7 +648,19 @@ func _load_stage(clear_platform := false) -> void:
 	view = View.new()
 	var paper := view
 	var scenario := get_world_3d().scenario
-	await Card.aside(func() -> void: paper.setup(pile,scenario,low))
+	var venue_id := tour.stage+Plan.Identity.HOTEL_COUNT if journey and journey.collection else -1
+	await Card.aside(func() -> void:
+		if venue_id>=0:
+			pile.paint_finishes(venue_id)
+		paper.setup(pile,scenario,low))
+	if pile.finishes:
+		material_pull = MaterialPull.new(pile,journey.kit)
+		if not paper_hint:
+			paper_hint = PaperHint.new()
+			hud.add_child(paper_hint)
+		paper_response = PaperResponse.new()
+		room.add_child(paper_response)
+		paper_response.setup(eye,low)
 	await Card.beat("view")
 	if tour.stage == 7:
 		await Card.beat("sea",true)
@@ -929,7 +958,10 @@ func _refresh_kit() -> void:
 	tool.hand.visible = not tool.vacuum.visible
 	iris.mat.set_shader_parameter("tempered",tour.tempered())
 	view.shock_tier = tour.upgrade_level("shock")
+	view.set_luck(journey.kit.level("luck") if journey else 0)
 	view.pulse_interval = tour.sweep_interval()
+	if material_pull:
+		material_pull.kit = journey.kit
 	upgrades.configure(tour.machine(),tour.motor,tour.skills,_riptide_powered(),low)
 	upgrades.star_finish(journey!=null and journey.has_star_finish())
 	sound.configure_tour_engine(tour.machine(),tour.motor)
@@ -1004,7 +1036,7 @@ func _build_ui() -> void:
 		node.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		node.theme = theme
 	hud.add_child(skill_reveal)
-	skill_reveal.attach(hud.objective_panel)
+	skill_reveal.attach(hud.toasts)
 	for i in 3:
 		var key: String = ShiftHud.RELICS[i][0]
 		hud.relic_slots[key].icon.hide()
@@ -1112,9 +1144,9 @@ func _error(reason: String) -> void:
 	var v := _panel()
 	_label(v,reason,"Body")
 	if express_playtest:
-		_button(v,"Exit playtest",get_tree().quit).grab_focus()
+		Controls.focus(_button(v,"Exit playtest",get_tree().quit))
 		return
-	_button(v,"Return to title",_leave).grab_focus()
+	Controls.focus(_button(v,"Return to title",_leave))
 
 func _achievements() -> void:
 	confirming = true
@@ -1125,7 +1157,7 @@ func _achievements() -> void:
 		var status := "Earned" if tour.feats & (1<<i) else "Open"
 		_label(v,"%s    ·    %s" % [Feats.NAMES[i],status],"CardTitle")
 		_label(v,Feats.DESCRIPTIONS[i],"Body")
-	_button(v,"Back",_return_to_menu,true).grab_focus()
+	Controls.focus(_button(v,"Back",_return_to_menu,true))
 
 func _mastery() -> void:
 	var v := _panel()
@@ -1157,7 +1189,7 @@ func _mastery() -> void:
 		upgrade.add_theme_font_size_override("font_size",16)
 		upgrade.disabled = tier>=3 or tour.stars()<=0
 	_label(v,"Perfect rooms    " + medal_text(),"Body")
-	_button(v,"Back",_return_to_menu).grab_focus()
+	Controls.focus(_button(v,"Back",_return_to_menu))
 
 func _learn(i: int) -> void:
 	if not _checkpoint():
@@ -1188,7 +1220,7 @@ func _menu(at_door := false) -> void:
 		_label(v,"PLAYTEST    /    PROGRESS IS TEMPORARY","Eyebrow")
 		_label(v,"Midnight Express","Heading")
 		_label(v,"WASD to move   ·   Left mouse to vacuum   ·   Right mouse to sprint   ·   Esc to pause","Body")
-		_button(v,"Resume" if express_started else "Watch the train",_resume,true).grab_focus()
+		Controls.focus(_button(v,"Resume" if express_started else "Watch the train",_resume,true))
 		if express_started:
 			_button(v,"Reset with a clear view of the train",_start_express.bind(true))
 		_button(v,"Start with 100 million scraps",_start_express.bind(false))
@@ -1239,7 +1271,7 @@ func _menu(at_door := false) -> void:
 		else:
 			_label(v,"PERMANENT SKILLS","Eyebrow")
 		_skills(v,false)
-	start.grab_focus()
+	Controls.focus(start)
 
 func medal_text() -> String:
 	var result := ""
@@ -1284,7 +1316,7 @@ func _confirm(i: int) -> void:
 			var branch := tour.skills.find(1)
 			_label(v,"Mastery unlock   ·   " + Tour.PERKS[branch][1],"CardTitle")
 		_button(v,"Start a new tour",_advance.bind(i),true)
-		_button(v,"Back",_return_to_menu).grab_focus()
+		Controls.focus(_button(v,"Back",_return_to_menu))
 		return
 	_label(v,"LEAVE THIS ROOM     /     PROGRESS IS FINAL","Eyebrow")
 	_label(v,Tour.NAMES[tour.stage+1],"Heading")
@@ -1311,7 +1343,7 @@ func _confirm(i: int) -> void:
 	if i < 0 and tour.removed < tour.total():
 		_label(v,"Leave %s scraps behind. Permanent skills and medals stay." % num(tour.total()-tour.removed),"Body")
 	_button(v,"Confirm prestige" if i >= 0 else "Continue",_advance.bind(i),true)
-	_button(v,"Back",_return_to_menu).grab_focus()
+	Controls.focus(_button(v,"Back",_return_to_menu))
 
 func _advance(i: int) -> void:
 	if not _at_gate() or (i == -1 and tour.bin > 0):
@@ -1384,6 +1416,10 @@ func _input(event: InputEvent) -> void:
 		_audio.skip_narration()
 		return
 	if automated or not ready_to_save:
+		return
+	if playing and arcade and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT \
+			and (_inside_service() or not aim_indicator.visible) and arcade.reading() and arcade.try_enter():
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_E and _at_works_door():
@@ -1550,6 +1586,8 @@ func _inside_service() -> bool:
 	return service != null and service.inside
 
 func _service_dock() -> bool:
+	if service_beacon and not service_beacon.visible:
+		return false
 	var reach := 3.2 if tour != null and tour.stage == 8 else 2.3
 	# The Express has its sign beside the counter. E is written on it, so E works there.
 	if tour != null and tour.stage == 8 and not annex_retired and service_beacon and service_beacon.facing(eye):
@@ -1569,7 +1607,7 @@ func _award_annex_relic() -> void:
 		if _riptide_powered():
 			upgrades.configure(tour.machine(),tour.motor,tour.skills,true,low)
 		elif not service.claimed and tour.pumps_ready(done):
-			_message("B   ·   Skills   ·   Riptide $%s" % num(Tour.RIPTIDE_PRICE))
+			_message(_riptide_offer())
 	if service.claimed or done != 3:
 		return
 	dirty = true
@@ -1584,7 +1622,7 @@ func _award_annex_relic() -> void:
 	_checkpoint()
 	_inspect_service(false)
 
-# The freight counter is shared with the classic terminal. A donation also
+# A donation also
 # posts the gallery's baggage claim, which mail sales did there.
 func _tend_donation_desk() -> void:
 	if journey.donated > _donated_seen:
@@ -1592,28 +1630,6 @@ func _tend_donation_desk() -> void:
 		if tour.claim_ticket.send(tour.stage):
 			save_beside()
 			_message(tour.claim_ticket.MAIL_SENT)
-	if pages.mode != "freight":
-		return
-	var counter = pages.port
-	var sell := counter.find_child("SellCargo",true,false) as Button
-	if not sell:
-		return
-	if sell.visible:
-		for id in ["SellCargo","SalePlate","Price","Bag","SaleHint"]:
-			(counter.find_child(id,true,false) as Control).hide()
-		for id in ["DonationPlate","Zero","Freight","GiftHint","DonateCargo"]:
-			(counter.find_child(id,true,false) as Control).position.x -= 188.0
-		(counter.find_child("Heading",true,false) as Label).text = "Ocean Terminal   ·   Mail Ship"
-		(counter.find_child("Zero",true,false) as Label).text = "Donate cargo"
-	if not sell.disabled:
-		sell.disabled = true
-		var donate := counter.find_child("DonateCargo",true,false) as Button
-		var choices: Array[Control] = []
-		if not donate.disabled:
-			choices.append(donate)
-		choices.append(counter.find_child("PortBack",true,false) as Control)
-		counter._cycle(choices)
-		choices[0].grab_focus()
 
 func _campaign_goal(goal: String) -> String:
 	return "Enter "+Passage.WORKS_TITLE if goal == "Visit Last Stop" else goal
@@ -1708,7 +1724,7 @@ func _cross_service() -> void:
 			_message("Clock linked   ·   Aimed skills +1 m" if orbital_clock.awake else "Lens fitted   ·   Sweep the gold stars")
 		elif not service.claimed and tour.pumps_ready(service.completed()):
 			if journey:
-				var offer := "B   ·   Skills   ·   Riptide $%s" % num(Tour.RIPTIDE_PRICE)
+				var offer := _riptide_offer()
 				_message("Riptide   ·   RMB reach %.1f m" % tour.riptide_reach() if tour.riptide else offer)
 			else:
 				_message("Riptide   ·   RMB reach +2 m" if tour.riptide else "B   ·   Riptide in Big Sweep")
@@ -1750,11 +1766,11 @@ func _inspect_service(replay: bool) -> void:
 	var detail: String
 	match tour.stage:
 		4:
-			detail = "The planets are turning. A charged Shockwave and the other aimed skills sweep a wider circle in the Pavilion." if orbital_clock.awake else "Aimed skills now sweep a wider circle. Clear the gold stars in the Pavilion to wake the clock."
+			detail = "Aimed skills sweep a wider circle in the Pavilion." if orbital_clock.awake else "Clear the gold stars in the Pavilion to wake the clock."
 		7:
-			detail = "The pumps left a pearl in the filter. Hold right mouse to pull a wider tide through the Observatory." if tour.machine()==7 else "The pumps left a pearl in the filter. Your sweeps now cover a wider path in the Observatory."
+			detail = "You sweep a wider path in the Observatory."
 		8:
-			detail = "The conductor kept perfect time. Each pull picks up half as much paper again on the Express, and the Void Vacuum's right mouse strokes come faster." if tour.machine()==8 else "The conductor kept perfect time. Each pull picks up half as much paper again on the Express."
+			detail = "Each pull picks up half as much paper again on the Express."
 	detail = tour.claim_ticket.card(tour.stage,tour.machine(),detail)
 	finds.service_part(service.prize_model(), service.prize, service.reward, detail, volume, _audio.speaking(), replay)
 
@@ -1927,7 +1943,9 @@ func _garden_crossing() -> void:
 			# This still consumes the one crossing, but a full tank did not
 			# receive any Q. Only announce a real charge or a reservation.
 			var before := charge
-			granted = journey.kit.belt.grant_garden() and (not journey.kit.level("shock") or charge>before)
+			var belt := journey.kit.belt
+			var resting := not belt.ready("shock")
+			granted = belt.grant_garden() and (resting and belt.ready("shock") if belt.ring else (not journey.kit.level("shock") or charge>before))
 		else:
 			charge = mini(_charge_cost() * (2 if tour.elite[2] >= 2 else 1),charge+_charge_cost())
 		encore.hit(1)
@@ -1935,7 +1953,7 @@ func _garden_crossing() -> void:
 		if not granted or journey and not journey.kit.level("shock"):
 			_message(GARDEN_FOUND)
 		else:
-			_message(GARDEN_READY)
+			_message("Glasshouse Express   ·   Shockwave ready" if journey and journey.kit.belt.ring else GARDEN_READY)
 		save_beside()
 	elif not journey:
 		# The connected counter already labels its current action on arrival.
@@ -1973,7 +1991,7 @@ func _has_cam() -> bool:
 func _near_station() -> bool:
 	return Station.in_reach(Vector2(eye.position.x,eye.position.z))
 
-func _workbench(focus_id := "") -> void:
+func _workbench() -> void:
 	if journey:
 		link.page("shop")
 		return
@@ -1981,29 +1999,20 @@ func _workbench(focus_id := "") -> void:
 		_message("R  Find the cleanup station")
 		return
 	var v := _panel(true)
-	# Rebuilding the rows after a repeat purchase is still the same visit.
-	# Only a fresh visit may replace a just-bought Big Sweep with Riptide.
-	if focus_id.is_empty():
-		riptide_wait = false
-	elif focus_id == "wide" and tour.stage == 7 and tour.upgrade_level("wide") == Tour.MAX_LEVEL and not tour.riptide:
-		riptide_wait = true
 	shopping = true
-	preload("res://game/scale/tour_shop.gd").build(self,v,focus_id)
+	preload("res://game/scale/tour_shop.gd").build(self,v)
 
 func _riptide_powered() -> bool:
 	return tour.riptide and service != null and tour.pumps_ready(service.completed())
 
 func _fit_riptide() -> void:
-	if not shopping or riptide_wait or not _near_station() or not service or service.inside or not tour.fit_riptide(service.live):
+	if not shopping or not _near_station() or not service or service.inside or not tour.fit_riptide(service.live):
 		return
 	upgrades.configure(7,tour.motor,tour.skills,true,low)
 	dirty = true
 	sound.play_upgrade(4)
 	var saved := _checkpoint()
-	if saved and shop_repeat:
-		_workbench("wide")
-	else:
-		_resume()
+	_resume()
 	if saved:
 		_message("Riptide   ·   RMB reach +2 m")
 
@@ -2020,10 +2029,7 @@ func _fit_temper() -> void:
 	dirty = true
 	sound.play_upgrade(4)
 	var saved := _checkpoint()
-	if saved and shop_repeat:
-		_workbench("shock")
-	else:
-		_resume()
+	_resume()
 	if saved:
 		_message("Sunfire   ·   Gilded Q rings fitted")
 
@@ -2040,12 +2046,7 @@ func _buy_upgrade(id: String) -> void:
 	dirty = true
 	sound.play_upgrade(tour.upgrade_level(id))
 	var saved := _checkpoint()
-	# Keep the pointer and audio in menu mode between purchases. On a failed
-	# save, return to the HUD so its retry prompt is visible.
-	if shop_repeat and saved:
-		_workbench(id)
-	else:
-		_resume()
+	_resume()
 	if saved:
 		if id=="motor" and tour.motor == 1 and _room101_available() and field.remaining[lost_key.cell] > 0:
 			_message("Motor fitted   ·   I for a guest’s clue")
@@ -2059,6 +2060,8 @@ func _shock_key() -> Key:
 	return journey.kit.belt.key_for("shock") if journey else KEY_Q
 
 func _relay_hint() -> String:
+	if journey and journey.kit.belt.ring:
+		return "Aurora Relay   ·   Shockwave sweeps dense piles automatically" if journey.kit.level("shock") else "Aurora Relay   ·   Link Typhoon and Annihilator for Shockwave"
 	if journey and not journey.kit.level("shock"):
 		return "Aurora Relay   ·   Unlock Shockwave in Supplies"
 	if _shock_key() == KEY_NONE:
@@ -2067,6 +2070,8 @@ func _relay_hint() -> String:
 	return "Aurora Relay   ·   %s repeats while held" % binding
 
 func _afterglow_available() -> bool:
+	if journey and journey.kit.belt.ring:
+		return false
 	if express_playtest or ride.mounted or _inside_service() or _on_ice():
 		return false
 	# Re-earn the relay each lap. Medals survive a restart, so only
@@ -2081,6 +2086,10 @@ func _afterglow_available() -> bool:
 func _reset_suction_input() -> void:
 	afterglow_age = -1.0
 	tap_button = 0
+	if paper_hint:
+		paper_hint.clear()
+	if material_pull:
+		material_pull.tick(0.0,false)
 	if journey:
 		sweeping_last_tick = false
 
@@ -2095,7 +2104,15 @@ func _key_notice() -> String:
 	return "Night Key   ·   Aimed skills reach 1 m farther here"
 
 func _sunfire_notice() -> String:
-	return "Sunfire   ·   Gold %s rings $%s in B › Skills"%[journey.kit.belt.key_label("shock","Shockwave"),num(Tour.TEMPER_PRICE)] if journey else SUNFIRE_EARNED
+	return "Sunfire   ·   Gold %s rings $%s in B › %s"%[journey.kit.belt.key_label("shock","Shockwave"),num(Tour.TEMPER_PRICE),_room_upgrade_tab()] if journey else SUNFIRE_EARNED
+
+
+func _room_upgrade_tab() -> String:
+	return "Upgrades" if journey and journey.collection else "Skills"
+
+
+func _riptide_offer() -> String:
+	return "B   ·   %s   ·   Riptide $%s" % [_room_upgrade_tab(),num(Tour.RIPTIDE_PRICE)]
 
 # Routine charge and sweep feedback may arrive every 600 ms. Let the
 # two discovery receipts finish. A full bin, sale or failed save still wins.
@@ -2250,10 +2267,63 @@ func _swarm_pulse_tour(id: String, tier: int, beh: Script, point: Vector3) -> Di
 	_update_hud()
 	return {"taken": taken, "stop": full or field.live_count <= 0}
 
+func _scan_paper() -> bool:
+	var kit := journey.kit
+	var phase := kit.belt.find_phase()
+	if scan.scan_field(field,_calm_effects(),phase,kit.level("luck")) == 0:
+		return false
+	if phase == 3 and _smart_sweep(0,true):
+		scan.advance(0.0)
+	return true
+
+func _passive_pulse(point: Vector3, radius: float, limit: int) -> int:
+	var taken := Cleaning.field_pulse(point,radius,limit,field,eye.position,gallery_bonus)
+	if taken > 0:
+		# Each hop has a distinct dirty range. Submit it before the next
+		# contact resets the field's pickup buffer.
+		if not tour.collect(taken):
+			push_error("Invalid automatic pickup")
+			return 0
+		view.apply_pull(true,false,false,false,false,false,-1.0)
+	return taken
+
+func _smart_sweep(amount: int, finding := false) -> int:
+	if not journey or not journey.kit.belt.ring or field.live_count <= 0 or not _can_draw_paper() \
+			or _inside_service() or _on_ice() or _in_gallery():
+		return 0
+	var kit := journey.kit
+	var held := kit.pending()
+	var origin := eye.position
+	origin.y = field.height(Vector2(origin.x,origin.z))
+	var space := mini(tour.capacity()-tour.bin,tour.total()-tour.removed)
+	var result := Cleaning.sweep(kit,origin,amount,space,Cleaning.field_targets.bind(field,eye.position),
+			_passive_pulse,finding,_shot_context(),_shock_radius())
+	if result.is_empty():
+		return 0
+	journey.commit_main_pickup()
+	if result.id == "shock":
+		journey.pace().record_shock(result.taken)
+		gallery_bonus = false
+		if material_pull:
+			material_pull.shock(origin,result.radius)
+	if field.live_count == 0:
+		gallery_bonus = false
+	dirty = true
+	if hunt:
+		hunt.struck()
+	if updraft:
+		updraft.refresh()
+	if link:
+		link.refresh()
+	Flash.new().play(self,result,_calm_effects(),pages.receipt,kit.pending()-held,sound,tour.tempered())
+	_after_skill_pickup(result.id == "shock")
+	_update_hud()
+	return result.taken
+
 # The vacuum, an aimed cast, and each accepted drone pulse can all
 # uncover a landmark or take the last piece. Only the vacuum builds
 # suction-specific streaks, charges and wind/void feats.
-func _after_skill_pickup() -> void:
+func _after_skill_pickup(shock := false) -> void:
 	var perfect := field.live_count == 0
 	if not perfect and tour.bin >= tour.capacity():
 		sound.play_effect("full")
@@ -2261,12 +2331,15 @@ func _after_skill_pickup() -> void:
 	var forged := forge != null and forge.refresh(field)
 	if forged:
 		_reveal_seals(true)
+	var stamped := shock and not arcade and forge != null and tour.stamp_temper(forge.mask)
+	if stamped:
+		_message(_sunfire_notice())
 	if perfect:
 		score_fx.collect(chain, false, true)
 		encore.pickup(field.last_hit, view.ground_material, chain, true)
 	if perfect:
 		_checkpoint()
-	elif forged or sky_changed:
+	elif stamped or forged or sky_changed:
 		_save_during_play()
 
 var _chain_told := false
@@ -2282,8 +2355,8 @@ func _show_chain_time() -> void:
 		_chain_line.draw.connect(func() -> void:
 			var wide := _chain_line.size.x-24.0
 			var y := _chain_line.size.y+3.0
-			_chain_line.draw_rect(Rect2(14,y,wide,3),Color(ThemeKit.INK,0.18))
-			_chain_line.draw_rect(Rect2(14,y,wide*clampf(grace/_chain_full,0.0,1.0),3),ThemeKit.TEAL))
+			_chain_line.draw_rect(Rect2(14,y,wide,3),Color(ThemeKit.STEEL_LIGHT,0.22))
+			_chain_line.draw_rect(Rect2(14,y,wide*clampf(grace/_chain_full,0.0,1.0),3),ThemeKit.TEAL_LIGHT))
 		hud.objective_panel.add_child(_chain_line)
 	_chain_line.visible = not arena_show.discovered and arena_show.hits > 0 and link != null and link.goal().begins_with("Chain")
 	if _chain_line.visible:
@@ -2335,7 +2408,8 @@ func _reveal_seals(burst: bool) -> void:
 	_message(_key_notice() if plates == 3 else deliveries.show_node.seal_line(plates) if deliveries else "Foundry seals   ·   %d/3" % plates)
 	if foundry_bays and plates < 3:
 		sound.play_shutter()
-		_message("Shutter lifting   ·   Q +%.2f m" % (plates / 3.0))
+		var key := "Shockwave" if journey and journey.kit.belt.ring else "Q"
+		_message("Shutter lifting   ·   %s +%.2f m" % [key,plates / 3.0])
 
 func _discharge() -> void:
 	# Repeated presses during recovery must not erase the successful cast receipt.
@@ -2666,7 +2740,7 @@ func _collector_hall() -> bool:
 
 func _ride_space(point: Vector2) -> bool:
 	return room.contains_player(point) and not Station.reserved(point) and station.can_walk(point) \
-		and (not service_beacon or point.distance_squared_to(Plan.service(tour.stage))>=0.46*0.46)
+		and (not service_beacon or not service_beacon.visible or point.distance_squared_to(Plan.service(tour.stage))>=0.46*0.46)
 
 func _sync_parked() -> void:
 	if not parked_collector:
@@ -2799,6 +2873,8 @@ func _physics_process(delta: float) -> void:
 	if not playing:
 		return
 	var held := not _on_ice() and not _in_gallery() and (tap != 0 or alt or Controls.mouse(MOUSE_BUTTON_LEFT)) and _can_draw_paper()
+	if material_pull:
+		material_pull.tick(delta,held and not ride.mounted and not _inside_service())
 	feats.tick(polar != null and polar.seconds>0.0,void_ring.active and held)
 	sound.set_vacuum_intent(_vacuum_owned() and held and not ride.mounted)
 	var dialogue := _audio.tick(delta, tour, int(arcade._mask) if arcade else 0, field.live_count == 0, volume, organ, eye)
@@ -2846,6 +2922,8 @@ func _physics_process(delta: float) -> void:
 			_discharge()
 			held = field.live_count > 0 and tour.bin < tour.capacity()
 	var continuous := journey != null and held and (_vacuum_owned() or ride.mounted) and (alt or Controls.mouse(MOUSE_BUTTON_LEFT))
+	if continuous and not due and material_pull and material_pull.straining:
+		due = material_pull.release_due(eye.position,-eye.basis.z,_brush_reach(alt))
 	if journey and not continuous:
 		sweeping_last_tick = false
 	if due and held:
@@ -2884,8 +2962,12 @@ func _physics_process(delta: float) -> void:
 		forge_show.clear_intake(eye,mouth)
 	if _inside_service():
 		service.tick(delta,mouth)
+	if material_pull:
+		var calm := _calm_effects()
+		view.animate_finishes(delta,material_pull,calm)
+		paper_response.advance(delta,mouth,calm,material_pull)
 	view.animate(delta,mouth)
-	_show_target(held,alt)
+	_show_target(held,alt,delta)
 	_tick_autosave(delta)
 	notice_time -= delta
 	if notice_time <= 0 and _sunfire_pending:
@@ -2982,7 +3064,7 @@ func _step_position(p: Vector2, step: Vector2) -> Vector2:
 			continue
 		# The service totem is a real post. Its enamel head overhangs
 		# the base, so leave standing clearance when passing the sign.
-		if service_beacon and dest.distance_squared_to(Plan.service(tour.stage))<minf(0.46*0.46,p.distance_squared_to(Plan.service(tour.stage))):
+		if service_beacon and service_beacon.visible and dest.distance_squared_to(Plan.service(tour.stage))<minf(0.46*0.46,p.distance_squared_to(Plan.service(tour.stage))):
 			continue
 		if room.contains_player(dest) and ((gallery and dest.x > Plan.JAMB) or station.can_walk(dest)):
 			p = dest
@@ -3121,7 +3203,7 @@ func _tick_drive(delta: float) -> void:
 # Preview and collection share the same upgraded brush. Flow is sampled
 # before the pickup so the next successful pull can increase its width.
 func _brush_radius(alt: bool) -> float:
-	var radius := journey.kit.sweep_radius() if journey else tour.radius()
+	var radius := journey.kit.floor_radius(tour.removed,tour.total()) if journey else tour.radius()
 	radius += mini(4,int(chain/6.0))*0.10
 	if journey:
 		radius += journey.kit.belt.radius_bonus()
@@ -3145,7 +3227,8 @@ func _brush_radius(alt: bool) -> float:
 	return radius
 
 func _base_reach(alt: bool) -> float:
-	return tour.reach() + (Tour.NAUTILUS_REACH if alt and tour.machine() == 7 else 0.0)
+	var magnet := journey.kit.belt.radius_bonus() if journey and journey.kit.belt.ring else 0.0
+	return tour.reach() + magnet + (Tour.NAUTILUS_REACH if alt and tour.machine() == 7 else 0.0)
 
 func _brush_reach(alt: bool) -> float:
 	return tour.riptide_reach() if alt and _riptide_powered() and not _inside_service() else _base_reach(alt)
@@ -3165,9 +3248,11 @@ func _held_floor_brush(alt: bool) -> bool:
 		return tour.machine()==2 and Controls.mouse(MOUSE_BUTTON_RIGHT)
 	return Controls.mouse(MOUSE_BUTTON_LEFT) and not Controls.mouse(MOUSE_BUTTON_RIGHT)
 
-func _show_target(held: bool, alt: bool) -> void:
+func _show_target(held: bool, alt: bool, delta := 0.0) -> void:
 	if ride.mounted or _unloading():
 		aim_indicator.hide()
+		if paper_hint:
+			paper_hint.clear()
 		_project_brush(Vector4.ZERO)
 		return
 	var hit := Vector3.INF
@@ -3184,9 +3269,13 @@ func _show_target(held: bool, alt: bool) -> void:
 			radius = pull_radius
 		else:
 			var ordinary := _base_reach(alt)
-			hit = field.aim(eye.position,-eye.basis.z,ordinary)
+			hit = field.aim(eye.position,-eye.basis.z,ordinary,material_pull!=null and _vacuum_owned())
 			if not hit.is_finite() and alt and _riptide_powered():
 				hit = _riptide_aim(-eye.basis.z,ordinary)
+			if material_pull and _vacuum_owned():
+				if not hit.is_finite():
+					hit = material_pull.air_aim(eye.position,-eye.basis.z,ordinary)
+				radius = material_pull.footprint(field.finish_at(hit),radius,alt and _riptide_powered())
 			if not hit.is_finite() and held and _held_floor_brush(alt):
 				hit = field.floor_preview(eye.position,-eye.basis.z,radius,_brush_reach(alt))
 			if not hit.is_finite() and not alt and field.fringe and _vacuum_owned():
@@ -3194,6 +3283,11 @@ func _show_target(held: bool, alt: bool) -> void:
 				if shorter>0.0:
 					hit = field.aim(eye.position,-eye.basis.z,shorter)
 	aim_indicator.visible = hit.is_finite()
+	if paper_hint and material_pull:
+		if _inside_service() or _on_ice() or _in_gallery() or not _vacuum_owned():
+			paper_hint.clear()
+		else:
+			paper_hint.aim(delta,field.finish_at(hit),material_pull,alt and _riptide_powered())
 	var brush := Vector4.ZERO
 	if aim_indicator.visible:
 		aim_indicator.position = hit
@@ -3444,10 +3538,10 @@ func _update_hud() -> void:
 			notice_time = 0.0
 		if prompt.begins_with("E  Hang ") and prompt!=hud._prompt_text:
 			pages.subtitles.dismiss_gallery(voices)
-		var finding_game := arcade != null and arcade.guiding()
-		var show_route := playing and (prompt.is_empty() or finding_game)
+		var requested_route := arcade != null and (arcade.guiding() or arcade.guiding_passage())
+		var show_route := playing and (prompt.is_empty() or requested_route)
 		pages.arrow.indicate(_hall_bearing(goal) if show_route else Vector2.ZERO,
-				finding_game or (hunt!=null and (hunt.placed!=7 or _in_gallery())))
+				requested_route or (hunt!=null and (hunt.placed!=7 or _in_gallery())))
 		if prompt.is_empty():
 			prompt = link.way_hint(goal)
 		# A message that only says the goal or the prompt again is no news.
@@ -3463,7 +3557,6 @@ func _update_hud() -> void:
 	if hud_key == state:
 		return
 	hud_key = state
-	var pending := tour.pending_cash()
 	var total := 3*Service.SIZE if local_job else tour.total()
 	var cleaned := total-service.live[0]-service.live[1]-service.live[2] if local_job else tour.removed
 	if local_job and service.instruments:
@@ -3472,7 +3565,7 @@ func _update_hud() -> void:
 	var tool_name: String = "Rail Collector" if ride.mounted else ("Void Vacuum" if void_ring.active else Tour.TITLES[tour.machine()])
 	var motor_line := "%d/4" % tour.motor
 	if journey:
-		motor_line = "%d/%d" % [journey.kit.level("motor"),journey.kit.COSTS.motor.size()]
+		motor_line = "%d%s/%d" % [journey.kit.level("motor"),"½" if journey.kit.half("motor") else "",journey.kit.COSTS.motor.size()]
 		if not ride.mounted:
 			tool_name = journey.kit.title()
 	var room_index := tour.stage + 2 if journey else tour.stage
@@ -3484,8 +3577,9 @@ func _update_hud() -> void:
 	if journey and hud_notice == GARDEN_READY:
 		hud_notice = hud_notice.replace("Q",journey.kit.belt.key_label("shock","Shockwave"))
 	hud.update({"room_index":room_index, "room":service.title if _inside_service() else ("Arctic Shelf" if _on_ice() else Tour.NAMES[tour.stage]), "objective":goal,
+		"foil_earned":journey.kit.foil_earned if journey else 0,
 		"cleaned":cleaned, "total":total, "gate_target":0 if local_job else tour.quota(),
-		"timed_unload":_unloading(), "unload_progress":progress, "cash":tour.cash, "pending_text":("+$%s pending" % num(pending) if pending else ("Collecting" if tour.bin else "Bag is empty")),
+		"timed_unload":_unloading(), "unload_progress":progress, "cash":tour.cash,
 		"bag":tour.bin,"capacity":tour.capacity(),"tool":"%s   ·   Motor %s" % [tool_name,motor_line],
 		"relic":true,"remote":tour.motor>0,"fan":tour.rank>0,"prompt":prompt,"notice":hud_notice})
 	hud.says_relics = false
@@ -3636,6 +3730,8 @@ func _sweep(alt: bool, burst := false) -> int:
 	var limit := mini(power,tour.capacity()-tour.bin)
 	var core := burst and gallery_bonus
 	var count := 0
+	var long_pull := false
+	var by_material := material_pull!=null and not burst and not ride.mounted and _vacuum_owned()
 	if journey and burst:
 		var room_left := tour.capacity()-tour.bin
 		if ride.mounted:
@@ -3643,12 +3739,21 @@ func _sweep(alt: bool, burst := false) -> int:
 		else:
 			count = cast.pull(field,eye.position,direction,power,room_left,radius,reach,core)
 		radius = cast.radius
+		if count>0 and material_pull and not ride.mounted:
+			material_pull.shock(field.last_hit,radius)
+	elif by_material:
+		var jet := alt and _riptide_powered()
+		count = material_pull.pull(eye.position,direction,power,tour.capacity()-tour.bin,radius,reach,
+			jet,tour.riptide_reach() if jet else 0.0)
+		if count>0:
+			radius = material_pull.radius
+			limit = maxi(count,material_pull.limit)
+			long_pull = material_pull.far
 	else:
 		count = ride.pull(field,limit,radius) if ride.mounted else field.pull(eye.position,direction,limit,radius,reach,core)
 	# Only a direct hit beyond the ordinary ray can use Riptide. Wild sweep's
 	# nearest-piece fallback below keeps its old reach and original rules.
-	var long_pull := false
-	if count==0 and alt and not burst and limit>0 and _riptide_powered() and _riptide_aim(direction,reach).is_finite():
+	if count==0 and not by_material and alt and not burst and limit>0 and _riptide_powered() and _riptide_aim(direction,reach).is_finite():
 		count = field.pull(eye.position,direction,limit,radius,tour.riptide_reach())
 		long_pull = count>0
 	if count==0 and not burst and limit>0 and _held_floor_brush(alt):
@@ -3664,6 +3769,21 @@ func _sweep(alt: bool, burst := false) -> int:
 		var shorter := view.fringe_reach(eye.position,direction,reach)
 		if shorter>0.0:
 			count = field.pull(eye.position,direction,limit,radius,shorter)
+	# Retry a missed brush once. Magnet starts only if the wider pull takes paper.
+	if count == 0 and limit > 0 and not burst and not ride.mounted and journey and Cleaning.can_magnet(journey.kit):
+		var belt := journey.kit.belt
+		var extended := reach+belt.Passives.EXTRA_REACH
+		var wider := radius+belt.Passives.EXTRA_REACH
+		if by_material:
+			count = material_pull.pull(eye.position,direction,power,tour.capacity()-tour.bin,wider,extended)
+		else:
+			count = field.pull(eye.position,direction,limit,wider,extended)
+		if not count:
+			count = field.pull_floor(eye.position,direction,limit,wider,extended)
+		if count > 0:
+			belt.effects.fire("magnet",belt.training)
+			sound.machine_cue(&"magnet",journey.kit.level("magnet"))
+			radius = wider
 	if count > 0:
 		if not journey:
 			transfer_armed = false
@@ -3710,7 +3830,14 @@ func _sweep(alt: bool, burst := false) -> int:
 		pull_radius = radius
 		# Start reserving visual slots before Q becomes available, accounting for Fast Motor.
 		# Older 336 ms flights then finish naturally before the first charged shot.
-		view.apply_pull(burst,charge >= _charge_cost()-floori(0.336/tour.sweep_interval()),vortex,harvest,aurora and was_ready,bellows,tide)
+		var finish := material_pull.kind if by_material and not _calm_effects() else Field.Finish.PLAIN
+		view.apply_pull(burst,charge >= _charge_cost()-floori(0.336/tour.sweep_interval()),vortex,harvest,aurora and was_ready,bellows,tide,finish)
+		if material_pull and not ride.mounted and (by_material or burst):
+			paper_response.strike(material_pull)
+			paper_hint.receipt(material_pull)
+			if material_pull.straining or material_pull.released or material_pull.started \
+					or not material_pull.paths.is_empty() or Field.Finish.airborne(material_pull.kind):
+				sound.paper_contact(material_pull.kind,material_pull.straining)
 		if updraft:
 			updraft.refresh()
 		if _vacuum_owned():
@@ -3749,6 +3876,8 @@ func _sweep(alt: bool, burst := false) -> int:
 		var milestone := (crossed and tour.removed >= tour.quota()) or perfect
 		if forged:
 			_reveal_seals(burst)
+		if journey and not burst and not perfect and journey.kit.belt.ring:
+			_smart_sweep(count)
 		if (spent_bonus or forged or stamped) and not milestone:
 			_save_during_play()
 		if milestone and _checkpoint():

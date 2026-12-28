@@ -28,6 +28,10 @@ const DENSE_LOBBY_DRIFTS := [Vector2(-3, 3), Vector2(2.5, 1.0), Vector2(-4.4, -2
 var access: HotelAccess
 var layout := 0
 var points := PackedVector2Array()
+const Finish = preload("res://game/campaign/paper_finish.gd")
+# Mark the original dance floor IDs before the fan blows. Their charge
+# travels with them, including after reconstruction from an old save.
+var cling := PackedByteArray()
 var heights := PackedFloat32Array()
 var alive := PackedByteArray()
 var bins := {}
@@ -122,6 +126,11 @@ func setup(room: int, seed_value: int, count_override := 0, paper_layout := 0) -
 			points[id] = _rehome(id, room)
 	if layout == FRINGE:
 		_spill(room,seed_value)
+	cling.clear()
+	if room==1 and size==DANCE:
+		var pattern := Finish.new(1,seed_value)
+		pattern.paint(points)
+		cling = pattern.tags
 	live_pile = points.size() - pile_begin
 	reindex()
 

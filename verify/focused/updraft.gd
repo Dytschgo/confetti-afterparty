@@ -104,5 +104,5 @@ func _run() -> void:
 	var finale := _game(base.path_join("finale"),5,false)
 	t.check(finale.playing and finale.updraft==null,"no effect on finale or 100M benchmark")
 	finale.free()
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)

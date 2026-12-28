@@ -54,9 +54,9 @@ const MOVES := {
 		[1.21, "out", {"grip": Vector3(-2.05, 2.15, 0.10), "aim": Vector3(-0.80, 0.22, -0.55), "yaw": -0.92, "drop": 0.28}],
 		[1.89, "slow", {}]]},
 	&"overhead": {"tell": 0.95, "hit": 1.31, "chain": 9.00, "end": 2.45, "damage": 34.0, "floor": true, "keys": [
-		[0.62, "out", {"grip": Vector3(-1.40, 4.00, 0.10), "aim": Vector3(-0.46, 0.87, -0.10), "yaw": -0.36, "pitch": -0.16, "drop": 0.02, "two": 1.0}],
-		[0.91, "hold", {"grip": Vector3(-1.50, 4.10, -0.30), "aim": Vector3(-0.56, 0.72, -0.40), "yaw": -0.52, "pitch": -0.28, "drop": 0.16}],
-		[1.12, "in", {"grip": Vector3(-0.50, 4.25, 1.40), "aim": Vector3(-0.08, 0.64, 0.76), "pitch": 0.05, "yaw": 0.0, "drop": 0.30, "go": 0.7}],
+		[0.62, "out", {"grip": Vector3(-1.40, 4.08, 1.38), "aim": Vector3(-0.46, 0.87, -0.10), "yaw": -0.36, "pitch": -0.16, "drop": 0.02, "two": 1.0}],
+		[0.91, "hold", {"grip": Vector3(-1.50, 4.24, 1.14), "aim": Vector3(-0.56, 0.72, -0.40), "yaw": -0.52, "pitch": -0.28, "drop": 0.16}],
+		[1.12, "in", {"grip": Vector3(-1.42, 3.92, 2.12), "aim": Vector3(-0.08, 0.64, 0.76), "pitch": 0.05, "yaw": 0.0, "drop": 0.30, "go": 0.7}],
 		[1.24, "line", {"grip": Vector3(-0.15, 1.45, 2.15), "aim": Vector3(0.0, -0.36, 0.93), "pitch": 0.52, "drop": 0.62, "go": 1.7}],
 		[1.95, "hold2", {"pitch": 0.50, "drop": 0.66}],
 		[2.45, "slow", {}]]},
@@ -77,10 +77,12 @@ const MOVES := {
 		[2.09, "hold2", {"turn": TAU, "drop": 0.86}],
 		[2.54, "slow", {"turn": TAU}]]},
 	&"leap": {"tell": 0.99, "hit": 1.30, "chain": 9.0, "end": 2.38, "damage": 34.0, "floor": true, "reach": true, "keys": [
-		[0.44, "out", {"grip": Vector3(-1.25, 3.10, -0.80), "aim": Vector3(-0.25, 0.55, -0.80), "yaw": -0.45, "pitch": 0.34, "drop": 0.86, "two": 1.0}],
+		# The free hand leads the vault, then sweeps back for balance. Carry the
+		# minute hand outside the crown until the point swings past the face.
+		[0.44, "out", {"grip": Vector3(-1.70, 3.10, -0.80), "aim": Vector3(-0.25, 0.55, -0.80), "yaw": -0.45, "pitch": 0.34, "drop": 0.86, "off": Vector3(0.90, 2.05, 1.65)}],
 		[0.56, "hold", {"drop": 0.98}],
-		[0.84, "out", {"grip": Vector3(-0.40, 5.00, -0.10), "aim": Vector3(0.0, 0.60, -0.80), "yaw": -0.1, "pitch": -0.30, "drop": -0.10, "up": 2.9, "go": 0.55}],
-		[1.12, "in", {"grip": Vector3(-0.35, 4.90, 0.60), "aim": Vector3(0.0, 0.92, 0.25), "pitch": 0.06, "up": 1.3, "go": 0.92}],
+		[0.84, "out", {"grip": Vector3(-1.96, 5.18, -0.10), "aim": Vector3(-0.10, 0.60, -0.80), "yaw": -0.1, "pitch": -0.30, "drop": -0.10, "up": 2.9, "go": 0.55, "off": Vector3(1.6, 4.50, 1.95)}],
+		[1.12, "in", {"grip": Vector3(-1.86, 4.90, 1.76), "aim": Vector3(-0.10, 0.92, 0.25), "pitch": 0.06, "up": 1.3, "go": 0.92, "off": Vector3(2.5, 3.30, -0.4)}],
 		[1.23, "line", {"grip": Vector3(-0.15, 1.35, 2.15), "aim": Vector3(0.0, -0.33, 0.94), "pitch": 0.56, "drop": 0.80, "up": 0.0, "go": 1.0}],
 		[1.80, "hold2", {"drop": 0.76}],
 		[2.38, "slow", {}]]},
@@ -171,16 +173,24 @@ var _drag := 0.0
 var _faced := 0.0
 var _segment := [Vector3.ZERO, Vector3.ZERO]
 var _stride := 0.0
+var _support := 0.0
+var _double_support := 0.0
 var _ribbon := ImmediateMesh.new()
 var _trail: Array[Array] = []
 
 
-func build() -> void:
-	if _built:
-		return
+func _build_frame() -> void:
 	_now = REST.duplicate()
 	_from = REST.duplicate()
 	_limb_art = LIMBS_SCENE.instantiate()
+	# The source stays on the rig until both sleeves have taken their
+	# elbows, so leaving halfway through assembly also frees the source.
+	(_limb_art as Node3D).hide()
+	add_child(_limb_art)
+	super()
+
+
+func _finish_build() -> void:
 	super()
 	_limb_art.free()
 	scale = Vector3.ONE * SIZE
@@ -266,7 +276,10 @@ func step_move(delta: float) -> Dictionary:
 	_turn_before = now.turn
 	_now = _strain(now)
 	if tuck > 0.0 and move in [&"overhead", &"leap", &"backhand", &"spin", &"cleave"]:
-		_now.grip.z -= tuck * smoothstep(0.4, 1.6, float(_now.grip.z))
+		# In a two-handed chop, pull in low. Pulling in while still raised
+		# would drag the left arm through the chest.
+		var low := 1.0 - smoothstep(1.7, 3.5, float(_now.grip.y)) if move == &"overhead" else 1.0
+		_now.grip.z -= tuck * low * smoothstep(0.4, 1.6, float(_now.grip.z))
 	return out
 
 
@@ -375,6 +388,9 @@ func elbow(side: int) -> Vector3:
 
 func glove_position() -> Vector3:
 	return _hands[LEFT].global_transform * Vector3(0, PALM, 0.3)
+
+func knee_position(side: int) -> Vector3:
+	return _legs[side].knee_at
 
 
 func glove_reach() -> Vector3:
@@ -514,7 +530,7 @@ func _goal_pose() -> Dictionary:
 				"drop": 0.10, "off": Vector3(2.45, 2.70, 0.55)}, true)
 		# The rush: the blade goes up in both hands and into the floor, once for each wave.
 		&"raise":
-			p.merge({"grip": Vector3(-0.20, 4.75, 0.55), "aim": Vector3(0.0, -0.95, 0.30), "pitch": -0.26, "drop": -0.06, "two": 1.0}, true)
+			p.merge({"grip": Vector3(-0.20, 4.45, 1.70), "aim": Vector3(0.0, -0.95, 0.30), "pitch": -0.26, "drop": -0.06, "two": 1.0}, true)
 		&"plant":
 			p.merge({"grip": Vector3(-0.10, 2.95, 1.45), "aim": Vector3(0.0, -0.99, 0.12), "pitch": 0.50, "drop": 0.72, "two": 1.0}, true)
 		&"conduct":
@@ -541,17 +557,30 @@ func _step_body(delta: float) -> void:
 	_look = lerpf(_look, clampf(heading_error, -0.55, 0.55) if move == &"" and _pose != &"stagger" else 0.0, 1.0 if delta <= 0.0 else _smooth(9.0, delta))
 	var want := Vector2(clampf(glide_velocity.z * 0.035, -0.12, 0.14), clampf(-glide_velocity.x * 0.03, -0.10, 0.10))
 	_lean = _lean.lerp(want, 1.0 if delta <= 0.0 else _smooth(5.0, delta))
-	# His weight dips onto each boot as it lands.
+	# Follow the actual boots. When the right leg swings, carry his weight
+	# over the planted left one. The shoulders turn against the pelvis.
+	var walking := move == &"" and _pose == &"idle" and glide_velocity.length() > 0.1
+	var stepping := 0.0
 	var bob := 0.0
-	for leg in _legs:
+	for i in _legs.size():
+		var leg := _legs[i]
 		if float(leg.k) < 1.0:
-			bob = maxf(bob, sin(PI * float(leg.k)) * 0.07)
+			var swing := sin(PI * float(leg.k))
+			bob = maxf(bob, swing * 0.07)
+			stepping += swing * (1.0 if i == RIGHT else -1.0)
+	var lead := 0.0
+	if walking:
+		var spread: Vector3 = _legs[LEFT].at - _legs[RIGHT].at
+		lead = clampf(spread.dot(global_basis.z.normalized()) - (STANCE[LEFT].z - STANCE[RIGHT].z), -1.0, 1.0)
+	var weight := 0.35 if reduced_motion else 1.0
+	_stride = lerpf(_stride, lead * weight, _smooth(14.0, delta))
+	_support = lerpf(_support, stepping * weight if walking else 0.0, _smooth(19.0, delta))
 	var height := HIP.y + 0.16 - float(_now.drop) + float(_now.up) + bob - (0.10 + 0.16 * _recoil_low) * absf(give)
-	_body.position = Vector3(push.x, height, push.z + (_sway if move != &"" else 0.0)) / SIZE - Vector3(0, 5.2, 0)
-	_body.rotation = Vector3(_lean.x + _recoil_dir.z * 0.12 * _recoil_low * give, _recoil_dir.x * 0.14 * _recoil_low * give, _lean.y - _recoil_dir.x * 0.13 * _recoil_low * give)
+	_body.position = Vector3(push.x + _support * 0.10, height, push.z + (_sway if move != &"" else 0.0)) / SIZE - Vector3(0, 5.2, 0)
+	_body.rotation = Vector3(_lean.x + _recoil_dir.z * 0.12 * _recoil_low * give, _recoil_dir.x * 0.14 * _recoil_low * give - 0.07 * _stride, _lean.y - _recoil_dir.x * 0.13 * _recoil_low * give)
 	var shake := 0.0 if reduced_motion else sin(_time * 34.0) * _wobble * 0.035
-	_torso.rotation = Vector3(float(_now.pitch) + _recoil_dir.z * (0.14 + 0.18 * high) * give, float(_now.yaw) + _look + _recoil_dir.x * (0.14 + 0.26 * high) * give,
-		shake - _recoil_dir.x * 0.14 * high * give)
+	_torso.rotation = Vector3(float(_now.pitch) + _recoil_dir.z * (0.14 + 0.18 * high) * give, float(_now.yaw) + _look + 0.16 * _stride + _recoil_dir.x * (0.14 + 0.26 * high) * give,
+		shake + _support * 0.025 - _recoil_dir.x * 0.14 * high * give)
 	if _coat != null:
 		if delta > 0.0:
 			var spun := angle_difference(_faced, rotation.y) / delta
@@ -566,6 +595,7 @@ func _step_hands(delta: float) -> void:
 	var shoulder_frame := _body.transform * _torso.transform
 	var grip: Vector3 = _now.grip
 	grip.y += float(_now.up)
+	grip += Vector3(0, 0.045, 0.17) * _stride
 	if move == &"":
 		grip += Vector3(-0.20, 0.10, -0.35) * _recoil_k * sin(PI * minf(1.0, (1.0 - _recoil_k) * 1.6)) * _recoil_amp * (0.0 if reduced_motion else 1.0)
 	var aim := (_now.aim as Vector3).normalized()
@@ -582,19 +612,30 @@ func _step_hands(delta: float) -> void:
 	var edge := _edge.slide(aim)
 	edge = edge.normalized() if edge.length() > 0.05 else aim.cross(Vector3.RIGHT).normalized()
 	_weapon.transform = Transform3D(Basis(edge, aim.cross(edge), aim).orthonormalized().scaled(Vector3.ONE / SIZE), grip / SIZE)
-	_place_arm(RIGHT, grip, aim, from)
+	_hands[RIGHT].transform = _closed_hand(RIGHT, grip, aim, from)
+	_curl(RIGHT, 0.95)
+	_reach_arm(RIGHT, from)
 	var other := shoulder_frame * _shoulders[LEFT] * SIZE
 	var off: Vector3 = _now.off
 	off.y += float(_now.up)
+	off += Vector3(0, -0.065, -0.36) * _stride
 	# The free arm is flung by a blow; the sword arm only if it was not busy.
 	var jolt := _recoil_k * sin(PI * minf(1.0, (1.0 - _recoil_k) * 1.6)) * _recoil_amp * (0.0 if reduced_motion else 1.0)
 	off += Vector3(0.25, 0.30, -0.45) * jolt
-	off = off.lerp(grip - aim * HILT * 0.8, float(_now.two))
+	var two := float(_now.two)
+	off = off.lerp(grip - aim * HILT * 0.8, two)
+	# Reach round the furnace, even when the sword is drawn in close.
+	off += Vector3(0, 0.32, 1.25) * sin(PI * two)
 	off = other + (off - other).limit_length(arm_max)
-	if float(_now.two) > 0.5:
-		_place_arm(LEFT, off, aim, other)
-	else:
-		_place_open_hand(off, other)
+	# Rotate the wrist into the hilt over the reach, then close the fingers.
+	# Switching the whole hand halfway used to snap the gauntlet by 67°.
+	var wrist := smoothstep(0.08, 0.92, two)
+	var hand := _open_hand(off, other)
+	if wrist > 0.0:
+		hand = hand.interpolate_with(_closed_hand(LEFT, off, aim, other), wrist)
+	_hands[LEFT].transform = hand
+	_curl(LEFT, lerpf(0.42 if move == &"claw" else 0.22, 0.95, smoothstep(0.54, 0.98, two)))
+	_reach_arm(LEFT, other)
 	if is_inside_tree():
 		_segment = [to_global((grip + aim * BLADE_FROM) / SIZE), to_global((grip + aim * BLADE_TO) / SIZE)]
 	var hot := move != &"" and not bool(MOVES[move].get("glove", false)) and _clock() >= float(MOVES[move].tell) - 0.02 and _clock() < float(MOVES[move].hit)
@@ -607,29 +648,21 @@ func _step_hands(delta: float) -> void:
 
 
 ## A closed fist around a hilt that runs along `aim`.
-func _place_arm(side: int, grip: Vector3, aim: Vector3, shoulder: Vector3) -> void:
+func _closed_hand(side: int, grip: Vector3, aim: Vector3, shoulder: Vector3) -> Transform3D:
 	var fingers := (grip - shoulder).slide(aim)
 	fingers = fingers.normalized() if fingers.length() > 0.05 else aim.cross(Vector3.RIGHT).normalized()
 	var x := aim if side == RIGHT else -aim
 	var turn := Basis(x, fingers, x.cross(fingers)).orthonormalized()
-	var hand := _hands[side]
-	hand.basis = turn.scaled(Vector3.ONE * 0.92)
-	hand.position = grip / SIZE - turn * Vector3(0, PALM, 0.36) * 0.92
-	_curl(side, 0.95)
-	_reach_arm(side, shoulder)
+	return Transform3D(turn.scaled(Vector3.ONE * 0.92), grip / SIZE - turn * Vector3(0, PALM, 0.36) * 0.92)
 
 
-func _place_open_hand(at: Vector3, shoulder: Vector3) -> void:
+func _open_hand(at: Vector3, shoulder: Vector3) -> Transform3D:
 	var along := (at - shoulder).normalized()
 	var clawing := move == &"claw"
 	var palm := (Vector3(-1, -0.1, 0.5) if clawing else Vector3(-0.35, -0.75, 0.2)).slide(along)
 	palm = palm.normalized() if palm.length() > 0.05 else Vector3.BACK.slide(along).normalized()
 	var turn := Basis(along.cross(palm), along, palm).orthonormalized()
-	var hand := _hands[LEFT]
-	hand.basis = turn.scaled(Vector3.ONE * 0.98)
-	hand.position = at / SIZE - turn * Vector3(0, PALM * 0.5, 0)
-	_curl(LEFT, 0.42 if clawing else 0.22)
-	_reach_arm(LEFT, shoulder)
+	return Transform3D(turn.scaled(Vector3.ONE * 0.98), at / SIZE - turn * Vector3(0, PALM * 0.5, 0))
 
 
 func _curl(side: int, amount: float) -> void:
@@ -697,6 +730,7 @@ func _step_legs(delta: float) -> void:
 	var whirl := move == &"spin" and _clock() > 0.78 and _clock() < 1.50
 	var aloft := float(_now.up) > 0.12 or whirl
 	var fast := glide_velocity.length() > 4.0 or move != &""
+	_double_support = 0.0 if fast or pivoting else maxf(0.0, _double_support - delta)
 	var moving: int = 0
 	# The front boot lifts as he winds up, and stamps down before the blade
 	# comes: the blow is thrown from the floor, and that stamp is the cue.
@@ -723,7 +757,7 @@ func _step_legs(delta: float) -> void:
 		spot.y = 0.0
 		if delta <= 0.0:
 			leg.at = spot
-			leg.yaw = global_rotation.y
+			leg.yaw = global_rotation.y + _toe(i)
 			leg.k = 1.0
 		elif aloft:
 			var hang := to_global((home * 0.8 + Vector3(0, float(_now.up) + (0.14 if whirl else 0.25) + 0.35 * i, -0.45 + 0.7 * i)) / SIZE)
@@ -741,16 +775,22 @@ func _step_legs(delta: float) -> void:
 			if on_step.is_valid() and move == &"spin":
 				on_step.call(leg.at, 1.0)
 		elif float(leg.k) < 1.0:
-			leg.k = minf(1.0, float(leg.k) + delta / (0.12 if fast else (0.22 if pivoting else 0.30)))
+			leg.k = minf(1.0, float(leg.k) + delta / (0.12 if fast else (0.22 if pivoting else 0.26)))
 			var k := smoothstep(0.0, 1.0, float(leg.k))
 			leg.yaw = lerp_angle(leg.yaw_from, global_rotation.y + _toe(i), k)
 			leg.at = (leg.from as Vector3).lerp(spot, k) + Vector3(0, sin(PI * k) * ((0.42 if _stamped and i == LEFT else 0.22) if fast else 0.34), 0)
-			if float(leg.k) >= 1.0 and on_step.is_valid():
-				on_step.call(leg.at, 1.0 if fast else 0.6)
+			if float(leg.k) >= 1.0:
+				# Walking has a short weight transfer with both feet down.
+				if not fast and not pivoting:
+					_double_support = 0.045
+				if on_step.is_valid():
+					on_step.call(leg.at, 1.0 if fast else 0.6)
 		else:
 			var off := Vector2(spot.x - leg.at.x, spot.z - leg.at.z).length()
 			var twist := absf(angle_difference(leg.yaw, global_rotation.y + _toe(i)))
-			if (off > (0.22 if fast else (0.22 if pivoting or _recoil_k > 0.2 else 0.55)) or twist > 0.15) and (moving == 0 or off > 1.5):
+			var threshold := 0.22 if fast or pivoting or _recoil_k > 0.2 else 0.55
+			var supported := moving == 0 and _double_support <= 0.0
+			if (off > threshold or twist > 0.15) and (supported or off > 1.5):
 				leg.from = leg.at
 				leg.yaw_from = leg.yaw
 				leg.k = 0.0
@@ -774,6 +814,13 @@ func _place_leg(i: int, leg: Dictionary) -> void:
 		var spec: Dictionary = MOVES[move]
 		heel = smoothstep(float(spec.tell) + 0.02, float(spec.tell) + 0.16, _clock()) * (1.0 - smoothstep(float(spec.hit) + 0.1, float(spec.hit) + 0.45, _clock()))
 		foot += Vector3(0, 0.26, 0.12) * heel
+	# Rock off the toe, clear the ground, then lead with the heel. On a
+	# sidestep or a turn the boot stays level. Use the sculpted sole limits.
+	var pitch := 0.55 * heel
+	if move == &"" and float(leg.k) < 1.0:
+		var advance := clampf(glide_velocity.z / 2.3, -1.0, 1.0)
+		pitch = sin(TAU * float(leg.k)) * advance * 0.23
+		foot.y = maxf(foot.y, 0.16 + maxf(0.55 * sin(pitch), -0.21 * sin(pitch)))
 	var pole := Vector3(s * 0.28, 0.1, 1.0)
 	var knee := _bend(hip, foot, THIGH, SHIN, pole)
 	var hinge := _hinge(hip, foot, pole)
@@ -781,7 +828,7 @@ func _place_leg(i: int, leg: Dictionary) -> void:
 	_span(leg.shin, knee, foot, 1.0, hinge)
 	(leg.knee as Node3D).transform = _joint(hip, knee, foot, hinge)
 	(leg.boot as Node3D).position = foot / SIZE
-	(leg.boot as Node3D).rotation = Vector3(0.55 * heel, angle_difference(global_rotation.y, leg.yaw), 0)
+	(leg.boot as Node3D).rotation = Vector3(pitch, angle_difference(global_rotation.y, leg.yaw), 0)
 	leg.hip_at = to_global(hip / SIZE)
 	leg.knee_at = to_global(knee / SIZE)
 	leg.foot_at = to_global(foot / SIZE)

@@ -1,7 +1,10 @@
 extends RefCounted
 ## Two alternating, checksummed generations. The last complete shift survives a torn write.
+signal paper_collected(amount: int)
+
 const ClaimTicket = preload("res://game/scale/claim_ticket.gd")
 const Identity = preload("res://game/campaign/venue_identity.gd")
+const Foil = preload("res://game/campaign/foil.gd")
 const NAMES := ["Sunrise Ballroom", "Winter Garden", "Ocean Terminal", "Neon Arena", "Orbital Pavilion", "Aurora Grand Finale", "Ember Foundry", "Tidal Observatory", "Midnight Express"]
 const TOTALS := Identity.HALL_TOTALS
 const TITLES := ["Lobby Vac", "Twin turbine", "Crosswind", "Vortex", "Floor harvester", "Aurora drive", "Blast bellows", "Nautilus", "Night piston"]
@@ -108,14 +111,19 @@ func fit_with_pumps(count: int) -> bool:
 	riptide = true
 	return true
 
+func shock_mastered() -> bool:
+	if kit and kit.belt.ring:
+		return kit.level("shock") >= Supplies.Belt.Ring.limit("shock")
+	return upgrades.shock >= MAX_LEVEL
+
 func stamp_temper(seals: int) -> bool:
-	if stage != 6 or removed <= 0 or seals != 7 or upgrades.shock < MAX_LEVEL or temper != Temper.NONE:
+	if stage != 6 or removed <= 0 or seals != 7 or not shock_mastered() or temper != Temper.NONE:
 		return false
 	temper = Temper.STAMPED
 	return true
 
 func fit_temper() -> bool:
-	if temper != Temper.STAMPED or upgrades.shock < MAX_LEVEL or cash < TEMPER_PRICE:
+	if temper != Temper.STAMPED or not shock_mastered() or cash < TEMPER_PRICE:
 		return false
 	cash -= TEMPER_PRICE
 	temper = Temper.FITTED
@@ -287,11 +295,13 @@ func collect(amount: int) -> bool:
 	if kit:
 		if not kit.deposit(amount):
 			return false
+		Foil.pickup(kit,stage+2,removed+amount,amount)
 	else:
 		bin += amount
 	removed += amount
 	if removed == total():
 		medals |= 1 << stage
+	paper_collected.emit(amount)
 	return true
 
 ## Cargo that goes straight aboard a ship and never passes the bag.
@@ -301,7 +311,7 @@ func load_aboard(amount: int) -> int:
 	removed += amount
 	if removed == total():
 		medals |= 1 << stage
-	return kit.sell_direct(amount)
+	return kit.sell_direct(amount) + Foil.pickup(kit,stage+2,removed,amount)
 
 func _pending_tenths() -> int:
 	# Pay once per completed thousand, as before. Bank fractions of the

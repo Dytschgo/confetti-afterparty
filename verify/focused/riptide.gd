@@ -18,7 +18,7 @@ func _cases(path: String) -> void:
 		await process_frame
 	await _repeat_guard(path.path_join("repeat"))
 	_guard_save(path.path_join("ledger"))
-	await create_timer(0.5).timeout
+	await Fixture.drain_audio(self, 0.5)
 	t.finish(self)
 
 func _stage_kit(path: String) -> Tour:
@@ -57,19 +57,15 @@ func _repeat_guard(path: String) -> void:
 	_pump(g,1)
 	_pump(g,2)
 	_tap(KEY_G)
-	g.shop_repeat = true
-	_tap(KEY_B)
-	await process_frame
 	for id in ["wide","speed"]:
+		_tap(KEY_B)
+		await process_frame
 		_control(g,"Upgrade_"+id).grab_focus()
 		_tap(KEY_ENTER)
 		await process_frame
-		var row := _control(g,"Upgrade_wide")
-		t.check(g.tour.upgrade_level(id)==4 and row.disabled and "Reopen" in str(row.get("accessibility_name")),
-				"Riptide waits through the "+id+" rebuild")
+		t.check(g.playing and g.tour.upgrade_level(id)==4,"an ordinary purchase closes the bench")
 		g._fit_riptide()
 		t.check(not g.tour.riptide and g.tour.cash>=24000,"no accidental attachment debit")
-	_tap(KEY_B)
 	_tap(KEY_B)
 	await process_frame
 	var ready := _control(g,"Upgrade_wide")
@@ -103,7 +99,6 @@ func _current(path: String, low: bool) -> void:
 	_pump(g,0 if low else 1)
 	t.check(g.service.space._current.visible and not g.service.claimed and g.tour.removed==0,"two pumps power the lane without pearl or income")
 	_tap(KEY_G)
-	g.shop_repeat = true
 	_tap(KEY_B)
 	await process_frame
 	var row := _control(g,"Upgrade_wide")
@@ -117,8 +112,10 @@ func _current(path: String, low: bool) -> void:
 	row.pressed.emit()
 	await process_frame
 	t.check(g.tour.generation==seq+1 and g.tour.riptide and g.tour.cash==12000 and g.tour.temper==Tour.Temper.STAMPED,"single debit on repeat and stale row")
+	_tap(KEY_B)
+	await process_frame
 	var installed := _control(g,"Upgrade_wide")
-	t.check(installed.disabled and installed.has_focus() and "Riptide fitted" in _summary(g),"repeat receipt and focus")
+	t.check(installed.disabled and "Riptide fitted" in str(installed.get("accessibility_name")),"fitted on the row")
 	_control(g,"Upgrade_shock").grab_focus()
 	_tap(KEY_ENTER)
 	await process_frame

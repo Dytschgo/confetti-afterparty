@@ -122,5 +122,5 @@ func _run() -> void:
 	var g := _game(path.path_join("sunrise"),false)
 	t.check(g.arena_show == null,"no lights outside the arena")
 	g.free()
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)

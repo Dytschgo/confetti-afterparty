@@ -107,14 +107,14 @@ func _passage() -> bool:
 	await _tap(KEY_ESCAPE)
 	if not t.check(v.speaker.stream_paused,"pause freezes the original voice"):
 		return false
-	if not await _choose(g.pages.menus,"LobbyButton") or not await _arrive(HOTEL_SCENE):
+	if not await _choose(g.pages.menus,"OtherRoomsButton") or not await _choose(g.pages.menus,"Visit0") or not await _arrive(HOTEL_SCENE):
 		return false
 	var lobby = current_scene
 	if not t.check(lobby.gallery_voice==v and v.is_speaking() and v.speaker.get_stream_playback()==initial_playback
 			and lobby.pages.subtitles.line.text==v.caption() and lobby.sound._door_close_at>0,"same playback and subtitles, door sounds on arrival"):
 		return false
 	await _tap(KEY_ESCAPE)
-	if not await _choose(lobby.pages.menus,"ReturnAwayButton") or not await _arrive(VENUE_SCENE):
+	if not await _choose(lobby.pages.menus,"OtherRoomsButton") or not await _choose(lobby.pages.menus,"Visit2") or not await _arrive(VENUE_SCENE):
 		return false
 	g = current_scene
 	if not t.check(g.voices==v and v.placed_mask()==7 and g.hunt.placed==7 and spoken.size()==1

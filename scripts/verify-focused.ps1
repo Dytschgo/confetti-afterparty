@@ -25,19 +25,40 @@ param(
     [switch] $Changed,
     [string] $Base,
     [switch] $List,
-    [int] $Jobs = 0,
+    [int] $Jobs = 1,
     [int] $TimeoutSeconds = 0,
     [int] $TotalTimeoutSeconds = 600,
     [switch] $SkipImport,
     [switch] $Watch,
     [switch] $WatchAudio,
-    [string] $Godot
+    [string] $Godot,
+    [ValidateRange(1, 100)] [int] $CpuPercent = 15
 )
+
+if (-not $List -and [Environment]::OSVersion.Platform -eq 'Win32NT' -and $env:CONFETTI_VERIFY_PID -ne "$PID") {
+    & "$PSScriptRoot/verify-budget.ps1" $PSCommandPath $CpuPercent $PSBoundParameters
+    exit $LASTEXITCODE
+}
 
 . "$PSScriptRoot/common.ps1"
 
-# name: script, extra args, pass marker, timeout, allowed engine ERROR lines, what it covers.
+# name: script, extra args, pass marker, timeout and what it covers.
 $Cases = [ordered]@{
+    'beta-migration' = @{ Script = 'res://verify/focused/beta_migration.gd'; Marker = 'FOCUSED beta-migration PASS'; Timeout = 100; About = 'Migrate old ranks, cooldowns and binding slots, then reconcile paid and earned skill points' }
+    'beta-journey' = @{ Script = 'res://verify/focused/beta_journey.gd'; Marker = 'FOCUSED beta-journey PASS'; Timeout = 100; About = 'Resume a migrated Works save, refit the belt, retry the Proprietor and return to the Lobby' }
+    'boss-replay' = @{ Script = 'res://verify/focused/boss_replay.gd'; Marker = 'FOCUSED boss-replay PASS'; Timeout = 100; About = 'Replay a recorded boss attempt and restart with the same seed and a control seed' }
+    'beta-ui' = @{ Script = 'res://verify/focused/beta_ui.gd'; Marker = 'FOCUSED beta-ui PASS'; Timeout = 100; About = 'Switch between pad, pointer and keyboard in Pause and arcade games, and keep live captions clear of guides' }
+    'pace-loadouts' = @{ Script = 'res://verify/focused/pace_loadouts.gd'; Marker = 'FOCUSED pace-loadouts PASS'; Timeout = 100; About = 'Check the Foundry, Express and Aurora equipment and skills before timing the walks' }
+    'works-reentry' = @{ Script = 'res://verify/focused/works_reentry.gd'; Marker = 'FOCUSED works-reentry PASS'; Timeout = 100; About = 'Reopen the Works with the exact sweep count, ammo and next foil payout' }
+    'works-reserve' = @{ Script = 'res://verify/focused/works_reserve.gd'; Marker = 'FOCUSED works-reserve PASS'; Timeout = 100; About = 'Keep retry ammo and new pickups through the detonator and the shortcut to the Proprietor' }
+    'finale-saves' = @{ Script = 'res://verify/focused/finale_saves.gd'; Marker = 'FOCUSED finale-saves PASS'; Timeout = 100; About = 'Retry failed Works and Proprietor saves without duplicating skill points or losing the best win' }
+    'one-instruction-rules' = @{ Script = 'res://verify/focused/one_instruction_rules.gd'; Marker = 'FOCUSED one-instruction-rules PASS'; Timeout = 100; About = 'Check that goals, delivery prompts and messages give one instruction at a time' }
+    'deliveries' = @{ Script = 'res://verify/focused/deliveries.gd'; Marker = 'FOCUSED deliveries PASS'; Timeout = 100; About = 'Check held paper, landings and save restoration across all delivery waves' }
+    'deliveries-live' = @{ Script = 'res://verify/focused/deliveries_live.gd'; Marker = 'FOCUSED deliveries-live PASS'; Timeout = 100; About = 'Trigger, finish and reload deliveries in live halls' }
+    'neon-encore' = @{ Script = 'res://verify/focused/neon_encore.gd'; Marker = 'FOCUSED neon-encore PASS'; Timeout = 100; About = 'Check Neon encores, spotlight pay and arcade prizes' }
+    'paper-finishes' = @{ Script = 'res://verify/focused/paper_finishes.gd'; Marker = 'FOCUSED paper-finishes PASS'; Timeout = 100; NoSave = $true; About = 'Campaign paper properties, timing at three rates, skills, deliveries, limits and restore' }
+    'paper-play' = @{ Script = 'res://verify/focused/paper_play.gd'; Marker = 'FOCUSED paper-play PASS'; Timeout = 90; Out = $true; Extra = @('--room=4'); About = 'Ocean Terminal held input, pressure, actual pickup, sound, cue and flight retirement' }
+    'paper-static' = @{ Script = 'res://verify/focused/paper_play.gd'; Marker = 'FOCUSED paper-play PASS'; Timeout = 90; Out = $true; Extra = @('--room=1'); About = 'After Hours charged group, held input, delivery, feedback and retirement' }
     'collection-effects' = @{ Script = 'res://verify/focused/collection_effects.gd'; Marker = 'FOCUSED collection-effects PASS'; Timeout = 65; About = 'All draft tiers, productive pulls, change retained across small sales and legacy limits' }
     'collection-shop' = @{ Script = 'res://verify/focused/collection_shop.gd'; Marker = 'FOCUSED collection-shop PASS'; Timeout = 60; About = 'Two Supplies pages, ink bounds, earned slots, current and next room loads, controls and effects' }
     'collection-route' = @{ Script = 'res://verify/focused/collection_route.gd'; Marker = 'FOCUSED collection-route PASS'; Timeout = 120; About = 'Earned opening transactions, service control, held sales, corrupt-slot recovery and restart' }
@@ -54,7 +75,27 @@ $Cases = [ordered]@{
     'collection-activities' = @{ Script = 'res://verify/focused/collection_activities.gd'; Marker = 'FOCUSED collection-activities PASS'; Timeout = 65; NoSave = $true; About = 'Activity entry and exit, earned claims, inherited progress and ledger isolation' }
     'works-winter' = @{ Script = 'res://verify/focused/works_winter.gd'; Marker = 'FOCUSED works-winter PASS'; Timeout = 45; NoSave = $true; About = 'Prepared drinks, perk duration, both modes and reload' }
     'works-ocean' = @{ Script = 'res://verify/focused/works_ocean.gd'; Marker = 'FOCUSED works-ocean PASS'; Timeout = 60; NoSave = $true; About = 'Ocean Terminal luggage, crane and lighthouse course' }
+    'works-orbital' = @{ Script = 'res://verify/focused/works_orbital.gd'; Marker = 'FOCUSED works-orbital PASS'; Timeout = 75; NoSave = $true; About = 'Orbital crystals, shutters and comet flight' }
+    'skill-training' = @{ Script = 'res://verify/focused/skill_training.gd'; Marker = 'FOCUSED skill-training PASS'; Timeout = 90; About = 'SP receipts, ring training, resets, migration and checkpoint rollback' }
+    'skill-cleaning' = @{ Script = 'res://verify/focused/skill_cleaning.gd'; Marker = 'FOCUSED skill-cleaning PASS'; Timeout = 90; Extra = @('--collection-06'); About = 'Smart pickups and Afterglow in real hotel and hall scenes' }
+    'skill-passives' = @{ Script = 'res://verify/focused/skill_passives.gd'; Marker = 'FOCUSED skill-passives PASS'; Timeout = 90; NoSave = $true; About = 'Afterglow cleaning and boss triggers, cooldowns and retries' }
+    'skill-tree-shop' = @{ Script = 'res://verify/focused/skill_tree_shop.gd'; Marker = 'FOCUSED skill-tree-shop PASS'; Timeout = 90; NoSave = $true; About = 'Training tree controls and layout' }
+    'skill-point-notice' = @{ Script = 'res://verify/focused/skill_point_notice.gd'; Marker = 'FOCUSED skill-point-notice PASS'; Timeout = 45; NoSave = $true; About = 'Award receipt queue across rooms' }
+    'collection-economy' = @{ Script = 'res://verify/focused/collection_economy.gd'; Marker = 'FOCUSED collection-economy PASS'; Timeout = 75; NoSave = $true; About = 'Full campaign upgrade and income simulation' }
+    'economy-sp' = @{ Script = 'res://verify/focused/economy_sp.gd'; Marker = 'FOCUSED economy-sp PASS'; Timeout = 100; About = 'Reconcile earned skill points, first wins, collections and training costs' }
+    'economy-cash' = @{ Script = 'res://verify/focused/economy_cash.gd'; Marker = 'FOCUSED economy-cash PASS'; Timeout = 100; About = 'Reconcile sales, foil, equipment purchases and Works balances across shopping routes' }
+    'collection-pacing' = @{ Script = 'res://verify/focused/collection_pacing.gd'; Marker = 'FOCUSED collection-pacing PASS'; Timeout = 150; NoSave = $true; About = 'Compare collection, travel and unloading across all floors and the Works' }
+    'boss-entry' = @{ Script = 'res://verify/focused/boss_entry.gd'; Marker = 'FOCUSED boss-entry PASS'; Timeout = 90; NoSave = $true; About = 'Staged build and music handoff' }
+    'boss-build' = @{ Script = 'res://verify/focused/boss_build.gd'; Marker = 'FOCUSED boss-build PASS'; Timeout = 120; NoSave = $true; About = 'Campaign belt, boss skill effects, training previews and retries' }
+    'boss-fairness' = @{ Script = 'res://verify/focused/boss_fairness.gd'; Marker = 'FOCUSED boss-fairness PASS'; Timeout = 120; NoSave = $true; About = 'Contact, plate damage, debug view and dialogue at three simulation rates' }
+    'boss-decisions' = @{ Script = 'res://verify/focused/boss_decisions.gd'; Marker = 'FOCUSED boss-decisions PASS'; Timeout = 90; NoSave = $true; About = 'Proprietor attack choices, reactions, direction locks and breaks' }
+    'boss-melee-mechanics' = @{ Script = 'res://verify/focused/boss_melee.gd'; Extra = @('--section=mechanics'); Marker = 'FOCUSED boss-melee-mechanics PASS'; Checks = 90; Timeout = 100; About = 'Swing, roll, switch, stamina, riposte and contact mechanics' }
+    'boss-melee-duels' = @{ Script = 'res://verify/focused/boss_melee.gd'; Extra = @('--section=duels'); Marker = 'FOCUSED boss-melee-duels PASS'; Checks = 17; Timeout = 100; About = 'Five pairs of careful and careless blade duels' }
+    'boss-melee-gunners' = @{ Script = 'res://verify/focused/boss_melee.gd'; Extra = @('--section=gunners'); Marker = 'FOCUSED boss-melee-gunners PASS'; Checks = 12; Timeout = 100; About = 'Six retreating gunners with different trigger and weapon choices' }
+    'proprietor-motion' = @{ Script = 'res://verify/focused/proprietor_motion.gd'; Marker = 'FOCUSED proprietor-motion PASS'; Timeout = 90; NoSave = $true; About = 'Mask, weapon clearances and limb motion' }
+    'cleaner-motion' = @{ Script = 'res://verify/focused/cleaner_motion.gd'; Marker = 'FOCUSED cleaner-motion PASS'; Timeout = 90; NoSave = $true; About = 'Foot planting, blade, shoulder and roll clearance' }
     'works-neon' = @{ Script = 'res://verify/focused/works_neon.gd'; Marker = 'FOCUSED works-neon PASS'; Timeout = 75; NoSave = $true; About = 'Neon Arena stage, kart and pinball' }
+    'kart-audio' = @{ Script = 'res://verify/focused/kart_audio.gd'; Marker = 'FOCUSED kart-audio PASS'; Timeout = 30; NoSave = $true; About = 'Neon race revs, gear changes, tyre and rival audio' }
     'works-foundry' = @{ Script = 'res://verify/focused/works_foundry.gd'; Marker = 'FOCUSED works-foundry PASS'; Timeout = 60; NoSave = $true; About = 'Foundry glass channels, sun press and crane' }
     'works-tidal' = @{ Script = 'res://verify/focused/works_tidal.gd'; Marker = 'FOCUSED works-tidal PASS'; Timeout = 75; NoSave = $true; About = 'Tidal Observatory wildlife photos, pearl tank and submersible' }
     'works-express' = @{ Script = 'res://verify/focused/works_express.gd'; Marker = 'FOCUSED works-express PASS'; Timeout = 75; NoSave = $true; About = 'Midnight Express junction, suitcase and summit drive' }
@@ -95,7 +136,7 @@ $Cases = [ordered]@{
     'tour-motion' = @{ Script = 'res://verify/tour_motion.gd'; Marker = 'TOUR MOTION PASS'; Timeout = 45; NoSave = $true; About = 'live vacuum lift, lateral sweep, recoil and center clearance' }
     'tour-recovery' = @{ Script = 'res://verify/focused/tour_recovery.gd'; Marker = 'FOCUSED tour-recovery PASS'; Timeout = 30; About = 'Failed Tour saves, retry, exact reward and malformed generation recovery' }
     'sweep-save' = @{ Script = 'res://verify/focused/sweep_save.gd'; Marker = 'FOCUSED sweep-save PASS'; Timeout = 45; About = 'First pickup, 15-second save clock and forced deposits on foot and in the cab' }
-    'tour-entry' = @{ Script = 'res://verify/focused/tour_entry.gd'; Marker = 'TOUR ENTRY PASS'; Timeout = 25; About = 'New Game, rear door, sweep, checkpoint and Resume Game' }
+    'tour-entry' = @{ Script = 'res://verify/focused/tour_entry.gd'; Marker = 'FOCUSED tour-entry PASS'; Timeout = 25; About = 'New Game, rear door, sweep, checkpoint and Resume Game' }
     'hotel-access' = @{ Script = 'res://verify/focused/hotel_access.gd'; Marker = 'FOCUSED hotel-access PASS'; Timeout = 60; About = 'All 1900 hotel pieces and recovered lone survivors clear without Find' }
     'milestones' = @{ Script = 'res://verify/focused/milestones.gd'; Marker = 'FOCUSED milestones PASS'; Timeout = 35; About = 'Lifetime pickups and older saves to past one billion' }
     'stride' = @{ Script = 'res://verify/focused/stride.gd'; Marker = 'FOCUSED stride PASS'; Timeout = 25; About = 'Purchased on-foot speed and stamina at multiple tick rates' }
@@ -120,7 +161,8 @@ $Cases = [ordered]@{
     'campaign-menus' = @{ Script = 'res://verify/focused/campaign_menus.gd'; Marker = 'FOCUSED campaign-menus PASS'; Timeout = 40; About = 'Shared settings, door graph, pause and restart preview' }
     'campaign-shop' = @{ Script = 'res://verify/focused/campaign_shop.gd'; Marker = 'FOCUSED campaign-shop PASS'; Timeout = 45; About = 'Upgrade tabs, active powers and service kit focus' }
     'finish-help' = @{ Script = 'res://verify/focused/finish_help.gd'; Marker = 'FOCUSED finish-help PASS'; Timeout = 75; About = 'Affordable Find and objective after a stalled last-eight search' }
-    'hotel-find' = @{ Script = 'res://verify/focused/hotel_find.gd'; Marker = 'FOCUSED hotel-find PASS'; Timeout = 75; About = 'Buy Find once and track the After Hours lane after the Lobby, pause, travel and Resume' }
+    'hotel-find' = @{ Script = 'res://verify/focused/hotel_find.gd'; Marker = 'FOCUSED hotel-find PASS'; Timeout = 75; About = 'Classic profile Find, travel and Resume' }
+    'collection-find' = @{ Script = 'res://verify/focused/hotel_find.gd'; Marker = 'FOCUSED collection-find PASS'; Timeout = 75; Extra = @('--collection-06'); About = 'SP Find in the Lobby, the skill tree, travel, Resume and New Game' }
     'hotel-bag-floor' = @{ Script = 'res://verify/focused/hotel_bag_floor.gd'; Marker = 'FOCUSED hotel-bag-floor PASS'; Timeout = 75; About = 'Carry paid hotel bag slots through split import and an unsold cold resume' }
     'journey-upgrade' = @{ Script = 'res://verify/focused/journey_upgrade.gd'; Marker = 'FOCUSED journey-upgrade PASS'; Timeout = 60; About = 'Profile imports, recovery and paid balances' }
     'press-profile' = @{ Script = 'res://verify/focused/press_profile.gd'; Marker = 'FOCUSED press-profile PASS'; Timeout = 45; About = 'Validate garden reward state before profile selection' }
@@ -129,7 +171,8 @@ $Cases = [ordered]@{
     'wallet-cycles' = @{ Script = 'res://verify/focused/wallet_cycles.gd'; Marker = 'FOCUSED wallet-cycles PASS'; Timeout = 150; About = 'Six Tip IV campaigns, signed 32-bit wallet and lifetime crossings, quote and sale reload' }
     'rapid-confirmation' = @{ Script = 'res://verify/focused/rapid_confirmation.gd'; Marker = 'FOCUSED rapid-confirmation PASS'; Timeout = 80; About = 'Credit chimes through shop entry, service, overlap, Port Mail, and cold Resume' }
     'journey-cycles' = @{ Script = 'res://verify/focused/journey_cycles.gd'; Marker = 'FOCUSED journey-cycles PASS'; Timeout = 85; About = 'Verify the fifth million and billionth pickup across restarts' }
-    'connected-route' = @{ Script = 'res://verify/focused/connected_route.gd'; Marker = 'FOCUSED connected-route PASS'; Timeout = 110; About = 'New Game to the Ballroom door via both full hotel clears' }
+    'connected-route' = @{ Script = 'res://verify/focused/connected_route.gd'; Marker = 'FOCUSED connected-route PASS'; Timeout = 110; About = 'Classic New Game to the Ballroom door via both full hotel clears' }
+    'connected-route-collection' = @{ Script = 'res://verify/focused/connected_route.gd'; Marker = 'FOCUSED connected-route-collection PASS'; Timeout = 110; Extra = @('--collection-06'); About = 'Check hotel earnings, awards and service on the live Collection route to the Ballroom' }
     'connected-gallery' = @{ Script = 'res://verify/focused/connected_gallery.gd'; Marker = 'FOCUSED connected-gallery PASS'; Timeout = 150; About = 'First million and wall return' }
     'connected-tour' = @{ Script = 'res://verify/focused/connected_tour.gd'; Marker = 'FOCUSED connected-tour PASS'; Timeout = 510; About = 'All eleven rooms in one campaign without Find' }
     'tour-stale' = @{ Script = 'res://verify/focused/tour_stale.gd'; Marker = 'FOCUSED tour-stale PASS'; Timeout = 75; About = 'A stale Tour window can recover a newer checkpoint without overwriting it' }
@@ -235,6 +278,7 @@ $Cases = [ordered]@{
     'aim-contrast' = @{ Script = 'res://verify/focused/aim_contrast.gd'; Marker = 'FOCUSED aim-contrast PASS'; Timeout = 60; About = 'On-foot contrast, moving hits and roller handoff' }
     'afterglow' = @{ Script = 'res://verify/focused/afterglow.gd'; Marker = 'FOCUSED afterglow PASS'; Timeout = 60; About = 'Aurora Relay unlock, charged hold, misses, pause and release' }
     'orbital-clock' = @{ Script = 'res://verify/focused/orbital_clock.gd'; Marker = 'FOCUSED orbital-clock PASS'; Timeout = 60; About = 'Orbital Pavilion discovery, movement, saved partial progress and exact accounting' }
+    'orbital-strikes' = @{ Script = 'res://verify/focused/orbital_strikes.gd'; Marker = 'FOCUSED orbital-strikes PASS'; Timeout = 120; About = 'Orbital deliveries, save restoration and the lifetime of the planet train in both motion modes' }
     'orbital-link' = @{ Script = 'res://verify/focused/orbital_link.gd'; Marker = 'FOCUSED orbital-link PASS'; Timeout = 120; About = 'Link the clock and Annex in both orders, restore and protect the Lens' }
     'lab-art' = @{ Script = 'res://verify/focused/lab_art.gd'; Marker = 'FOCUSED lab-art PASS'; Timeout = 90; About = 'Orrery lab mounts, observation deck markings and material budget' }
     'arena-show' = @{ Script = 'res://verify/focused/arena_show.gd'; Marker = 'FOCUSED arena-show PASS'; Timeout = 60; About = 'Neon Arena sweep streak, lighting reward and safe reopen' }
@@ -290,16 +334,42 @@ $Cases = [ordered]@{
         About = 'existing cleaner voice checks: local MP3s, pause/resume, barks, event priority' }
     narrator = @{ Script = 'res://verify/focused/narrator.gd'; Marker = 'FOCUSED narrator PASS'; Timeout = 90
         About = 'tutorial narrator triggers, zero-overlap priority with cleaner, reload/stage guards, pause/resume and mute' }
-    ui = @{ Script = 'res://verify/focused/ui_fit.gd'; Marker = 'PASS'; Timeout = 90
+    'ui-art' = @{ Script = 'res://verify/focused/ui_art.gd'; Marker = 'FOCUSED ui-art PASS'; Timeout = 90; About = 'Campaign art and Afterglow icon contract' }
+    ui = @{ Script = 'res://verify/focused/ui_fit.gd'; Marker = 'FOCUSED ui_fit PASS'; Timeout = 90
         About = 'every menu, shop and card fits its frame' }
     core = @{ Script = 'res://verify/checks.gd'; Marker = 'Deterministic checks complete. Failures: 0'; Timeout = 90
         About = 'existing deterministic ledger/save checks (the full suite''s engine-only phase)' }
 }
-$Aliases = @{ audio = @('collector-audio', 'aurora-sound', 'arena-chime', 'arcane-sound', 'void-synth', 'tour-engine', 'gallery-foley', 'sweep-sound', 'voice', 'narrator', 'music', 'foley'); all = @($Cases.Keys) }
+$Aliases = @{
+    audio = @('collector-audio', 'aurora-sound', 'arena-chime', 'arcane-sound', 'void-synth', 'tour-engine', 'gallery-foley', 'sweep-sound', 'voice', 'narrator', 'music', 'foley')
+    'boss-melee' = @('boss-melee-mechanics', 'boss-melee-duels', 'boss-melee-gunners')
+    economy = @('economy-sp', 'economy-cash')
+    all = @($Cases.Keys)
+}
 
 # Changed path (forward slashes, regex) -> cases it can break.
 $ChangeMap = @(
+    @('^(game/(campaign\.gd|ledger\.gd|campaign/(journey|profile_records|skill_training|skill_registry|skill_ring|skill_passives|ability_belt|supplies|activity_record|boss_build)\.gd)|verify/(fixtures/old_save|focused/(old_saves|skill_training)\.gd))', 'beta-migration', 'beta-journey'),
+    @('^verify/focused/beta_migration\.gd', 'beta-migration'),
+    @('^(game/(main\.gd|sounds\.gd|campaign/cleaning_|factory/(factory_host|valley/|boss/))|ui/(campaign_shop|loadout_page|skill_tree|skill_slot|skill_dialog)|verify/focused/beta_journey\.gd)', 'beta-journey'),
+    @('^(game/(factory/boss/|campaign/boss_build\.gd)|scripts/play_boss\.py|verify/focused/boss_(play|pace|replay|decisions)\.gd)', 'boss-replay'),
+    @('^(game/(controls\.gd|options\.gd|campaign\.gd|ledger\.gd|campaign/(journey|activity_record)\.gd|scale/(grand_tour\.(gd|tscn)|activities/(ocean/|express/|neon/|venue_arcade|mouse_keys)))|ui/(campaign_menus|settings_panel|journey_overlay|deco_scope|show\.gd|shows/)|verify/focused/(beta_ui|controls)\.gd)', 'beta-ui'),
+    @('^(ui/(game_guide|shift_subtitles)|game/(narrator_voice|scale/(tour_audio_director|activities/orbital_scope))|verify/focused/(game_guide|shift_subtitles|menu_gallery|games_open_close|arcade_gallery))\.gd', 'beta-ui'),
+    @('^game/(campaign|ledger|campaign/(journey|profile_records|skill_training|supplies))\.gd', 'pace-loadouts', 'works-reentry', 'works-reserve', 'finale-saves'),
+    @('^(game/campaign/(ability_belt|skill_registry|skill_ring|skill_passives|upgrade_trials|bag_ladder)|verify/fixtures/staged_skills|verify/focused/(pace_loadouts|(foundry|express|aurora)_pace))\.gd', 'pace-loadouts'),
+    @('^(game/(campaign/venue_identity|factory/valley/valley_(scene|paper|field))|verify/fixtures/old_save_facts)\.gd', 'works-reentry', 'works-reserve', 'finale-saves'),
+    @('^(game/campaign/foil|verify/focused/works_reentry)\.gd', 'works-reentry'),
+    @('^(game/(sounds\.gd|factory/factory_host\.(gd|tscn))|verify/fixtures/old_saves_)', 'works-reserve', 'finale-saves'),
+    @('^(game/factory/(valley/valley_(hud|skills)|boss/boss_(scene|book|hud))|ui/campaign_menus|verify/focused/works_reserve)\.(gd|tscn)', 'works-reserve'),
+    @('^(game/(factory/boss/|campaign/item_wall\.gd)|ui/(skill_point_notice|loadout_page)\.gd|verify/focused/finale_saves\.gd)', 'finale-saves'),
+    @('^game/(campaign/venue_link|scale/(grand_tour|activities/venue_arcade))\.(gd|tscn)', 'one-instruction-rules'),
+    @('^(game/(controls|campaign/(one_task|winter_press)|scale/(aurora_show|express_passage|maps/(winter/works|ocean/sailing)))|ui/(hud|toast)|verify/focused/one_instruction(_rules)?)\.gd|^game/scale/deliveries/', 'one-instruction-rules'),
+    @('^game/scale/(deliveries/|field\.gd)', 'deliveries', 'deliveries-live'),
+    @('^verify/focused/deliveries\.gd', 'deliveries'),
+    @('^verify/focused/deliveries_live\.gd', 'deliveries-live', 'neon-encore'),
+    @('^(game/(scale/(tour|deliveries/(neon_(prize|recipe|show)|director)|activities/venue_arcade)|campaign/(supplies|upgrade_trials))|verify/focused/neon_encore)\.gd', 'neon-encore'),
     @('^(game/scale/(boost_art|drive_enamel)|verify/tour_boost_art|ui/art/)', 'boost-art'),
+    @('^(ui/(art/|ui_art\.gd)|verify/focused/ui_art\.gd)', 'ui-art', 'boost-art', 'skill-training', 'skill-passives', 'skill-tree-shop', 'skill-point-notice', 'skill-cleaning', 'campaign-menus', 'campaign-shop', 'collection-shop', 'campaign-title', 'boss-build'),
     @('^(game/tool_animation|verify/focused/crew_wrist|assets/props/(crew-pickup|vacuum-grip))', 'crew-wrist'),
     @('^(game/(scale/|tool_animation\.gd)|verify/tour_motion\.gd|assets/props/(lobby-vac-equipped|vacuum-grip))', 'tour-motion'),
     @('^(game/scale/(tour|grand_tour|lost_key|field)\.gd|verify/focused/tour_recovery)', 'tour-recovery'),
@@ -332,6 +402,7 @@ $ChangeMap = @(
     @('^(game/campaign/campaign_shop|verify/focused/campaign_shop|ui/(campaign_shop|journey_overlay))', 'campaign-shop'),
     @('^(game/(main|campaign/(find_offer|supplies))|ui/(campaign_shop|journey_overlay)|verify/focused/finish_help)', 'finish-help'),
     @('^(game/(ledger|main|paper_field|campaign/(journey|supplies|paper_scan))|verify/focused/(connected_effects|hotel_find))', 'hotel-find'),
+    @('^(game/(main|campaign/(journey|supplies|paper_scan|upgrade_trials))|ui/(campaign_shop|skill_tree)|verify/focused/hotel_find)', 'collection-find'),
     @('^(game/(ledger|campaign/(journey|supplies))|verify/focused/(hotel_bag_floor|journey_upgrade))', 'hotel-bag-floor'),
     @('^(game/campaign/journey_upgrade|verify/focused/journey_upgrade|game/campaign/(profile_records|journey|supplies))', 'journey-upgrade'),
     @('^(game/campaign/press_profile|verify/focused/press_profile|game/campaign/(journey|winter_press))', 'press-profile'),
@@ -340,7 +411,8 @@ $ChangeMap = @(
     @('^(verify/focused/journey_cycles|game/campaign/(journey|milestones|profile_records|supplies)|ui/ui_theme)', 'wallet-cycles'),
     @('^(verify/focused/uniform_sales|game/(sounds|scale/(grand_tour|port_dispatch)|campaign/(venue_link|supplies)))', 'rapid-confirmation'),
     @('^(game/campaign/journey_cycles|verify/focused/journey_cycles|game/campaign/(journey|milestones))', 'journey-cycles'),
-    @('^(game/campaign/connected_route|verify/focused/connected_route|game/main|ui/(campaign|journey_overlay))', 'connected-route'),
+    @('^(game/campaign/connected_route|verify/focused/(connected_route|hotel_complete)|game/main|ui/(campaign|journey_overlay))', 'connected-route', 'connected-route-collection'),
+    @('^game/(campaign|ledger|paper_field|campaign/(journey|supplies|skill_training|venue_identity|upgrade_trials|bag_ladder|foil|hotel_access|hotel_doors|lobby_show|club_show))\.gd', 'connected-route-collection'),
     @('^(game/campaign/connected_gallery|verify/focused/connected_gallery|game/campaign/venue_link)', 'connected-gallery'),
     @('^(game/campaign/connected_tour|verify/focused/connected_tour|game/campaign/(tour_doors|journey|venue_link))', 'connected-tour'),
     @('^(game/(campaign(\.gd|/(journey|profile_records|venue_link))|scale/grand_tour|main)|ui/journey_overlay|verify/focused/(connected_restart|tour_stale))', 'tour-stale'),
@@ -372,7 +444,41 @@ $ChangeMap = @(
     @('^(game/(campaign/(activity_record|orrery_record|journey|venue_identity|venue_link)|scale/(activities/|orrery_|grand_tour|service_passage|arena_show|boost_art|tour))|verify/focused/collection_activities)', 'collection-activities'),
     @('^(game/campaign/winter_press|verify/focused/works_winter)', 'works-winter'),
     @('^(game/scale/activities/ocean/|verify/focused/works_ocean)', 'works-ocean'),
+    @('^(game/scale/orrery_(arcade|space|trials)|game/scale/activities/orbital_|verify/focused/works_orbital)', 'works-orbital'),
+    @('^(game/campaign/(skill_training|skill_ring|journey|supplies|ability_belt)|verify/focused/skill_training)', 'skill-training'),
+    @('^(game/(main|scale/grand_tour|campaign/(skill_ring|skill_passives|cleaning_|ability_belt|paper_scan|venue_link))|verify/focused/skill_cleaning)', 'skill-cleaning'),
+    @('^(game/(campaign/(skill_ring|skill_passives|ability_belt|boss_build)|factory/boss/(boss_scene|boss_projectiles))|verify/focused/skill_passives)', 'skill-passives'),
+    @('^(game/(campaign/(paper_finish|ability_belt)|scale/(material_pull|paper_response|paper_finish|field\.|view\.|ridge|grand_tour\.)|sounds\.)|assets/audio/foley/paper_|scripts/audio/paper_contacts|ui/paper_hint|verify/focused/paper_(finishes|play))', 'paper-finishes', 'paper-play'),
+    @('^(game/(main\.|ledger\.|paper_field\.|paper_view\.|confetti\.gdshader|campaign/paper_finish|sounds\.)|ui/paper_hint|verify/focused/paper_(finishes|play))', 'paper-static', 'paper-finishes'),
+    @('^(ui/(campaign_shop|skill_tree)|verify/focused/skill_tree_shop)', 'skill-tree-shop'),
+    @('^(ui/skill_point_notice|verify/focused/skill_point_notice)', 'skill-point-notice'),
+    @('^(game/campaign/(foil|journey|upgrade_trials|supplies)|verify/focused/collection_(economy|shopper))', 'collection-economy'),
+    @('^game/campaign/(supplies|upgrade_trials)\.gd', 'collection-effects', 'collection-route', 'collection-shop'),
+    @('^verify/focused/collection_effects\.gd', 'collection-effects'),
+    @('^verify/focused/collection_route\.gd', 'collection-route'),
+    @('^(verify/focused/collection_shop|ui/campaign_shop)\.gd', 'collection-shop'),
+    # Both reports use the campaign order, arcade prizes and reset price.
+    @('^(game/(campaign|ledger|main|paper_field)|ui/campaign_shop)\.gd', 'economy'),
+    @('^game/campaign/(journey|venue_identity|venue_link|profile_records|milestones|supplies|skill_training|room_pace|tour_doors|activity_record|orrery_record|portrait_hunt|foil)\.gd', 'economy'),
+    @('^game/(scale/(tour|grand_tour|tour_gate|lost_key|service_passage|activities/venue_arcade)|factory/(factory_host|valley/valley_(scene|paper|field)))\.(gd|tscn)', 'economy'),
+    @('^game/scale/(activities/([^/]+/(arcade|trials)|ocean/island)|orrery_(arcade|trials))\.gd', 'economy'),
+    @('^game/(campaign/(skill_ring|skill_registry|skill_passives|ability_belt|boss_build|item_wall)|factory/boss/(boss_scene|boss_book))\.gd', 'economy-sp'),
+    @('^game/scale/(activities/orbital_scope|(express|orbital|tidal)_passage)\.gd', 'economy-sp'),
+    @('^(ui/(skill_tree|skill_dialog|skill_point_notice)|verify/focused/(skill_training|whole_game|economy_sp))\.gd', 'economy-sp'),
+    @('^(game/(unload_sack|campaign/(upgrade_trials|bag_ladder|stride|lobby_show|club_show)|scale/(tour_shop|service_station))|verify/focused/(economy_cash|collection_(economy|shopper)))\.gd', 'economy-cash'),
+    @('^verify/fixtures/economy_sp[_.]', 'economy-sp'),
+    @('^verify/fixtures/economy_cash[_.]', 'economy-cash'),
+    @('^(scripts/(test_)?economy[_./]|verify/fixtures/economy_(?!(sp|cash)[_.]))', 'economy'),
+    @('^(game/campaign/(foil|journey|upgrade_trials|supplies|stride)|verify/focused/collection_(pacing|shopper))', 'collection-pacing'),
+    @('^(game/factory/(boss/(boss_scene|boss_audio)|factory_host)|verify/focused/boss_entry)', 'boss-entry'),
+    @('^(game/factory/(boss/|factory_host|valley/valley_(scene|hud|architecture))|game/campaign/(ability_belt|boss_build|skill_|journey)|ui/(campaign_shop|loadout_page|skill_tree)|verify/focused/(boss_build|fight_kit_shots))', 'boss-build'),
+    @('^(game/factory/boss/|verify/focused/boss_fairness)', 'boss-fairness'),
+    @('^(game/factory/boss/|verify/focused/boss_melee\.gd)', 'boss-melee'),
+    @('^(game/factory/boss/|verify/focused/boss_(decisions|pace))', 'boss-decisions'),
+    @('^(game/factory/boss/(proprietor|assets/proprietor)|verify/focused/proprietor_motion)', 'proprietor-motion'),
+    @('^(game/factory/boss/(cleaner|assets/cleaner)|verify/focused/cleaner_motion)', 'cleaner-motion'),
     @('^(game/scale/activities/neon/|verify/focused/works_neon)', 'works-neon'),
+    @('^(game/scale/activities/(neon/(kart_audio|kart_race)|activity_audio|venue_arcade)|assets/audio/circuit/|verify/focused/kart_audio)', 'kart-audio'),
     @('^(game/scale/activities/foundry/|verify/focused/works_foundry)', 'works-foundry'),
     @('^(game/scale/activities/tidal/|verify/focused/works_tidal)', 'works-tidal'),
     @('^(game/scale/activities/express/|verify/focused/works_express)', 'works-express'),
@@ -443,6 +549,7 @@ $ChangeMap = @(
     @('^(game/scale/(grand_tour|forge_show|field)\.gd|verify/focused/aim_contrast)', 'aim-contrast'),
     @('^(game/scale/(tour|grand_tour|aurora_show|field)\.gd|verify/focused/(afterglow|first_routes))', 'afterglow'),
     @('^(game/scale/(orbital_clock|grand_tour|tour|field|rooms)\.gd|assets/props/orbital-clock|scripts/blender/orbital_clock|verify/focused/orbital_clock)', 'orbital-clock'),
+    @('^(game/scale/deliveries/orbital_(show|recipe)|verify/focused/orbital_strikes)', 'orbital-strikes'),
     @('^(game/scale/(orbital_clock|orbital_passage|service_passage|grand_tour|tour|field)\.gd|verify/focused/(service_routes|orbital_link))', 'orbital-link'),
     @('^(game/scale/orbital_passage|verify/focused/lab_art)\.gd$', 'lab-art'),
     @('^(game/scale/(arena_show|pulse_iris|grand_tour|tour|field|rooms)\.gd|assets/props/arena-marquee|scripts/blender/arena_marquee|verify/focused/arena_show)', 'arena-show'),
@@ -525,7 +632,8 @@ $ChangeMap = @(
     @('^verify/focused/music\.gd$', 'music'),
     @('^verify/focused/narrator\.gd$', 'narrator'),
     @('^verify/focused/foley\.gd$', 'foley'),
-    @('^verify/focused/fixture\.gd$', 'piles', 'fan', 'music', 'foley', 'campaign-runtime'),
+    @('^verify/focused/fixture\.gd$', 'piles', 'fan', 'music', 'foley', 'campaign-runtime', 'beta-migration', 'beta-journey', 'boss-replay', 'boss-melee', 'beta-ui',
+        'pace-loadouts', 'works-reentry', 'works-reserve', 'finale-saves', 'one-instruction-rules', 'economy', 'connected-route', 'connected-route-collection', 'deliveries-live', 'neon-encore'),
     @('^export_presets\.cfg$', 'foley'),
     @('^(main\.tscn|project\.godot|scripts/verify-focused\.ps1|scripts/common\.ps1)$', 'all')
 )
@@ -607,12 +715,29 @@ function Stop-Tree($Process) {
     if (-not $Process.HasExited) { try { $Process.Kill() } catch { } }
 }
 
-function Start-Godot([string[]] $ArgsList, [switch] $Graphical) {
+function Get-FocusedArguments([string] $Name, [hashtable] $Spec, [string] $Dir, [string] $OutDir) {
+    $items = @('--headless', '--audio-driver', 'Dummy', '--path', $ProjectRoot, '--log-file', (Join-Path $Dir 'godot.log'))
+    if ($Name -in @('connected-route','connected-route-collection','connected-gallery','connected-tour','boss-replay',
+            'economy-sp','economy-cash','deliveries','neon-encore',
+            'pace-loadouts','works-reentry','works-reserve','finale-saves','one-instruction-rules')) {
+        $items += @('--fixed-fps', '60')
+    }
+    if ($env:CONFETTI_TEST_VERBOSE -eq '1') { $items += '--verbose' }
+    $items += @('--script', $Spec.Script, '--')
+    if (-not $Spec.NoSave) { $items += "--save-dir=$((Join-Path $Dir 'save') -replace '\\', '/')" }
+    if ($Spec.Out) { $items += "--out=$($OutDir -replace '\\', '/')" }
+    if ($Spec.Extra) { $items += $Spec.Extra }
+    , $items
+}
+
+function Start-Godot([string[]] $ArgsList, [string] $ProfileDir, [switch] $Graphical) {
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = $editor
     $info.WorkingDirectory = $ProjectRoot
     $info.Arguments = Format-Args $ArgsList
     $info.UseShellExecute = $false
+    $info.EnvironmentVariables['APPDATA'] = (New-Item -ItemType Directory -Path (Join-Path $ProfileDir 'appdata')).FullName
+    $info.EnvironmentVariables['LOCALAPPDATA'] = (New-Item -ItemType Directory -Path (Join-Path $ProfileDir 'local')).FullName
     $info.CreateNoWindow = $true
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
@@ -620,15 +745,37 @@ function Start-Godot([string[]] $ArgsList, [switch] $Graphical) {
     @{ Process = $process; Out = $process.StandardOutput.ReadToEndAsync(); Err = $process.StandardError.ReadToEndAsync() }
 }
 
+function Get-FocusedLog($Job, [string] $Dir) {
+    $body = $Job.Out.Result + [Environment]::NewLine + $Job.Err.Result
+    $engineLog = Join-Path $Dir 'godot.log'
+    if (Test-Path -LiteralPath $engineLog) { $body += [Environment]::NewLine + (Get-Content -LiteralPath $engineLog -Raw) }
+    $body -replace '\x1b\[[0-?]*[ -/]*[@-~]', ''
+}
+
+function Get-FocusedWarnings([string] $Body) {
+    $Body -split '\r?\n' | Where-Object { $_ -match '^\s*WARNING:.*\bObjectDB\b' } |
+        ForEach-Object { $_.Trim() } | Select-Object -Unique
+}
+
 function Test-CaseLog([string] $Name, [hashtable] $Spec, [string] $Body, [int] $ExitCode, [string] $OutDir) {
     if ($ExitCode -ne 0) { return "exit code $ExitCode" }
-    if ($Body -match '(?m)^SCRIPT ERROR:') { return 'script error' }
-    $allowed = if ($Spec.Allow) { $Spec.Allow } else { @() }
-    foreach ($line in ($Body -split "`r?`n" | Where-Object { $_ -match '^ERROR:' })) {
-        $ok = $false
-        foreach ($pattern in $allowed) { if ($line.Contains($pattern)) { $ok = $true } }
-        if (-not $ok) { return "engine error: $line" }
+    if ($Body -match '(?m)^\s*((?:USER )?(?:SCRIPT |RUNTIME |RESOURCE |PARSE |SHADER |FATAL )?ERROR\b|FAIL(?:ED)?\b|handle_crash\b|FOCUSED .+ FAIL\b|\d+ resources? still in use at exit\b|(?:Cannot|Can''t|Could not|Unable to) (?:open|load|find) (?:resource|file|script)\b).*') {
+        return "runtime error: $($Matches[0].Trim())"
     }
+    if ($Spec.Checks -or $Name -in $Aliases.economy -or $Name -in @('connected-route', 'connected-route-collection')) {
+        $summaries = @($Body -split '\r?\n' | Where-Object { $_ -match '^FOCUSED ' } | Select-Object -Unique)
+        $detail = if ($Spec.Checks) { "$($Spec.Checks) checks, 0 failures" }
+                  elseif ($Name -in $Aliases.economy) { '[1-9]\d* checks, 0 failures' }
+                  else { 'New Game, .+' }
+        if ($summaries.Count -ne 1 -or $summaries[0] -cnotmatch ('^' + [regex]::Escape($Spec.Marker) + ': ' + $detail + '$')) {
+            return "missing or conflicting summary for $Name"
+        }
+    } elseif ($Spec.Marker -like 'FOCUSED * PASS' -and $Name -notin @('connected-tour', 'connected-gallery', 'vacuum-suction', 'storage-choice')) {
+        $pattern = '(?m)^' + [regex]::Escape($Spec.Marker) + ': [1-9]\d* checks, 0 failures\s*$'
+        if ($Body -notmatch $pattern) { return "missing passing summary for $Name" }
+    }
+    if ($Name -eq 'boost-art' -and $Body -notmatch '(?m)^Boost art: [1-9]\d* checks, 0 failures\s*$') { return 'missing boost art summary' }
+    if ($Name -eq 'storage-choice' -and $Body -notmatch '(?m)^FOCUSED storage-choice PASS checks=[1-9]\d* failures=0\s*$') { return 'missing storage summary' }
     if (-not $Body.Contains($Spec.Marker)) { return "missing pass line '$($Spec.Marker)'" }
     if ($Spec.Result) {
         $result = Get-ChildItem -LiteralPath $OutDir -Filter $Spec.Result -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -636,6 +783,17 @@ function Test-CaseLog([string] $Name, [hashtable] $Spec, [string] $Body, [int] $
         if ((Get-Content -LiteralPath $result.FullName -Raw | ConvertFrom-Json).status -ne 'pass') { return "$($result.Name) is not a pass" }
     }
     $null
+}
+
+function Test-EconomyCapture([string] $Name, [string] $Dir) {
+    $label = $Name.Replace('-', '_')
+    $file = Join-Path $Dir "save/$label.json"
+    try {
+        $message = & python -B "$PSScriptRoot/economy_capture.py" $label $file 2>&1
+        if ($LASTEXITCODE -ne 0) { return "Invalid $label.json ($message)" }
+    } catch {
+        return "Could not validate $label.json ($_)"
+    }
 }
 
 if ($List) {
@@ -656,7 +814,7 @@ if ($Changed) {
     }
 }
 if (-not $Case -and -not $Changed -and -not $Watch) { $selected = Expand-Cases @('all') }
-if ($Jobs -le 0) { $Jobs = [Math]::Max(1, [Math]::Min(4, [Math]::Floor([Environment]::ProcessorCount / 2))) }
+if ($Jobs -le 0) { $Jobs = 1 }
 # Keep the single-worker playtest mode usable as the full suite grows.
 # Individual case timeouts and an explicitly requested budget never change.
 if ($Jobs -eq 1 -and $selected.Count -gt 100 -and -not $PSBoundParameters.ContainsKey('TotalTimeoutSeconds')) {
@@ -677,11 +835,13 @@ $watchJob = $null
 try {
     if (-not $SkipImport -and ($selected.Count -gt 0 -or $Watch)) {
         Write-Status 'import: refreshing the project import (headless)'
-        $import = Start-Godot @('--headless', '--audio-driver', 'Dummy', '--path', $ProjectRoot, '--editor', '--import', '--quit')
+        $import = Start-Godot @('--headless', '--audio-driver', 'Dummy', '--path', $ProjectRoot, '--log-file', (Join-Path $run 'godot.log'), '--editor', '--import', '--quit') $run
         if (-not $import.Process.WaitForExit(180000)) { Stop-Tree $import.Process; throw 'Import timed out after 180 s.' }
         $import.Process.WaitForExit()
-        Set-Content -LiteralPath (Join-Path $run 'import.log') -Value ($import.Out.Result + $import.Err.Result) -Encoding utf8
-        if ($import.Process.ExitCode -ne 0) { throw "Import failed. Log: $(Join-Path $run 'import.log')" }
+        $body = Get-FocusedLog $import $run
+        Set-Content -LiteralPath (Join-Path $run 'import.log') -Value $body -Encoding utf8
+        $reason = Test-CaseLog 'import' @{ Marker = 'Godot Engine' } $body $import.Process.ExitCode $run
+        if ($reason) { throw "Import failed ($reason). Log: $(Join-Path $run 'import.log')" }
     }
 
     $queue = New-Object System.Collections.Generic.Queue[string]
@@ -693,15 +853,8 @@ try {
             $spec = $Cases[$name]
             $dir = (New-Item -ItemType Directory -Path (Join-Path $run $name) -Force).FullName
             $out = (New-Item -ItemType Directory -Path (Join-Path $dir 'out') -Force).FullName
-            $argsList = @('--headless', '--audio-driver', 'Dummy', '--path', $ProjectRoot,
-                '--log-file', (Join-Path $dir 'godot.log'), '--script', $spec.Script, '--')
-            if ($name -in @('connected-route','connected-gallery','connected-tour')) {
-                $argsList = @('--fixed-fps', '60') + $argsList
-            }
-            if (-not $spec.NoSave) { $argsList += "--save-dir=$((Join-Path $dir 'save') -replace '\\', '/')" }
-            if ($spec.Out) { $argsList += "--out=$($out -replace '\\', '/')" }
-            if ($spec.Extra) { $argsList += $spec.Extra }
-            $job = Start-Godot $argsList
+            $argsList = Get-FocusedArguments $name $spec $dir $out
+            $job = Start-Godot $argsList $dir
             $job.Name = $name; $job.Dir = $dir; $job.OutDir = $out; $job.Started = Get-Date
             $job.Limit = if ($TimeoutSeconds -gt 0) { $TimeoutSeconds } else { $spec.Timeout }
             $running[$name] = $job
@@ -714,24 +867,28 @@ try {
             $status = $null; $reason = $null
             if ($job.Process.HasExited) {
                 $job.Process.WaitForExit()
-                $body = $job.Out.Result + $job.Err.Result
+                $body = Get-FocusedLog $job $job.Dir
                 Set-Content -LiteralPath (Join-Path $job.Dir "$name.log") -Value $body -Encoding utf8
                 $reason = Test-CaseLog $name $Cases[$name] $body $job.Process.ExitCode $job.OutDir
+                if (-not $reason -and $name -in $Aliases.economy) { $reason = Test-EconomyCapture $name $job.Dir }
                 $status = if ($reason) { 'fail' } else { 'pass' }
             } elseif ($elapsed -gt $job.Limit -or (Get-Date) -gt $deadline) {
                 Stop-Tree $job.Process
                 $status = 'timeout'
                 $reason = if ((Get-Date) -gt $deadline) { "overall deadline of $TotalTimeoutSeconds s" } else { "case limit of $($job.Limit) s" }
-                $partial = ''
-                if ($job.Process.WaitForExit(5000)) { $partial = $job.Out.Result + $job.Err.Result }
-                Set-Content -LiteralPath (Join-Path $job.Dir "$name.log") -Value ("$partial`nTIMEOUT: $reason") -Encoding utf8
+                $body = ''
+                if ($job.Process.WaitForExit(5000)) { $body = Get-FocusedLog $job $job.Dir }
+                Set-Content -LiteralPath (Join-Path $job.Dir "$name.log") -Value ("$body`nTIMEOUT: $reason") -Encoding utf8
             }
             if ($status) {
                 $running.Remove($name)
                 $log = Join-Path $job.Dir "$name.log"
-                $checks = @(Select-String -LiteralPath $log -Pattern '^PASS: ' -ErrorAction SilentlyContinue).Count
+                $checks = 0
+                if ($job.Out.IsCompleted) { $checks = @($job.Out.Result -split '\r?\n' | Where-Object { $_ -match '^PASS: ' }).Count }
+                $warnings = @(Get-FocusedWarnings $body)
+                foreach ($warning in $warnings) { Write-Status "$name $warning Review $log" 'Yellow' }
                 $results.Add([pscustomobject]@{ case = $name; status = $status; seconds = [math]::Round($elapsed, 1)
-                    passed_checks = $checks; reason = $reason; log = $log })
+                    passed_checks = $checks; reason = $reason; log = $log; warnings = $warnings })
                 if ($status -eq 'pass') {
                     $detail = if ($checks -gt 0) { "$checks checks" } else { 'pass line found' }
                     Write-Status ("pass   {0} in {1:N1} s ({2})" -f $name, $elapsed, $detail) 'Green'
@@ -773,7 +930,7 @@ try {
         $argsList += @('res://verify/focused/watch.tscn', '--',
             "--save-dir=$((Join-Path $dir 'save') -replace '\\', '/')", "--out=$($dir -replace '\\', '/')")
         Write-Status ("watch  opening the stage-fan scene ({0}); it closes itself in about 30-40 s" -f $(if ($WatchAudio) { 'with sound' } else { 'silent' })) 'Cyan'
-        $watchJob = Start-Godot $argsList
+        $watchJob = Start-Godot $argsList $dir
         $started = Get-Date
         $windowUp = $false
         while (-not $watchJob.Process.HasExited -and ((Get-Date) - $started).TotalSeconds -lt 150) {
@@ -792,15 +949,16 @@ try {
         if (-not $watchJob.Process.HasExited) { Stop-Tree $watchJob.Process; $reason = 'did not close within 150 s' }
         $watchJob.Process.WaitForExit(5000) | Out-Null
         $log = Join-Path $dir 'watch.log'
-        Set-Content -LiteralPath $log -Value ($watchJob.Out.Result + $watchJob.Err.Result) -Encoding utf8
+        $body = Get-FocusedLog $watchJob $dir
+        Set-Content -LiteralPath $log -Value $body -Encoding utf8
         $resultFile = Join-Path $dir 'watch-result.json'
         if ($reason) { }
         elseif (-not (Test-Path -LiteralPath $resultFile)) { $reason = 'closed before finishing (no watch-result.json)' }
         elseif ((Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json).status -ne 'pass') { $reason = 'watch-result.json is not a pass' }
-        elseif ($watchJob.Process.ExitCode -ne 0) { $reason = "exit code $($watchJob.Process.ExitCode)" }
+        else { $reason = Test-CaseLog 'watch' @{ Marker = 'Godot Engine' } $body $watchJob.Process.ExitCode $dir }
         $stills = @(Get-ChildItem -LiteralPath $dir -Filter 'watch-*.png' -ErrorAction SilentlyContinue | ForEach-Object FullName)
         $results.Add([pscustomobject]@{ case = 'watch'; status = $(if ($reason) { 'fail' } else { 'pass' }); seconds = [math]::Round($elapsed, 1)
-            passed_checks = @(Select-String -LiteralPath $log -Pattern '^PASS: ' -ErrorAction SilentlyContinue).Count; reason = $reason; log = $log; stills = $stills })
+            passed_checks = @($watchJob.Out.Result -split '\r?\n' | Where-Object { $_ -match '^PASS: ' }).Count; reason = $reason; log = $log; stills = $stills })
         if ($reason) { Write-Status "FAIL   watch: $reason. Log: $log" 'Red' } else { Write-Status ("pass   watch in {0:N1} s; stills: {1}" -f $elapsed, $stills.Count) 'Green' }
         foreach ($still in $stills) { Write-Status "         $still" }
     }

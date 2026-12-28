@@ -91,19 +91,16 @@ func dance_views() -> void:
 	frame(Vector3(7.71, 1.57, -6.08), Vector3(8.6, 1.29, -8.92))
 	await shot("fan-close")
 	var before: Basis = game.venue.fan_rotor.basis
-	game.photo_busy = false
 	game.ledger.levels = {}
 	game.start_fan()
 	await create_timer(0.07).timeout
 	if game.venue.fan_rotor.basis.is_equal_approx(before) or game.venue.remote_display.visible:
 		printerr("The live rotor or remote visibility did not respond to fan activation.")
 		failed = true
-	game.photo_busy = true
 	await shot("fan-running")
 	game.fan_time = 0.0
 	game.ledger.fan = true
 	game.make_venue()
-	game.photo_busy = false
 	var reopened: Basis = game.venue.fan_rotor.basis
 	await create_timer(0.12).timeout
 	if game.venue.fan_rotor.basis.is_equal_approx(reopened) or game.venue.remote_display.visible:
@@ -111,7 +108,6 @@ func dance_views() -> void:
 		failed = true
 
 func frame(eye: Vector3, target: Vector3, show_tool := false) -> void:
-	game.photo_busy = not show_tool
 	game.aim_indicator.hide()
 	game.rig.position = eye
 	game.rig.rotation = Vector3.ZERO

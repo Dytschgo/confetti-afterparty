@@ -100,8 +100,14 @@ def arched(half, height, drop=0.0, n=12):
 
 def frame(o, u, inner, outer, z0, z1, paint, slope=0.0):
     n = u.cross(Y)
-    solid([[o+u*a+Y*b+n*z0, o+u*a+Y*b+n*(z1-slope), o+u*c+Y*d+n*z1, o+u*c+Y*d+n*z0]
-           for (a, b), (c, d) in zip(inner, outer)], paint, True)
+    rows = [[o+u*a+Y*b+n*z0, o+u*a+Y*b+n*(z1-slope), o+u*c+Y*d+n*z1, o+u*c+Y*d+n*z0]
+            for (a, b), (c, d) in zip(inner, outer)]
+    if inner[0][1] == inner[1][1] == outer[0][1] == outer[1][1]:
+        # A doorway without a sill. Cap the two jambs individually instead
+        # of folding a zero-height threshold back over itself.
+        solid(rows[1:] + rows[:1], paint)
+    else:
+        solid(rows, paint, True)
 
 
 def pane(o, u, shape, z, paint):
@@ -125,19 +131,35 @@ def star(c, r, n, bright, dark, points=8, thick=.02):
 def lamp():
     """Sibling of the Midnight Express lantern: .52 m tall from its foot, with
     a snow-dusted hood and an ice-blue finial."""
-    k, n = .85, 14
+    k, n = .85, 12
     at = lambda h: Y*h*k
-    turn(O, Y, [(0, .112*k), (.03*k, .118*k), (.05*k, .066*k), (.095*k, .045*k), (.138*k, .08*k)], gold, n)
-    turn(at(.132), Y, [(0, .085*k), (.022*k, .118*k), (.05*k, .1*k)], edge, n)
-    turn(at(.176), Y, [(0, .09*k), (.055*k, .14*k), (.12*k, .168*k), (.18*k, .16*k), (.255*k, .118*k)], glass, n)
+    # A single turned profile with open joints under the next band. The
+    # six glazing bars land on actual vertices of the twelve-sided glass.
+    def band(profile, paint):
+        sweep([[at(h)+radial(-tau*i/n, X, Z)*(k*r) for i in range(n)]
+               for h, r in profile], paint, caps=False)
+
+    flat([radial(-tau*i/n, X, Z)*(.112*k) for i in range(n)], bronze, -Y)
+    band([(0, .112), (.026, .118), (.045, .087)], gold)
+    band([(.045, .087), (.09, .048), (.133, .089)], teal)
+    band([(.133, .089), (.153, .126), (.174, .12), (.184, .104)], edge)
+    band([(.184, .104), (.240, .151), (.305, .170), (.371, .155), (.423, .12)], glass)
     for i in range(6):
-        a = radial(tau*i/6, X, Z)*k
-        tube([at(h)+a*r for h, r in ((.178, .1), (.245, .157), (.31, .179), (.37, .163), (.43, .122))],
-             .0115*k, bronze, 3)
-    turn(at(.42), Y, [(0, .1*k), (-.012*k, .172*k), (.012*k, .186*k), (.03*k, .15*k)], edge, n)
-    turn(at(.442), Y, [(0, .165*k), (.016*k, .158*k), (.052*k, .098*k), (.074*k, .05*k)], snow, n)
-    turn(at(.505), Y, [(0, .06*k), (.03*k, .026*k), (.052*k, .038*k), (.105*k, .004*k)], teal, 6)
-    commit("TerraceLamp", crease=1.0)
+        a = radial(tau*i/6, X, Z)
+        tube([at(h)+a*(r*k) for h, r in ((.175,.11), (.24,.156), (.305,.176), (.371,.16), (.42,.125))],
+             .011*k, bronze, 3)
+        # A tiny lozenge rivets each bar to the globe.
+        prism([(0,-.036), (.018,0), (0,.036), (-.018,0)], .012, gold, at(.305)+a*.151, Y.cross(a))
+    band([(.423,.12), (.404,.170), (.415,.186)], gold)
+    band([(.415,.186), (.443,.172), (.477,.122)], blue)
+    # Uneven settled snow sits over the dark enamel eave.
+    drift = [(.5 + .5*sin(2.8*i+.5))*.028 for i in range(n)]
+    sweep([[at(h-drift[i]*weight)+radial(-tau*i/n, X, Z)*(r*k) for i in range(n)]
+           for h, r, weight in ((.459,.127,1), (.48,.165,1), (.506,.104,.24), (.522,.042,0))],
+          snow, caps=False)
+    band([(.522,.042), (.533,.052), (.55,.03)], gold)
+    turn(at(.54), Y, [(0,.014), (.023,.036), (.059,.018), (.065,.004)], gem, 6)
+    commit("TerraceLamp", crease=.86)
 
 
 # ------------------------------------------------------------- Balustrade
@@ -179,11 +201,16 @@ def rail():
 def medallion():
     """Open compass star in its cast ring, 0.477 m above the deck."""
     c = Y*.477
-    hoop(c, .22, .02, gold, Z, 28)
+    # The compass is held by two sockets, even on low graphics where the
+    # side braces are omitted. Both faces are visible across the well.
+    hoop(c, .22, .02, gold, Z, 24)
     for s in SIDES:
-        star(c, .206, Z*s, edge, bronze, thick=.026)
-        turn(c+Z*s*.012, Z*s, [(0, .036), (.022, .022), (.027, .003)], gold, 8)
-    commit("RailMedallion", crease=.4)
+        sweep([[c+Y*(s*h)+radial(-s*tau*i/6, X, Z)*r for i in range(6)]
+               for h, r in ((.222,.029), (.25,.022), (.278,.037))], teal, caps=False)
+        star(c, .216, Z*s, edge, bronze, thick=.026)
+        turn(c+Z*s*.012, Z*s, [(0,.047), (.016,.035)], teal, 6)
+        turn(c+Z*s*.026, Z*s, [(0,.032), (.019,.009)], gem, 6)
+    commit("RailMedallion", crease=.7)
 
 
 def brace():
@@ -237,7 +264,10 @@ def raised(x0, x1, y0, y1, trim, field, cut=.05):
     def shape(e, k):
         a, b, c, d = x0+e, x1-e, y0+e, y1-e
         return [(a+k, c), (b-k, c), (b, c+k), (b, d-k), (b-k, d), (a+k, d), (a, d-k), (a, c+k)]
-    solid([[on(x, y, o) for x, y in shape(e, cut)] for e, o in ((.045, 0), (.045, .012), (.075, .026))], field)
+    # On the narrow mullions the standard inset would cross the centreline.
+    inset = min(.045, .24*(x1-x0))
+    solid([[on(x, y, o) for x, y in shape(e, cut)] for e, o in
+           ((inset, 0), (inset, .012), (min(.075, .33*(x1-x0)), .026))], field)
     solid([[on(x, y, o) for (x, y) in ring] for ring, o in
            ((shape(0, cut), 0), (shape(.004, cut), .02), (shape(.014, cut), .024), (shape(.024, cut), .012),
             (shape(.026, cut), 0))], trim, caps=False)
@@ -504,6 +534,51 @@ def wall():
 DIAL = v(0, 2.016, 0)
 
 
+def dial_inlay(face, u, n):
+    """Enamel landscape and weather key, behind the needle's swept plane."""
+    def enamel(points, lift, paint):
+        flat([face+u*x+Y*y+n*lift for x, y in points], paint, n)
+
+    # A miniature of the pass in a gold-edged lunette. Build each colour
+    # separately so even the snow line holds up at arm's length.
+    for r, h, lift, paint in ((.283,.29,0,bronze), (.271,.276,.002,edge), (.258,.261,.004,ink)):
+        enamel([(r*cos(pi*i/20), -.261-h*sin(pi*i/20)) for i in range(21)], lift, paint)
+    for x, w, y, foot, lift, paint in ((-.116,.092,-.317,-.412,.006,blue),
+                                       (.123,.086,-.335,-.403,.006,blue),
+                                       (.005,.145,-.301,-.457,.010,teal)):
+        enamel([(x-w,foot), (x,y), (x+w,foot)], lift, paint)
+        enamel([(x,y), (x+w*.52,y+(foot-y)*.52), (x,foot)], lift+.001, teal_deep)
+        enamel([(x-w*.38,y+(foot-y)*.38), (x,y), (x+w*.38,y+(foot-y)*.38),
+                (x+w*.05,y+(foot-y)*.25), (x-w*.12,y+(foot-y)*.35)], lift+.002, snow)
+    for x, y, r in ((-.186,-.312,.019), (-.063,-.299,.012), (.081,-.318,.027), (.188,-.303,.013)):
+        star(face+u*x+Y*y+n*.006, r, n, gem, edge, points=4, thick=.003)
+    star(face-Y*.472+n*.013, .041, n, edge, gold, thick=.005)
+
+    # Six branches with forked tips, and eight tapered sun rays.
+    for i in range(6):
+        d = radial(pi*i/3+pi/2, u)
+        side = n.cross(d)
+        root = face-u*.332-Y*.02+n*.003
+        flat([root-side*.007, root+d*.082-side*.006, root+d*.082+side*.006, root+side*.007], blue, n)
+        for s in SIDES:
+            flat([root+d*.033, root+d*.056+side*s*.025, root+d*.065+side*s*.021, root+d*.049], blue, n)
+    sun = face+u*.332-Y*.02
+    for i in range(8):
+        d = radial(tau*i/8, u)
+        tip = sun+d*(.084 if i%2 == 0 else .072)+n*.004
+        side = n.cross(d)*.012
+        flat([sun+d*.046-side, sun+d*.046+side, tip], gold, n)
+    turn(sun, n, [(0,.039), (.006,.039), (.012,.027)], gold, 16)
+    # The pointer sweeps towards world +X on both faces.
+    cloud = face-X*.058+Y*.342
+    for i, (x, y, r) in enumerate(((-.051,0,.039), (.043,.002,.035), (-.004,.020,.052))):
+        flat([cloud+u*x+Y*y+n*(.002+i*.001)+radial(tau*j/16,u)*r for j in range(16)], frost_mid, n)
+    flat([cloud+u*x+Y*y+n*.005 for x, y in ((-.052,-.039),(.045,-.039),(.045,.002),(-.052,.002))], frost_mid, n)
+    for i in range(3):
+        p = cloud+u*(i-1)*.043-Y*.051
+        flat([p+u*.008, p-u*.010-Y*.039, p-u*.021-Y*.030, p-u*.006], blue, n)
+
+
 def barometer():
     slab(O, 1.62, 1.34, 0, .13, ink, .12, .018, 5)
     slab(O, 1.56, 1.28, .125, .17, gold, .1, .014, 5)
@@ -564,32 +639,38 @@ def barometer():
                 flat([face+n*lift+radial(a, u)*r0, face+n*lift+radial(b, u)*r0,
                       face+n*lift+radial(b, u)*r1, face+n*lift+radial(a, u)*r1], paint, n)
 
+        # Blue enamel bezel with slotted brass screws. All attachments
+        # sit outside the radius of the pointer, on both faces.
+        band(.648, .678, 0, tau, teal_deep, .053, 64)
+        for i in range(8):
+            a = tau*i/8
+            d = radial(a, u)
+            c = face+d*.663+n*.054
+            turn(c, n, [(-.003,.021), (.003,.021), (.008,.016)], edge, 8)
+            b = radial(a+.7, u)
+            flat([c+n*.009+b*x+n.cross(b)*y for x, y in ((-.014,-.004),(.014,-.004),(.014,.004),(-.014,.004))],
+                 bronze, n)
         # Weather scale from storm to fair, over 270 degrees.
         zones = [ink, blue, frost_mid, gold, ruby]
         for i, paint in enumerate(zones):
             band(.47, .515, pi*1.25-pi*1.5*i/5-.012, pi*1.25-pi*1.5*(i+1)/5+.012, paint)
-        band(.44, .449, 0, tau, bronze, steps=40)
+        band(.44, .449, -.21*pi, 1.21*pi, bronze, steps=40)
+        band(.121, .13, 0, tau, bronze, steps=32)
+        band(.14, .146, 0, tau, gold, steps=32)
+        for i in range(16):
+            a = tau*i/16
+            d = radial(a,u)
+            side = radial(a+pi/2,u)*.015
+            flat([face+d*.153-side, face+d*(.21 if i%2 == 0 else .18), face+d*.153+side], gold, n)
         for i in range(41):
             a = pi*1.25-pi*1.5*i/40
             ray = radial(a, u)
             long = i % 5 == 0
-            solid([[face+ray*r+radial(a+pi/2, u)*w*(.011 if long else .0055)+n*z for w, z in ((-1, 0), (1, 0), (1, .005), (-1, .005))]
-                   for r in ((.53 if long else .55), .592)], ink)
-        # Snowflake, cloud and sun mark the scale.
-        flake = face+radial(pi*1.02, u)*.34
-        for i in range(3):
-            d = radial(pi*i/3+pi/2, u)
-            rod(flake-d*.06+n*.003, flake+d*.06+n*.003, .008, blue, 4)
-        cloud = face+radial(pi*.5, u)*.32
-        for a, b, r in ((-.055, 0, .04), (0, .022, .055), (.058, 0, .038)):
-            disk(cloud+u*a+Y*b+n*.002, r, .006, frost_mid, n, 16)
-        cuboid(cloud-Y*.02+n*.002, .15, .04, .006, frost_mid)
-        sun = face+radial(-pi*.02, u)*.34
-        disk(sun+n*.002, .036, .008, gold, n, 16)
-        for i in range(8):
-            d = radial(tau*i/8, u)
-            rod(sun+d*.048+n*.003, sun+d*.072+n*.003, .007, gold, 4)
-        star(face-Y*.27, .1, n, gold, bronze, thick=.012)
+            side = radial(a+pi/2, u)*(.011 if long else .0055)
+            foot = face+ray*(.53 if long else .55)
+            tip = face+ray*.592
+            flat([foot-side, tip-side, tip+side, foot+side], ink, n)
+        dial_inlay(face, u, n)
     # Spindle for the wind cups, with a collar where it leaves the case.
     turn(O, Y, [(2.7, .15), (2.735, .16), (2.77, .13), (2.8, .07), (2.84, .085), (2.87, .05), (3.02, .036)], gold, 20)
     rod(Y*3.0, Y*3.31, .03, edge, 10)
@@ -624,7 +705,10 @@ def barometer():
         blade([(-.019, -.17), (.019, -.17), (.011, .43), (-.011, .43)], .012, ink)
         blade([(-.05, .33), (0, .28), (.05, .33), (0, .52)], .014, ruby)
         blade([(-.035, -.21), (.035, -.21), (.025, -.13), (-.025, -.13)], .014, ruby)
-        turn(c, Z*s, [(-.03, .05), (.01, .066), (.028, .06), (.042, .03), (.046, .004)], gold, 20)
+        flat([c+v(x,y,.015*s) for x,y in ((0,.316), (.023,.351), (0,.463), (-.023,.351))], edge, Z*s)
+        turn(c, Z*s, [(-.03, .05), (.01, .066), (.028, .06), (.034, .045)], gold, 20)
+        turn(c, Z*s, [(.034,.045), (.042,.035)], teal_deep, 16)
+        turn(c, Z*s, [(.042,.025), (.053,.017), (.056,.006)], gem, 8)
     commit("AneroidNeedle", crease=.6)
 
     # Three hemispherical cups that catch the wind, hub at the origin.
@@ -636,12 +720,22 @@ def barometer():
         rod(ray*.07, ray*.42, .017, gold, 8)
         c = ray*.545
         r = .145
-        prof = [(-r*cos(a), r*sin(a)) for a in [pi*.5*k/6 for k in range(7)]]
-        prof = [(h, max(.003, q)) for h, q in prof]
-        turn(c, side, prof+[(.012, r+.008), (.012, r-.012), (-.004, r-.016)], ruby, 20)
-        inner = [(-(r-.016)*cos(a), max(.003, (r-.016)*sin(a))) for a in [pi*.5*k/6 for k in range(7)]]
-        turn(c, side, list(reversed(inner)), cream, 20)
-        turn(c, side, [(-.012, r+.002), (-.008, r+.014), (.012, r+.014), (.016, r)], gold, 20, True)
+        # Leave the mouth open. A capped lathe here reads as a flat white
+        # disc when the cups spin past the player.
+        def cup(profile, paint):
+            sweep([[c+side*h+radial(tau*j/18, ray, Y)*radius for j in range(18)]
+                   for h, radius in profile], paint, caps=False)
+
+        angles = [pi*.5*k/6 for k in range(1, 7)]
+        outer = [(-r*cos(a), r*sin(a)) for a in angles]
+        inner = [(-(r-.016)*cos(a), (r-.016)*sin(a)) for a in reversed(angles)]
+        cup(outer, ruby)
+        cup([outer[-1], (.003, .156), (.015, .152), (.018, .135), inner[0]], gold)
+        cup(inner[:4], wine)
+        cup(inner[3:], wine_deep)
+        for (h, radius), out in ((outer[0], -side), (inner[-1], side)):
+            flat([c+side*h+radial(tau*j/18, ray, Y)*radius for j in range(18)], bronze, out)
+        rod(ray*.398, ray*.43, .031, edge, 8)
     commit("WindCups", crease=.7)
 
 

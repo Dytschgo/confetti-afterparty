@@ -1,7 +1,7 @@
-"""Guest keys and Winter Garden tonics. Run in Blender 5.3, e.g.
+"""Guest keys. Run in Blender 5.3, e.g.
 
 blender -b --factory-startup --python-exit-code 1 -P scripts/blender/room_keys_and_juices.py
-Append -- key_107 winter_juice_leaf to rebuild a subset.
+Append -- key_107 key_109 to rebuild a subset.
 
 Design dimensions are millimetres in game axes. Keys hang along Y with
 their teeth to the right. Their two faces are visible on the rotating pickup.
@@ -449,111 +449,18 @@ def works(k):
         k.panel(43,-136,23,4,3,gold,s*11)
 
 
-def tonic(k, fruit):
-    juice = finish("Tangerine cordial", "FF8414", .08, .21, .44) if fruit else mint
-    shade, light = (fire,lemon) if fruit else (jade,ice)
-    shell = finish("Blown opaline glass", "FFEDB6" if fruit else "ADFFEC", .09, .13, .07, .21)
-    shell.use_backface_culling = True
-    # Separate liquid, meniscus and fluted glass. The bottle has a solid foot
-    # and a pinched neck, with a broad flask and a taller, waisted carafe.
-    if fruit:
-        body = [(46,4),(56,11),(65,24),(76,61),(77,93),(72,138),
-                (64,155),(42,175),(32,180),(32,206)]
-    else:
-        body = [(44,4),(55,11),(62,32),(60,62),(56,92),(62,132),
-                (61,153),(54,166),(33,186),(31,206)]
-    def flute(a,i,r,h):
-        return r+(1.6*cos(a*16) if 1<=i<=7 else 0),h
-    k.turn(O,body,shell,count=64,modulation=flute)
-    k.turn(O,[(r-4,y+3 if i<2 else y) for i,(r,y) in enumerate(body[:7])]
-           + [(body[6][0]-7,158)],juice,count=32)
-    k.hoop(Y*155,body[6][0]-5,2.5,light,Y)
-    k.turn(O,[(44,0),(50,2),(54,7),(54,11),(49,14)],brass,count=32)
-    k.hoop(Y*10,53,2.5,gold,Y)
-    for a in angles(12):
-        v = X*cos(a)+Z*sin(a)
-        k.pipe([v*(r+1)+Y*y for r,y in body[1:4]],2,brass)
-        k.bead(v*(body[2][0]+1)+Y*body[2][1],3,gold)
-    # Curved enamel sash with rolled gold edges.
-    r = 79 if fruit else 62
-    k.disk(Y*88,r,34,navy if fruit else teal,count=48)
-    for y in (71,105):
-        k.hoop(Y*y,r,3.2,gold,Y,48)
-    for s in SIDES:
-        hub = Y*88+Z*s*r
-        if fruit:
-            for d in SIDES:
-                for i in range(3):
-                    def sash(x,y):
-                        return Y*y+Z*s*(r+2)*cos(x)+X*d*(r+2)*sin(x)
-                    a = .26+i*.31
-                    k.pipe([sash(a,75),sash(a+.15,88),sash(a,101)],4.5,gold)
-        k.disk(hub,30,11,brass,Z,32)
-        k.disk(hub+Z*s*6,26,4,shade,Z,32)
-        k.hoop(hub+Z*s*8,26,2.4,gold)
-        if fruit:
-            k.star(hub+Z*s*10,20,10,8,lemon,4)
-            k.bead(hub+Z*s*13,7,cream,.52)
-        else:
-            k.leaf(hub+Z*s*10-X*13-Y*14,hub+Z*s*10+X*12+Y*17,12,mint,ice)
-    for y,w,h,m in [(184,36,6,brass),(192,34,8,shade),(199,40,6,gold),
-                    (211,41,19,brass),(223,39,6,gold),(227,33,4,shade),(231,14,7,brass)]:
-        k.disk(Y*y,w,h,m,count=32)
-    for a in angles(20):
-        v = X*cos(a)+Z*sin(a)
-        k.pipe([v*40+Y*y for y in (201,204,216,220)],[2,4.6,4.6,2],gold,n=7)
-    if fruit:
-        path = [Y*y for y in range(230,271,5)]
-        path.extend(bez(path[-1],(0,296,0),(-33,294,0),(-66,315,0),16)[1:])
-    else:
-        path = bez((0,230,0),(1,288,0),(-65,260,0),(-47,237,0))
-        path += bez(path[-1],(-26,212,0),(19,284,0),(-42,314,0))[1:]
-    k.pipe(path,7.5,cream if fruit else mint,n=12)
-    for i in range(1,len(path)-1,2 if fruit else 6):
-        k.pipe([path[i].lerp(path[i-1],.2),path[i],path[i].lerp(path[i+1],.8)],
-               7.85,red if fruit else gold,n=12)
-    end = (path[-1]-path[-2]).normalized()
-    k.disk(path[-1],7.7,2,gold,end,16)
-    k.disk(path[-1]+end,5,1,ink,end,16)
-    if fruit:
-        p = V((53,217,16))
-        k.disk(p,44,15,juice,Z,40)
-        for s in SIDES:
-            k.disk(p+Z*s*8,39,3,cream,Z,40)
-            k.hoop(p+Z*s*8,42,2.6,lemon)
-            for i,a in enumerate(angles(9)):
-                pts = [p+radial(a)*5]+[p+radial(a+t)*35 for t in (-.30,-.15,0,.15,.30)]
-                k.plate([(v.x,v.y) for v in pts],3,fire if i%3 else juice,p.z+s*10,.5)
-                if i%3==1:
-                    k.leaf(p+radial(a)*12+s*Z*12,p+radial(a)*20+s*Z*12,2,cream,None)
-        k.leaf((35,233,0),(80,280,0),16,jade,mint)
-    else:
-        k.pipe(bez((23,203,15),(54,235,24),(42,247,20),(52,274,12)),3.5,gold)
-        for a,b,w,m in [((42,233,20),(99,252,10),18,jade),
-                        ((45,244,20),(21,291,16),15,mint),
-                        ((48,255,16),(76,302,11),17,jade)]:
-            k.leaf(a,b,w,m,ice)
-            a,b = V(a),V(b)
-            for t in (.31,.51):
-                for s in SIDES:
-                    v = (b-a).cross(Z).normalized()
-                    k.rod(a.lerp(b,t)+Z*w*.38,a.lerp(b,t+.18)+v*w*.70*s+Z*w*.10,1,mint,.5,5)
-
-
 MODELS = {
     "key_101": garden, "key_102": liner, "key_103": synth, "key_104": forge,
     "key_107": orrery, "key_105": abyss, "key_108": express, "key_109": aurora,
-    "key_106": works, "winter_juice_leaf": lambda k: tonic(k, False),
-    "winter_juice_fruit": lambda k: tonic(k, True),
+    "key_106": works,
 }
 
 
 def export(name):
-    key = name.startswith("key_")
     k = Jewel()
     MODELS[name](k)
     low, high = [V(list(map(f,zip(*k.vertices)))) for f in (min,max)]
-    pivot = (low+high)*.5 if key else Y*low.y
+    pivot = (low+high)*.5
     k.vertices = [(V(v)-pivot)*.001 for v in k.vertices]
     bpy.ops.object.select_all(action="DESELECT")
     obj = k.build(name)
@@ -588,7 +495,7 @@ def export(name):
     lengths = np.linalg.norm(tangents.reshape(-1,3),axis=1)
     assert np.all(np.abs(lengths-1)<.001), f"{name} has an invalid tangent frame"
     mesh.free_tangents()
-    path = OUT / ("keys" if key else "rebuild") / (name+".glb")
+    path = OUT / "keys" / (name+".glb")
     path.parent.mkdir(exist_ok=True)
     status = bpy.ops.export_scene.gltf(
         filepath=str(path), export_format="GLB", export_yup=True, use_selection=True,
@@ -607,10 +514,7 @@ def export(name):
     bounds = [acc[p["attributes"]["POSITION"]] for p in prims]
     lo = V([min(a["min"][j] for a in bounds) for j in range(3)])
     hi = V([max(a["max"][j] for a in bounds) for j in range(3)])
-    if key:
-        assert (lo+hi).length < 1e-6 and .24 <= hi.y-lo.y <= .32
-    else:
-        assert abs(lo.y) < 1e-6 and .28 <= hi.y-lo.y <= .34
+    assert (lo+hi).length < 1e-6 and .24 <= hi.y-lo.y <= .32
     print(f"VERIFIED {name} {length:,} bytes {count:,} triangles {len(prims)} surfaces "
           f"{tuple(round(v*1000,2) for v in hi-lo)} mm",flush=True)
     bpy.data.objects.remove(obj,do_unlink=True)

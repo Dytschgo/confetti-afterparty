@@ -59,6 +59,7 @@ func run() -> void:
 		await dispose(g)
 	t.check(not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT),"button up after rapid re-press")
 	await process_frame
+	await Tour.Sounds.drain(self)
 	t.finish(self)
 
 func dispose(scene: Node) -> void:

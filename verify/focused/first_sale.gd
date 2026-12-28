@@ -151,13 +151,13 @@ func _test(g) -> void:
 				t.check(k.count>1 and k.pending()==k.count and k.cash==0,"walking with held input collects paper")
 			12:
 				t.check(k.count==18 and k.pending()==18 and not k.cash and state.prompt.is_empty() and state.objective=="Sell it at the teal Cleanup Station"
-					and not g.ui.hud.notice_panel.visible,"one sale destination on full bag")
+					and g.ui.hud.toasts.words.is_empty(),"one sale destination on full bag")
 			14,15,16:
 				t.check(not g.near_station() and g.ledger.unload_elapsed<0 and k.count==18 and not k.cash
-					and state.prompt=="Move closer to sell · $18 pending","outside E gives guidance, no premature credit "+str(number))
+					and state.prompt=="Move closer to sell","outside E gives guidance, no premature credit "+str(number))
 			17:
 				t.check(g.near_station() and g.ledger.unload_elapsed>0 and not k.cash and k.pending()==18
-					and state.prompt=="Unloading • stay in range" and not g.ui.hud.notice_panel.visible,"one prompt while unloading")
+					and state.prompt=="Unloading" and g.ui.hud.toasts.words.is_empty(),"one prompt while unloading")
 			18:
 				t.check(not k.count and not k.pending() and k.cash==18 and j.pace().cash_paid==18
 					and j.removed()==18 and j.milestone.lifetime==18 and state.prompt=="B  Supplies","first bag credits exactly once")
@@ -209,7 +209,7 @@ func _counter_pickup(g, near: bool) -> bool:
 				_step(g,[1,0,0,""])
 			var due: int = g.ledger.pending
 			var offer = g._counter_action()
-			if due>0 and (offer!=(g.Counter.SELL if near else g.Counter.APPROACH) or not g.ui.hud._prompt_text.contains("$%d"%due)):
+			if due>0 and (offer!=(g.Counter.SELL if near else g.Counter.APPROACH) or (near and not g.ui.hud._prompt_text.contains("$%d"%due))):
 				continue
 			_step(g,[1,0,0,"L"])
 			_buttons("")
@@ -217,7 +217,7 @@ func _counter_pickup(g, near: bool) -> bool:
 				return false
 			var side := "sell" if near else "approach"
 			_current_hint(g,side+" pickup")
-			t.check(g.ui.hud.pending_label.text=="+$%d pending"%g.ledger.pending,"same-frame "+side+" bag quote")
+			t.check(not near or g.ui.hud._prompt_text.contains("$%d"%g.ledger.pending),"same-frame "+side+" bag quote")
 			print("COUNTER QUOTE ",side," ",due," -> ",g.ledger.pending," | ",g.ui.hud._prompt_text)
 			return true
 	return t.check(false,"no reachable paper at the station")

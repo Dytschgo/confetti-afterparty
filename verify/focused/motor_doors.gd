@@ -99,8 +99,8 @@ func _shop_event(room: int, allow: bool) -> bool:
 		if not t.check(live.kit.deposit(1208) and live.kit.pending()==1208,"stage a four-digit carried quote"):
 			return false
 		g.draw_ui()
-		t.check(g.ui.hud.pending_label.text=="+$1,208 pending" and g.context_text()=="E  Unload $1,208    B  Supplies",
-				"the amount on E matches the pending plate, without a motor offer")
+		t.check(g.ui.hud.prompt_panel.word=="Unload" and g.context_text()=="E  Unload $1,208    B  Supplies",
+				"the counter offers the sale, without a motor offer")
 		if not t.check(live.kit.donate(1208) and live.kit.snapshot()==untouched and g.context_text()==offer,
 				"clear only the staged quote before continuing"):
 			return false

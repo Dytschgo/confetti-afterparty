@@ -29,7 +29,7 @@ func _service_draw() -> void:
 	ship.free()
 	if current_scene:
 		current_scene.queue_free()
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)
 
 func _earn_before() -> bool:

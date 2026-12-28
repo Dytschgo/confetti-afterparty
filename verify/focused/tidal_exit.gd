@@ -15,7 +15,7 @@ func _initialize() -> void:
 func _exit_cases(path: String) -> void:
 	await _approach(path.path_join("low"),true,Vector2(1280,720))
 	await _approach(path.path_join("normal"),false,Vector2(1920,1080))
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)
 
 # Dummy has no rendered glyph bounds. Project outlined text into the requested
@@ -83,6 +83,8 @@ func _approach(path: String, low: bool, pixels: Vector2) -> void:
 	set_meta("tour_settings",{"volume":0.0,"low_graphics":low})
 	var g := _open(path)
 	g.set_physics_process(false)
+	# Project from a fixed logical canvas at both physical resolutions.
+	g.hud.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	g.hud.size = Vector2(1280,720)
 	t.check(g.low==low and g.forge.mask==3 and g.gate.unlocked,"exit available after quota")
 	g._unload()

@@ -19,7 +19,7 @@ var _hung := {}
 
 func _initialize() -> void:
 	room = int(Fixture.arg("room"))
-	if DisplayServer.get_name() != "headless" or room < 5:
+	if DisplayServer.get_name() != "headless" or room < 5 or not Fixture.isolated_path(Fixture.arg("save-dir")):
 		quit(2)
 		return
 	_run.call_deferred()
@@ -41,7 +41,7 @@ func _run() -> void:
 			if _open(true):
 				_interrupted(what)
 				_close()
-	await create_timer(0.3).timeout
+	await Fixture.drain_audio(self, 0.3)
 	t.finish(self)
 
 func _open(low: bool) -> bool:

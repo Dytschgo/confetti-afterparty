@@ -1,4 +1,5 @@
 extends SceneTree
+const Fixture = preload("res://verify/focused/fixture.gd")
 const Tour = preload("res://game/scale/tour.gd")
 const Field = preload("res://game/scale/field.gd")
 var checks := 0
@@ -15,8 +16,9 @@ func _initialize() -> void:
 	if args.size()!=1 or not args[0].begins_with("--out=") or DisplayServer.get_name()!="headless":
 		quit(2)
 		return
-	var folder := args[0].trim_prefix("--out=").path_join("tour-proof")
-	if DirAccess.dir_exists_absolute(folder):
+	var output := args[0].trim_prefix("--out=")
+	var folder := output.path_join("tour-proof")
+	if not Fixture.isolated_path(output) or DirAccess.dir_exists_absolute(folder):
 		quit(2)
 		return
 	var t := Tour.new()

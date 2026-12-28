@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 
 PHASES = {
-    "fresh": ["00-title", "01-lobby-before", "02-shop", "03-lobby-photos",
+    "fresh": ["00-title", "01-lobby-before", "02-shop", "03-lobby-clear",
               "04-dance-before", "14-relic-drift-before", "15-relic-drift-cleared",
               "05-relic", "06-fan-before", "07-fan-moving", "08-fan-lane",
               "09-ending", "10-lane-clean"],
@@ -111,6 +111,16 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def check_progress(phase, proof):
+    if proof["status"] != "pass":
+        raise RuntimeError(f"Walkthrough did not pass: {phase}")
+    if phase in ("fresh", "reopen"):
+        state = proof["snapshot"]
+        if (state["room_cleared"][0] is not True or state["remaining"][0] != 0
+                or (phase == "fresh" and proof["milestones"].get("full_clear") is not True)):
+            raise RuntimeError(f"Missing Lobby full clear: {phase}")
+
+
 def run_phase(win, cwd, out, digest, phase, fps, realtime):
     # Use exactly the private desktop and process bindings of benchmark-tour.
     target = out / phase
@@ -169,8 +179,9 @@ def run_phase(win, cwd, out, digest, phase, fps, realtime):
     if not samples or not result["clip_same"] or code.value or "ERROR:" in log.read_text(encoding="utf-8", errors="replace"):
         raise RuntimeError(f"Package failed, inspect {log}")
     proof = read(out/"walk"/(phase+"-result.json"))
+    check_progress(phase, proof)
     cap = read(target/"capture.json")
-    if proof["status"]!="pass" or not cap["exported"] or cap["driver"]!="Dummy" or cap["fault"] or not cap["frames"]:
+    if not cap["exported"] or cap["driver"]!="Dummy" or cap["fault"] or not cap["frames"]:
         raise RuntimeError(f"Invalid phase {phase}")
     for shot in PHASES[phase]:
         if (out/"walk"/(shot+".png")).stat().st_size < 5000:

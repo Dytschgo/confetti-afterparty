@@ -102,5 +102,5 @@ func _run() -> void:
 	await process_frame
 	var low := _case(path.path_join("low"),true)
 	t.check(normal>0 and normal==low,"preset-independent collection")
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)

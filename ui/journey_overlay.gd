@@ -10,6 +10,15 @@ const Strip = preload("res://ui/ability_strip.gd")
 const Skills = preload("res://game/campaign/skill_registry.gd")
 const ThemeKit = preload("res://ui/ui_theme.gd")
 const Card = preload("res://ui/room_card.gd")
+## The hotel, tour and factory all preload this host. Keep the layouts in
+## memory from boot, before the card builds fields and scenery on a worker.
+const Maps = preload("res://game/scale/maps/catalog.gd")
+const HALL_LAYOUTS := [
+	preload(Maps.LAYOUTS[1]), preload(Maps.LAYOUTS[2]),
+	preload(Maps.LAYOUTS[3]), preload(Maps.LAYOUTS[4]),
+	preload(Maps.LAYOUTS[5]), preload(Maps.LAYOUTS[6]),
+	preload(Maps.LAYOUTS[7]), preload(Maps.LAYOUTS[8]),
+]
 const SCREENS := ["pause","settings","shop","door","places","freight"]
 var game: Journey
 var bar: Strip
@@ -33,6 +42,7 @@ var arrow := preload("res://ui/route_arrow.gd").new()
 var hand_aim := HandAim.new()
 var fatigue := ProgressBar.new()
 var error := Label.new()
+var error_mark := preload("res://ui/glyph.gd").new("save",24.0,ThemeKit.CORAL)
 
 func setup(j: Journey, h: ShiftHUD, callback: Callable) -> void:
 	name = "CampaignInterface"
@@ -55,14 +65,15 @@ func setup(j: Journey, h: ShiftHUD, callback: Callable) -> void:
 	prepare_label(error,26,16)
 	error.modulate = Color("ffcc72")
 	error.name = "SaveError"
-	var plate := StyleBoxFlat.new()
-	plate.bg_color = Color(ThemeKit.SHADE,0.86)
-	plate.set_corner_radius_all(5)
-	plate.set_content_margin_all(7)
-	plate.content_margin_left = 14
-	plate.content_margin_right = 14
+	var plate := ThemeKit.A.glass("tool_plate",[54,11,16,11])
+	plate.radius = 25.0
+	plate.line_top = Color(ThemeKit.CORAL,0.7)
+	plate.line_bottom = Color(ThemeKit.CORAL,0.4)
 	error.set_meta("plate",plate)
-	arrow.plates = [hud.notice_panel,hud.gate_panel,hud.prompt_panel,hud.unload_panel,error,subtitles.plate,hud.objective_panel,hud.boost_hud]
+	error_mark.position = Vector2(14,13)
+	error_mark.hide()
+	error.add_child(error_mark)
+	arrow.plates = [hud.toasts,hud.gate_panel,hud.prompt_panel,hud.unload_panel,error,subtitles.plate,hud.objective_panel,hud.boost_hud]
 	build_strip()
 	if DisplayServer.get_name() != "headless":
 		# Let the title or first playable frame reach the screen first.
@@ -71,18 +82,30 @@ func setup(j: Journey, h: ShiftHUD, callback: Callable) -> void:
 func _warm_shop() -> void:
 	var tree := get_tree()
 	await tree.process_frame
-	var script := await _read_script(tree, "res://ui/campaign_shop.gd")
+	_read_script(tree, "res://ui/campaign_shop.gd", _queue_shop)
+
+
+# Keep the page script in a one-shot connection to this overlay. If the
+# window or room closes between steps, freeing the overlay releases it.
+func _queue_shop(script: Script) -> void:
 	if not is_inside_tree() or Card.leaving(self,script):
 		return
-	await Card.turn(tree)
+	_turn().connect(_build_shop.bind(script), CONNECT_ONE_SHOT)
+
+
+func _build_shop(script: Script) -> void:
 	if not is_inside_tree() or Card.leaving(self,script):
 		return
 	_ensure_shop(script)
-	await Card.turn(tree)
+	_warm_contents()
+
+
+func _warm_contents() -> void:
+	await _turn()
 	if _gone():
 		return
 	shop.equipment_rows()
-	await Card.turn(tree)
+	await _turn()
 	if _gone():
 		return
 	# The first set of skill icons can take longer than the whole page.
@@ -90,33 +113,52 @@ func _warm_shop() -> void:
 	for id: String in Skills.plugin_ids():
 		Skills.icon_texture(id)
 		if Time.get_ticks_usec()-since > Card.SLICE_USEC:
-			await Card.turn(tree)
+			await _turn()
 			since = Time.get_ticks_usec()
 	if _gone():
 		return
 	shop.finish_page()
-	await Card.turn(tree)
+	await _turn()
 	if not _gone() and not shop.visible:
 		shop.warm_machine(game)
-		await Card.turn(tree)
+		await _turn()
 		if not _gone() and mode.is_empty():
 			await shop.rehearse(game,Card.covered())
+			if _gone():
+				return
 			# Let that draw finish before the hall reads meshes back.
-			await Card.turn(tree)
+			await _turn()
 	if _gone():
 		return
 	_prefetch_affordable()
 	# The first Esc took a tenth of a second for the same reason.
-	script = await _read_script(tree, "res://ui/campaign_menus.gd")
-	if _gone():
-		return
-	await Card.turn(tree)
+	_read_script(get_tree(), "res://ui/campaign_menus.gd", _queue_menus)
+
+
+func _queue_menus(script: Script) -> void:
+	if not _gone():
+		_turn().connect(_build_menus.bind(script), CONNECT_ONE_SHOT)
+
+
+func _build_menus(script: Script) -> void:
 	if _gone():
 		return
 	_ensure_menus(script)
-	await Card.turn(tree)
+	_turn().connect(_warm_menus, CONNECT_ONE_SHOT)
+
+
+func _warm_menus() -> void:
 	if not _gone() and mode.is_empty():
 		menus.rehearse(game)
+
+
+# Reserve the same frame on the loading card, but wait on the tree signal
+# directly. A nested coroutine can outlive its caller on a mid-frame quit.
+func _turn() -> Signal:
+	var tree := get_tree()
+	if Card.live:
+		Card.turn(tree)
+	return tree.process_frame
 
 
 func _gone() -> bool:
@@ -125,16 +167,19 @@ func _gone() -> bool:
 
 ## Reads a page's script beside the picture. In one go it took 0.15 s.
 ## Static, so that a room that is left meanwhile leaves nothing to come back to.
-static func _read_script(tree: SceneTree, path: String) -> Script:
+static func _read_script(tree: SceneTree, path: String, ready: Callable) -> void:
+	var script: Script
 	if ResourceLoader.has_cached(path):
-		return load(path)
-	while Skills.reading():
-		await tree.process_frame
-	if not Skills.read_aside(tree, path, "Script"):
-		return null
-	while Skills.reading():
-		await tree.process_frame
-	return ResourceLoader.load_threaded_get(path)
+		script = load(path)
+	else:
+		while Skills.reading():
+			await tree.process_frame
+		if Skills.read_aside(tree, path, "Script"):
+			while Skills.reading():
+				await tree.process_frame
+			script = ResourceLoader.load_threaded_get(path)
+	if ready.is_valid():
+		ready.call(script)
 
 
 func _ensure_menus(script: Script = null) -> void:
@@ -162,7 +207,9 @@ func _ensure_shop(script: Script = null) -> void:
 	controls.add_child(shop)
 	shop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shop.purchase.connect(func(id: String): action.emit("buy",id))
+	shop.cue.connect(menu_cue.emit)
 	shop.skill_swapped.connect(func(slot: int, id: String): action.emit("equip_skill",{"slot":slot,"id":id}))
+	shop.kit_changed.connect(func(): action.emit("kit_changed",null))
 	shop.closed.connect(func(): action.emit("back",null))
 	shop.focused.connect(_shop_focus)
 
@@ -240,20 +287,12 @@ func update_strip(playing: bool, marking := false, side_job := false, prize_in_v
 		fatigue.visible = game.kit.stride.visible
 		if fatigue.visible:
 			fatigue.value = game.kit.stride.stamina
-		hud.pending_panel.visible = game.kit.pending() > 0
-		var pulse := 1.0-smoothstep(0.15,0.82,receipt.age) if receipt.pending_delta>0 else 0.0
-		hud.pending_label.modulate = Color.WHITE.lerp(Color(1.36,1.07,0.47),pulse)
 		hud.tool_label.get_parent().hide()
-		if not side_job and game.kit.transfer_left>0.0:
-			hud.lane_panel.show()
-			var remaining := "Ready" if game.kit.transfer_armed else str(ceili(game.kit.transfer_left))+" s"
-			if not game.kit.transfer_armed and bar.intake_paused():
-				hud.lane_label.text = "Easy Empty · %ds paused" % ceili(game.kit.transfer_left)
-			else:
-				hud.lane_label.text = "Easy Empty   +50%   ·   "+remaining
-			hud.lane_label.add_theme_color_override("font_color",ThemeKit.AMBER)
-		elif hud.lane_label.text.begins_with("Easy Empty"):
-			hud.lane_panel.hide()
+		hud.lane_panel.hide()
+		var left: float = game.kit.transfer_left
+		hud.boost_hud.own = {"id":&"easy_empty", "label":"Easy Empty", "short":"Empty", "color":ThemeKit.AMBER, "icon":"res://assets/art/boosts/boost_power.png",
+			"remaining":left, "ratio":left/8.0, "said":"Ready" if game.kit.transfer_armed else "Paused" if bar.intake_paused() else ""} \
+			if left>0.0 and not side_job else {}
 		hud.gate_panel.visible = (marking or side_job) and not prize_in_view
 		if marking and not side_job:
 			hud.gate_label.text = "%s left   ·   marked" % ThemeKit.count(game.TOTALS[game.current]-game.removed())
@@ -304,10 +343,9 @@ static func approaching_station(position_3d: Vector3, facing: Vector3, counter: 
 	return offset.length_squared()<=16.0 and forward.dot(offset.normalized())>=0.72
 
 static func sale_prompt(shift: Journey, close: bool, can_shop := true) -> String:
-	var quote := ThemeKit.money(shift.kit.pending())
 	if not close:
-		return "Move closer to sell · %s pending" % quote
-	return "E  Unload "+quote+("    B  Supplies" if can_shop else "")
+		return "Move closer to sell"
+	return "E  Unload "+ThemeKit.money(shift.kit.pending())+("    B  Supplies" if can_shop else "")
 
 # The hotel draws its first HUD before this overlay has been set up.
 func supplies_prompt(shift: Journey, suggest_find := false) -> String:
@@ -379,14 +417,19 @@ func failure(text: String) -> void:
 	error.visible = not text.is_empty()
 	_place_error()
 
-## In play the warning hangs below the messages at the top, clear of the prompt
-## and the captions, and goes after a while. In a menu it stands below the page.
+## In play the warning is one of the messages on the left and goes after a
+## while. In a menu it stands below the page.
 func _place_error() -> void:
 	var playing := mode.is_empty()
-	var home: Node = hud.progress_panel.get_parent() if playing else controls
+	var home: Node = hud.toasts if playing else controls
 	if error.get_parent()!=home:
 		error.reparent(home,false)
-		error.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		error.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if playing else TextServer.AUTOWRAP_OFF
+		error.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if playing else HORIZONTAL_ALIGNMENT_CENTER
+		error.add_theme_font_size_override("font_size",13 if playing else 16)
+		error.custom_minimum_size = Vector2(248,50) if playing else Vector2.ZERO
+		error_mark.visible = playing
 		if playing:
 			error.add_theme_stylebox_override("normal",error.get_meta("plate"))
 		else:

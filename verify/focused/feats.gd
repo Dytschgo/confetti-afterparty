@@ -115,5 +115,5 @@ func _run() -> void:
 	_play(base.path_join("wind"),false)
 	await process_frame
 	_play(base.path_join("void"),true)
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)

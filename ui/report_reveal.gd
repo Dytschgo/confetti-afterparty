@@ -66,14 +66,6 @@ static func clip(series: PackedVector2Array, x: float) -> PackedVector2Array:
 	return out
 
 
-static func dots_until(dots: PackedVector2Array, x: float) -> int:
-	var n := 0
-	for dot in dots:
-		if dot.x <= x:
-			n += 1
-	return n
-
-
 ## The rate bars store (end fraction, pieces/s). Show only completed
 ## intervals for both rates. Weight by time since the last bar can include
 ## a short tail and can be longer than its neighbours.
@@ -88,16 +80,6 @@ static func rates_until(bars: Array[Vector2], x: float) -> Vector2:
 		through = bar.x
 		best = maxf(best, bar.y)
 	return Vector2(weighted / through, best) if through > 0.0 else Vector2.ZERO
-
-
-## Shockwave count at the pen. Exact when every cast time is kept; scaled by
-## the kept samples when the recorder compacted them; never above the total.
-static func shocks_until(dots: PackedVector2Array, uses: int, x: float) -> int:
-	if x >= 1.0 or uses <= 0:
-		return maxi(uses, 0)
-	if dots.is_empty():
-		return floori(uses * x)
-	return mini(uses, floori(float(uses) * dots_until(dots, x) / dots.size()))
 
 
 ## Untimed totals (bag sales) count up with the pen and land on the total.

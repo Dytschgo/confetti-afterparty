@@ -18,7 +18,7 @@ func _cases() -> void:
 	await process_frame
 	var low := _piston_case(base.path_join("low"),true)
 	t.check(normal>low and low>0.0,"reduced rail flash in Low")
-	await create_timer(0.5).timeout
+	await Fixture.drain_audio(self, 0.5)
 	t.finish(self)
 
 func _heard(id: StringName) -> void:

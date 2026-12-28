@@ -120,7 +120,7 @@ func _check() -> void:
 	await process_frame
 	_failed_expiry()
 	await process_frame
-	await create_timer(0.25).timeout
+	await Fixture.drain_audio(self, 0.25)
 	t.finish(self)
 
 func _late_transfer() -> void:

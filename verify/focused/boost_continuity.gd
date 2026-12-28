@@ -26,7 +26,7 @@ func _run() -> void:
 			player.stop()
 		current_scene.queue_free()
 	await process_frame
-	await create_timer(0.5).timeout
+	await Fixture.drain_audio(self, 0.5)
 	t.finish(self)
 
 func _physical(code: Key, down: bool) -> void:
@@ -207,7 +207,7 @@ func _route() -> bool:
 	saved = k.snapshot()
 	stamina = k.stride.stamina
 	_tap(KEY_ESCAPE)
-	if not _choose(g.pages.menus,"LobbyButton") or not await _arrive(HOTEL):
+	if not _choose(g.pages.menus,"OtherRoomsButton") or not _choose(g.pages.menus,"Visit0") or not await _arrive(HOTEL):
 		return false
 	h = current_scene
 	_same(h,saved,"Lobby shortcut")

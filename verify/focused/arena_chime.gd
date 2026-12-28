@@ -55,5 +55,5 @@ func _chime_run() -> void:
 	g.arena_chime.configure(0.0,false)
 	t.check(not g.arena_chime.celebrate() and not g.arena_chime.playing,"mute prevents playback")
 	g.free()
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)

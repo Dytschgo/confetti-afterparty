@@ -4,8 +4,17 @@ extends SceneTree
 ## still between commands; within one, the real game runs at 60 Hz with real
 ## key and mouse events.
 const BossScene = preload("res://game/factory/boss/boss_scene.gd")
+const Pace = preload("res://verify/focused/boss_pace.gd")
+const Fixture = preload("res://verify/focused/fixture.gd")
 
 class Fight extends BossScene:
+	var replay_seed: int
+
+	## Every retry creates a new director. Use the pace driver's seed sequence.
+	func _start_attempt(first: bool, half := false) -> void:
+		super._start_attempt(first, half)
+		_director.rng.seed = replay_seed + (_attempts - 1) * 10000
+
 	## Leave the desktop's own pointer alone.
 	func _set_mouse_captured(_on: bool) -> void:
 		pass
@@ -104,8 +113,40 @@ func _command(text: String, gap: float) -> void:
 
 
 func _run() -> void:
+	if dir.is_empty() or not DirAccess.dir_exists_absolute(dir):
+		printerr("Expected --dir=<session directory>")
+		quit(2)
+		return
+	var profile := Fixture.arg("profile")
+	if not profile.is_empty() and not Pace.PROFILES.has(profile):
+		printerr("Unknown fight profile ", profile)
+		quit(2)
+		return
+	var value := Fixture.arg("seed", str(randi()))
+	var seed_value := value.to_int()
+	if not value.is_valid_int() or seed_value < 0 or seed_value > 0xffffffff:
+		printerr("Expected --seed=0..4294967295")
+		quit(2)
+		return
+	await _play(profile, seed_value)
+	quit()
+
+
+func _play(profile: String, seed_value: int) -> void:
+	var session := FileAccess.open(dir.path_join("session.json"), FileAccess.WRITE)
+	session.store_string(JSON.stringify({"profile": profile, "seed": seed_value}))
+	session.close()
+	var render := DisplayServer.get_name() != "headless"
 	b = Fight.new()
-	b.configure(1000000000, false, false)
+	b.replay_seed = seed_value
+	if profile.is_empty():
+		b.configure(1000000000, false, false)
+	else:
+		var setup: Dictionary = Pace.PROFILES[profile]
+		b.configure(setup.shots * BossScene.TICKET_PIECES, false, false)
+		b.bring_belt(Pace.make_belt(setup.kit))
+		if setup.kit == "full":
+			b.help = {"tonic":true, "second_try":true}
 	b.set_effects_volume(0.0)
 	root.add_child(b)
 	current_scene = b
@@ -121,7 +162,7 @@ func _run() -> void:
 		shots.clear()
 		stamps.clear()
 		log_lines.clear()
-		await _command(ask["do"], float(ask.get("gap", 0.0)))
+		await _command(ask["do"], float(ask.get("gap", 0.0)) if render else 0.0)
 		var out := _see()
 		if shots.size() > 0:
 			var columns := mini(3, shots.size())
@@ -131,17 +172,17 @@ func _run() -> void:
 			out["sheet"] = dir.path_join("sheet_%d.jpg" % turn)
 			sheet.save_jpg(out["sheet"], 0.85)
 			out["frame_times"] = ", ".join(stamps)
-		if ask.get("shot", false):
+		if render and ask.get("shot", false):
 			await process_frame
 			await RenderingServer.frame_post_draw
 			out["shot"] = dir.path_join("shot_%d.png" % turn)
 			root.get_texture().get_image().save_png(out["shot"])
 		out["held"] = held.keys()
 		out["events"] = Array(log_lines)
+		out["attempt_seed"] = b._director.rng.seed
 		var part := dir.path_join("out.tmp")
 		var file := FileAccess.open(part, FileAccess.WRITE)
 		file.store_string(JSON.stringify(out))
 		file.close()
 		DirAccess.rename_absolute(part, dir.path_join("out_%d.json" % turn))
 		turn += 1
-	quit()

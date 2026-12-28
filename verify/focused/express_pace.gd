@@ -1,13 +1,13 @@
 extends SceneTree
 ## How long the Midnight Express takes a steady player: walks to the nearest
 ## big heap, turns at a human rate, holds the vacuum, unloads when full.
-## The same bot on the old floor (--old: everything lies there from the start)
-## gives the scale. Uses the hall's own sweep, deliveries, bag and sale.
+## --old puts all paper down at once. Both floors use the same Collection
+## loadout and the hall's own sweep, deliveries, bag and sale.
 ##   godot --headless --audio-driver Dummy --script res://verify/focused/express_pace.gd -- \
 ##     --save-dir=<new dir> [--old] [--ride] [--attend] [--motor=11]
 ## --attend turns to each train and opens the mail wagons, as the game asks.
 const Fixture = preload("res://verify/focused/fixture.gd")
-const Journey = preload("res://game/campaign/journey.gd")
+const Foundry = preload("res://verify/focused/foundry_pace.gd")
 const Hall = preload("res://game/scale/grand_tour.gd")
 const STEP := 1.0/20.0
 const TURN := 2.6
@@ -26,31 +26,20 @@ var attend := false
 var called := 0.0
 
 func _initialize() -> void:
-	if DisplayServer.get_name() != "headless" or AudioServer.get_driver_name() != "Dummy":
+	if DisplayServer.get_name() != "headless" or AudioServer.get_driver_name() != "Dummy" \
+			or not Fixture.isolated_path(Fixture.arg("save-dir")):
 		quit(2)
 		return
 	_run.call_deferred()
 
 func _run() -> void:
-	var profile = load("res://game/campaign.gd").new()
-	profile.open(Fixture.arg("save-dir"),true)
-	var hotel = load("res://game/ledger.gd").new()
-	hotel.setup(4819,profile.hotel_path)
-	profile.check_hotel(hotel)
-	var j := Journey.new()
-	j.collection = true
-	j.open(profile,hotel)
-	j.begin()
-	j.visited = 2047
-	j.kit.cash = 475000000
-	var motor := int(Fixture.arg("motor")) if Fixture.arg("motor") else 11
-	# Everything the shop sells, as in both reviewed saves.
-	for item: Array in [["vacuum",1],["motor",motor],["bag",13],["pull",6],["speed",6],["wide",6],["walk",6],
-			["sprint",6],["overdrive",6],["magnet",6],["find",6],["empty",6]]:
-		for i: int in item[1]:
-			j.kit.buy(item[0])
-	hotel.settings.low_graphics = true
-	hotel.settings.volume = 0.0
+	var j := Foundry.stage(Fixture.arg("save-dir"),Fixture.arg("motor","11"))
+	if not j:
+		printerr("Could not prepare Express loadout. A new absolute --save-dir is required.")
+		quit(1)
+		return
+	var motor := j.kit.level("motor")
+	print("PACE Express motor=%d SP=%d ranks=%s" % [motor,j.skill_rewards().spent,j.kit.belt.training])
 	j._select(10)
 	set_meta("journey_session",j)
 	hall = Hall.new()
@@ -111,7 +100,7 @@ func _run() -> void:
 	t.check(field.live_count == 0,"the bot clears the hall (%d left)" % field.live_count)
 	print("PACE opening=%.1fM total=%.0f s waiting=%.0f s called=%.0f s motor=%d ride=%s | %s" % [opening/1e6,clock,idle,called,motor,riding," | ".join(marks)])
 	hall.free()
-	await create_timer(0.3).timeout
+	await Fixture.drain_audio(self, 0.3)
 	t.finish(self)
 
 # Does what the goal line asks of a passenger. False leaves the bot to sweep.

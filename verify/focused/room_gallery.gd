@@ -5,6 +5,7 @@ extends SceneTree
 ## Rooms 0..1 are the hotel, 2..10 the Grand Tour. Writes PNGs plus one
 ## "GALLERY" line per view; --measure adds a second of frame times to each
 ## (vsync off; run it with gpu_run.py --exclusive).
+const Staged = preload("res://verify/fixtures/staged_skills.gd")
 var out := ""
 var save := ""
 var room := 0
@@ -17,6 +18,8 @@ var game: Node
 var journey
 var times: Array[float] = []
 var last := 0
+var _captures := 0
+var _capture_error := ""
 
 
 func _initialize() -> void:
@@ -85,8 +88,90 @@ func _shot(label: String, measure := false) -> void:
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
 				RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576])
 	await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png(out.path_join("room%02d_%s.png" % [room, label]))
+	var image := root.get_texture().get_image()
+	var file := out.path_join("room%02d_%s.png" % [room, label])
+	if not image or image.is_empty() or image.save_png(file) != OK:
+		# The gallery owns the exit code. A later quit() can override quit(1)
+		# issued during frame_post_draw, even on the very last shot.
+		_capture_error = "could not capture " + file
+	else:
+		_captures += 1
 	await process_frame
+
+
+func _freeze_props() -> void:
+	game.set_process(false)
+	game.set_physics_process(false)
+	game.room.set_process(false)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	for layer: CanvasLayer in game.find_children("*", "CanvasLayer", true, false):
+		layer.hide()
+
+
+## Fixed prop cameras share the first-visit checks from games_open_close.
+## The caller supplies that script because it also extends room_gallery.
+func _run_props(games: Script, sites: Array[int], hall_views: Callable, stage_views: Callable) -> void:
+	var fault := await _capture_props(games, sites, hall_views, stage_views)
+	if fault:
+		printerr("FAULT gallery room=%d %s" % [room, fault])
+	if game:
+		# A short filter can finish while the overlay still holds a threaded
+		# menu load. Let it collect the script before freeing the hall.
+		if game.pages:
+			await games.wait_for(self, func(): return game.pages.menus != null, 5000)
+			await process_frame # The overlay finishes on the frame after adding the menus.
+		game.process_mode = Node.PROCESS_MODE_DISABLED
+		game.queue_free()
+		await process_frame
+	quit(1 if fault else 0)
+
+
+func _capture_props(games: Script, sites: Array[int], hall_views: Callable, stage_views: Callable) -> String:
+	if DisplayServer.get_name() == "headless" or not DirAccess.dir_exists_absolute(out):
+		return "needs a renderer and output directory " + out
+	journey = _prepare()
+	if not journey:
+		return "could not prepare the journey"
+	set_meta("journey_session", journey)
+	game = load("res://game/scale/grand_tour.tscn").instantiate()
+	root.add_child(game)
+	current_scene = game
+	if not await games.wait_for(self, func():
+			return game.ready_to_save and game.playing and game.journey.current == room and game.arcade != null):
+		return "hall did not become playable"
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	_freeze_props()
+	await hall_views.call()
+	if _capture_error:
+		return _capture_error
+	var arcade = game.arcade
+	for site in sites:
+		# The hall accepts the opening save in _process. Keep physics and
+		# the room clock frozen so loading time cannot change the pose.
+		game.set_process(true)
+		_unpause()
+		game.eye.make_current()
+		if not games.approach(game, site):
+			return "site=%d missing entrance" % site
+		await process_frame
+		if not await games.enter(self, arcade, site, true):
+			return "site=%d did not open through the guide, stage=%d here=%d prompt='%s' notice='%s'" % [
+					site, arcade._opening, arcade._here(), arcade.prompt(), game.notice]
+		var camera := root.get_camera_3d()
+		if not camera or not arcade._attempt.is_ancestor_of(camera):
+			return "site=%d missing game camera" % site
+		_freeze_props()
+		var before := _captures
+		await stage_views.call(site)
+		if not games.playable(arcade) or arcade._site != site:
+			return "site=%d closed during capture, stage=%d" % [site, arcade._opening]
+		arcade.leave()
+		if not await games.wait_for(self, games.returned.bind(game), 5000):
+			return "site=%d did not return to the hall, save_failed=%s" % [site, game.save_failed]
+		if _capture_error or _captures == before:
+			return "site=%d %s" % [site, _capture_error if _capture_error else "no views captured"]
+		print("PROPS room=%d site=%d playable=true returned=true shots=%d" % [room, site, _captures - before])
+	return "" if _captures else "no views matched the requested filters"
 
 
 func _prepare():
@@ -101,13 +186,21 @@ func _prepare():
 	j.begin()
 	j.visited = 2047
 	j.kit.cash = 475000000
-	for item: Array in [["vacuum", 1], ["motor", 11], ["bag", 13], ["pull", 4]]:
-		for i: int in item[1]:
-			j.kit.buy(item[0])
-	for id in casts:
-		# "annihilator:3" stops at stage 3.
-		for i in int(id.get_slice(":", 1)) if ":" in id else 6:
-			j.kit.buy(id.get_slice(":", 0))
+	if not Staged.equipment(j,{"vacuum":1,"motor":11,"bag":13,"pull":4}):
+		return null
+	var levels := {}
+	for index in casts.size():
+		# Strip the level before equipping and before naming the PNG.
+		var spec := casts[index]
+		var id := spec.get_slice(":",0)
+		if id not in Staged.Ring.ACTIVES and id != "find":
+			push_error("Unknown active skill for --cast: "+id)
+			return null
+		levels[id] = int(spec.get_slice(":",1)) if ":" in spec else Staged.Ring.limit(id)
+		casts[index] = id
+	if not levels.is_empty() and not Staged.prepare(j,levels):
+		push_error("Could not stage the requested gallery build")
+		return null
 	if low:
 		hotel.settings["low_graphics"] = true
 	j._select(room)
@@ -116,6 +209,9 @@ func _prepare():
 
 func _run() -> void:
 	journey = _prepare()
+	if not journey:
+		quit(1)
+		return
 	set_meta("journey_session", journey)
 	game = load("res://main.tscn" if room < 2 else "res://game/scale/grand_tour.tscn").instantiate()
 	root.add_child(game)
@@ -128,14 +224,24 @@ func _run() -> void:
 	if not casts.is_empty() and not shop:
 		_look(0, 145)
 		for id in casts:
-			journey.kit.equip_skill(0, id)
+			# Opening Supplies normally commits each changed hall before a
+			# socket change. A direct gallery cast must do the same.
+			if id != "find" and ((room >= 2 and not game._checkpoint()) or not journey.fit_skill(id,0)):
+				push_error("Could not equip "+id)
+				quit(1)
+				return
 			_unpause()
 			_look(170, 0)
 			await _wait(0.3)
-			_key(KEY_Q)
+			_key(KEY_F if id == "find" else KEY_Q)
 			for i in 4:
 				await _wait(0.4)
 				await _shot("%s_%d" % [id, i])
+			if (id == "find" and not game.scan.visible) or (id != "find" and journey.kit.belt.ready(id)):
+				push_error("Gallery did not capture a successful cast of "+id)
+				quit(1)
+				return
+			print("GALLERY cast=",id," level=",journey.kit.level(id))
 			await _wait(1.2)
 	elif shop:
 		_key(KEY_B)
@@ -146,15 +252,16 @@ func _run() -> void:
 			panel._rows[id].grab_focus()
 			await _wait(0.4)
 			await _shot("upgrade_" + id)
-		panel._switch(true)
-		for id: String in panel._visible_ids():
-			panel._rows[id].grab_focus()
-			await _wait(1.0)
+		panel.open_tree("find")
+		for id: String in ["find"] + Staged.Ring.ACTIVES + Staged.Ring.PASSIVES:
+			panel._tree.select(id,true)
+			panel._tree.detail.set_mode(false)
+			await _wait(0.4)
 			await _shot("skill_" + id, measuring)
-			if panel._peek.visible:
-				panel._toggle_next()
-				await _wait(1.0)
-				await _shot("skill_%s_next" % id)
+			if id != "find":
+				panel._tree.detail.set_mode(true)
+				await _wait(0.4)
+				await _shot("skill_%s_boss" % id)
 	else:
 		await _shot("start", true)
 		if walk:
@@ -181,4 +288,8 @@ func _run() -> void:
 		_key(KEY_ESCAPE)
 		await _wait(0.7)
 		await _shot("pause")
+	game.process_mode = Node.PROCESS_MODE_DISABLED
+	game.queue_free()
+	await process_frame
+	await create_timer(0.4).timeout
 	quit()

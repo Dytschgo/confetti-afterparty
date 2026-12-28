@@ -1,151 +1,102 @@
 # Confetti Afterparty
 
-The party's over. Pick up the confetti, cash in the bag, and turn the tools from housekeeping into stage machinery.
+The party's over. Pick up confetti by hand in the Hotel Lobby, earn enough for a vacuum and work your way through eleven rooms to Confetti Works. Your three active skills become Ultras when you face the Proprietor.
 
-## Download and play
+## Play on Windows
 
-**[Download Confetti Afterparty 0.10.0-beta.15 for Windows (zip, 389 MB)](https://github.com/Dytschgo/confetti-afterparty/releases/download/v0.10.0-beta.15/ConfettiAfterparty-0.10.0-beta.15-windows.zip)**
+**[Download Confetti Afterparty 0.10.0-beta.16 for Windows (ZIP)](https://github.com/Dytschgo/confetti-afterparty/releases/download/v0.10.0-beta.16/ConfettiAfterparty-0.10.0-beta.16-windows.zip)**
 
-1. Click the link above. [What is new in this version](https://github.com/Dytschgo/confetti-afterparty/releases/tag/v0.10.0-beta.15)
-2. Unpack the whole zip, then start `ConfettiAfterparty.exe`.
-3. The game is not signed yet, so Windows may show a blue warning. Choose **More info**, then **Run anyway**.
+[What's new](docs/beta-16.md) · [GitHub prerelease](https://github.com/Dytschgo/confetti-afterparty/releases/tag/v0.10.0-beta.16) · [All releases](https://github.com/Dytschgo/confetti-afterparty/releases)
 
-You need Windows 10 or 11 and a graphics card that supports Vulkan. If the game runs slowly, turn on **Low graphics** in Settings. A new version keeps your save.
+If the prerelease isn't up yet, check **All releases** for the latest available build.
 
-**Found something, or have an idea?** [Open an issue](https://github.com/Dytschgo/confetti-afterparty/issues/new) and tell us where you were, what you did and what happened. A screenshot helps. Every version is listed under [Releases](https://github.com/Dytschgo/confetti-afterparty/releases).
+1. Extract the whole ZIP. Open the `ConfettiAfterparty` folder and run `ConfettiAfterparty.exe`.
+2. Choose **New game** for your first shift or **Continue** to pick up your save.
 
-## How to play
+Use 64-bit Windows 10 or 11 with a Vulkan-capable graphics card. The executable is unsigned, so Windows may show a warning. If the game runs slowly, try **Settings → Picture → Low graphics**. **Reduce motion** is on the same page.
 
-Choose **New Game** to begin by hand in the Hotel Lobby, or **Resume Game** to continue. To build the game yourself, open the project once in Godot 4.6.3 so it imports, then export the **Windows Desktop** preset to `dist/ConfettiAfterparty/ConfettiAfterparty.exe` (create the folder first).
+### Updating from an earlier beta
 
-For a tour of all 11 rooms, run [Play All Rooms](scripts/Play-All-Rooms-Tour.cmd) with the packaged sandbox installed. Choose **Resume Game** to start in Aurora, then use **Esc → Go to Lobby → Esc → Other rooms**. The launcher copies the unlocked checkpoint into a separate slot. If you start a new campaign there, the next tour opens another unlocked copy and leaves the restart in its own folder.
+Close the game and extract the new version into a fresh folder. Your campaign lives under `%APPDATA%\Confetti Afterparty\Collection 06\room-preview`. Copy that folder first if you plan to go back to an older build.
 
-1. **Get the Lobby Vac.** Walk with WASD, look down with the mouse and hold left click over nearby paper. Follow the arrow back to the station when the bag fills. Press **E** and stay until the sale finishes. The hotel lends you a vacuum for the first pieces, then you work by hand until you can pay the $108 for the Lobby Vac. Press **B** to open Supplies.
-2. **Build a loadout.** Open **Unlock Abilities** in Supplies. Focus an owned skill and press **1**, **2** or **3** to bind it to **Q**, **C** or **X**. The bottom strip tracks each cooldown. Buy Find Paper to scan with **F**. Press **Esc** to pause or change settings.
-3. **Open the doors.** Clean the entire floor and press **E** at a lit door. Use the Stage Remote in The After Hours and hang all three portraits in Sunrise Ballroom. Cash, equipment and finds travel with you. Inspect a find with **I**, then use the arrow keys or drag to turn it.
-4. **Take a detour.** In the six halls with games, press **J** to cycle through unfinished activities or stop the guide. Press **E** at a game to play. After all three wins in Midnight Express, follow the guide to the prize at the back of the train.
-5. **Enter Confetti Works.** Take the north door after clearing Aurora. Use **V** beside the collector to drive or dismount. Follow the workshop markers. At each mill, take the dynamite, plant it and tap **E** as the needle crosses gold. Return to the square after arming all four mills.
+Choose **Continue** to load your existing Collection save. The game converts older skill purchases to [the new skill tree](docs/progression-economy.md#skill-points) and keeps compatible slot assignments. Check your slots in Supplies. **New game** starts over with fresh rooms, cash and equipment. **Keep my collectibles** carries your finds into the new run. **Erase everything** starts without them.
+
+## Your first shift
+
+Move with **WASD**, look down and hold the **left mouse button** over nearby paper. Clean around the bell cart before buying a vacuum and the hotel lends you one for 40 pieces. It sells those pieces as you sweep. Once the loan ends, keep picking up paper by hand.
+
+Follow the arrow to the cleanup station when your bag fills. Press **E** and stay until the sale finishes. With $108, press **B** and buy the **Lobby Vac** under **Upgrades**. Check the Motor row for the next fitting and how much of the floor you need to clean.
+
+### Spend your first two skill points
+
+Press **B** and choose **Skill tree**. On a fresh save, spend 1 SP on **Find** and 1 SP on any active skill. You can do this before buying the vacuum. Try **Annihilator** to clear a circle where you aim. It goes straight into the first empty slot.
+
+- Press **F** to mark remaining paper for eight seconds. Find uses no slot.
+- Use **Q**, **C** and **X** to cast your equipped skills. Drag a skill onto a slot to move it, or select a slot to change it.
+- Raise two neighbouring skills to level 3 to unlock the passive between them. All unlocked passives work automatically while cleaning. Unlock all six to turn Find into **Afterglow**, which also sweeps nearby paper.
+
+Each room clear earns 2 SP, with 4 extra for Aurora Grand Finale. Starting in Sunrise Ballroom, you also earn 2 SP at 25%, 50% and 75% clean. Your first win in each minigame earns 3 SP and each complete collection earns 2 SP. The [progression guide](docs/progression-economy.md) lists the skill pairs and Motor requirements.
+
+## Beyond the Lobby
+
+Clear the floor and press **E** at the exit. In The After Hours, find the Stage Remote, clear the striped runway and press **E** to run the fan. In Sunrise Ballroom, place all three portraits to open the next door. Watch the symbol below the sight as you sweep. Hold steady on frozen or wet paper until it comes loose. The [room guide](docs/confetti-materials.md) explains each finish.
+
+| Default controls | Action |
+| --- | --- |
+| Shift | Sprint while moving. |
+| I | Inspect a find. Drag or use the arrow keys to turn it. |
+| J | Cycle through unfinished games in halls that have them. Press E at a game to play. |
+| H | Open **How to** during a minigame. Press H again to continue. |
+| Esc | Pause. Use **Where to?** when available to revisit rooms. |
+
+Change key and mouse bindings under **Settings → Controls**.
+
+On a controller, click the left stick (**L3**) during a minigame to open **How to**. Press **L3** again or **A** to continue. **Menu** closes a guide you reopened. At the opening guide, **Menu** leaves the minigame. In Suitcase 101, **View** selects the next trunk.
+
+After **Aurora Grand Finale**, enter **Confetti Works**. Press **V** by the collector to drive it. Brake with **Space** and press **V** to get off. Follow the markers to the four mills. Use **E** to take and plant the dynamite, then follow each dial's prompt. Return to the Master Detonator in the square when all four are armed.
 
 ### The Proprietor
 
-| Action | Controls |
+At the **Before the Fight** counter, press **E** for supplies or **B** to change your [fight kit](docs/bring-your-build.md). Your three active skills become Ultras. Pick up to two boss passives in slots **I** and **II**.
+
+| Default controls | In the arena |
 | --- | --- |
-| Lock on | Tab or middle mouse toggles lock. |
-| Gun or blade | V or the mouse wheel folds Curtain Call into a paper blade and back. During an attack the change is an attack too. |
-| Blade | Left mouse to cut, again to chain. Hold it for a strong attack. Hits win tickets back. |
-| Gun | Left mouse to fire, hold right mouse to aim, R to reload, Q for Rift Tear. Holding right mouse also fires from blade form. |
-| Avoid attacks | Space to jump, Ctrl or Alt to roll. Tap Shift to roll or hold it to sprint. |
-| Recover and counter | F for a Sun Tonic, E to riposte when prompted |
-| GIGA ULTRA | C cycles the six attacks. X fires the selected attack when charged. |
+| Tab or middle mouse | Toggle lock-on. |
+| V or mouse wheel | Switch Curtain Call between gun and blade. |
+| Left mouse | Fire or slash. Hold for a strong blade attack. Blade hits recover ammunition. |
+| Right mouse, R, Q | Hold right mouse to aim, press R to reload or Q for Rift Tear. |
+| Ctrl, Alt or a tap of Shift | Roll. Hold Shift to sprint. Space jumps over waves. |
+| F, E | Drink a Sun Tonic with F. Press E to riposte when the core opens. |
+| C, X | Cycle Ultras with C. Land hits to charge, then cast with X. |
 
-Esc opens the combat controls and retry menu. Victory saves the Crown. You can inspect it in the Lobby before starting another run.
+Press **Esc** and choose **Prepare next attempt** to change your kit. **Resume** keeps the current attempt intact. **Restart fight** uses the new kit. The [encounter guide](docs/proprietor-fight.md) explains the clock, bells and attack cues. After a win, look for the Proprietor's Crown above Lost & Found in the Lobby.
 
-### Check the rebuild
+[Report a bug or suggest a change](https://github.com/Dytschgo/confetti-afterparty/issues/new). Include the version, room, what you tried and what happened. A screenshot helps.
 
-`python scripts/check_all.py` runs every headless test and prints only what broke (`--part 1/40` for one minute of it). For the shorter battery, run `pwsh -NoProfile -File ./scripts/run_gates.ps1` from the checkout. The battery checks the Godot import and 23 focused suites. Export the **Windows Desktop** preset to the path above.
+## Run and test from source on Windows
 
-<details>
-<summary>Earlier standalone playtests and legacy campaign rules</summary>
-
-The following instructions cover previous builds and their QA fixtures. Their room order, progression, saves and controls differ from the Collection campaign.
-
-## Midnight Express playtest
-
-On Windows, double-click [Play Midnight Express](scripts/Play-Midnight-Express.cmd) to use the installed build without opening either campaign save. Select **Watch the train** for a clear central platform or **Start with 100 million scraps** for the complete job. Esc opens reset and exit options. All playtest progress is temporary.
-
-## Grand Tour
-
-The rear doors lead to Sunrise Ballroom. This is a one-way trip. Sell your bag and spend hotel cash before leaving. Big Sweep, Fast Motor, Roomy Bag, Tip Jar and Easy Empty travel with you. The Tour starts with its own wallet and bin. The nine venues hold 414 million pieces in total. Hold left mouse to vacuum, F to face the nearest scrap, R to face the cleanup station. Walk to it and press E to unload or B to shop. Tab skips a room introduction. Walk to the exit to advance or prestige. When the HUD shows a charge, press Q to pull a wide circle of paper into the nozzle. Esc pauses and saves.
-
-**Lost & Found** opens when you claim a room key, the Disco Skate or the Stage Remote. Drag or use the arrow keys to turn the item. Press Enter or Esc to continue. Press I to revisit the current contract's key or your hotel finds without receiving another payout.
-
-**Sunrise Ballroom** has two passages along the east wall. Follow the red carpet and look directly at a painting, then press E. Inspect all three for a shockwave. Press R or F in the gallery to face the way back. Look up at the organ beside the north doors for another surprise. These detours leave your cleanup total unchanged.
-
-Clear 70% to move on, or finish a room to earn its medal. Every first medal gives one permanent point to spend in **Esc → Mastery**. Momentum rewards continuous sweeping, Gravity extends your reach and Capacitor lets you build, store and fire stronger shockwaves. Both 100-million-piece finales require a complete clear.
-
-A perfect clear unlocks prestige at the exit. Prestige trades your cash, motor and bin for a stronger machine and a permanent skill in Turbine, Intake or Logistics. You can also keep your cash and motor and advance without taking a rank. Shift enables sprint from rank one. Hold right mouse from rank two to use the machine's special action.
-
-After Aurora Grand Finale, use the exit to visit Ember Foundry, Tidal Observatory and Midnight Express. At rank five, the vacuum changes again in each room. Feed the bellows with successive sweeps, reach across the water with Nautilus or sprint under piston power. Starting a new tour keeps permanent skills and medals.
-
-In Orbital Pavilion, the clock and Orrery can be discovered in either order. Each directs you to the other. In Ember Foundry, take paper with Shockwave IV as the third brass seal lights or after all three are lit. Sunfire at the station costs $12,000 and changes the look and sound of Q. With the Nautilus and Big Sweep IV in Tidal Observatory, clear two intakes and spend $24,000 at the station for Riptide. Right mouse reaches two metres farther once the current is flowing.
-
-Resume Game follows the active checkpoint. The first run keeps the hotel in `user://shift-v2` and the Tour in `user://grand-tour-v1`. A confirmed restart creates a new numbered campaign with separate photos and saves. A damaged companion save cannot block a healthy checkpoint. When both Tour slots are unreadable, the next crossing uses a separate recovery folder. Use [the Grand Tour evidence notes](docs/grand-tour.md) to reproduce the tests.
-
-## Play
-
-Open the installed build at `dist/ConfettiAfterparty/ConfettiAfterparty.exe`. The game saves your shift locally. You can return to either room for a full clear and its photo.
-
-| Input | Action |
-| --- | --- |
-| WASD, mouse | Walk and look |
-| Shift | Move faster |
-| Hold left mouse | Pick up by hand or sweep with the Lobby Vac |
-| E | Unload, open a room door, or activate the stage fan |
-| B near the cleanup station | Open supplies and upgrades |
-| Esc | Pause or return to play |
-| P in either hotel room | Open room photos |
-
-</details>
-
-## Build and verify on Windows
-
-Use **PowerShell 7**, **Git**, the **Godot 4.6.3 Windows x86-64 editor** (the console executable), and its matching **Windows x86-64 export templates**. Install the templates through Godot's export template manager. You can set `CONFETTI_GODOT` or put the console executable on `PATH` in place of `-Godot`.
+Use Git, Python 3.12 and PowerShell 7. Run [setup_pc.ps1](scripts/setup_pc.ps1) from the project root to install Godot 4.6.3 and the Windows export templates. If you already have the matching editor and templates, set `CONFETTI_GODOT` to its Windows x86-64 console executable and skip the setup command.
 
 ```powershell
-pwsh -NoProfile -File ./scripts/verify.ps1 -Godot '<path-to-Godot_v4.6.3-stable_win64_console.exe>'
+pwsh -NoProfile -File ./scripts/setup_pc.ps1
+$godot = $env:CONFETTI_GODOT ?? "$env:LOCALAPPDATA\ConfettiBuildTools\Godot_v4.6.3-stable_win64_console.exe"
+python -B scripts/check.py quick --import
 ```
 
-The default run imports the project, checks prop assets and the planted payout fault, and runs the full focused suite, including deterministic save and UI focus checks. It exports one Windows candidate and starts its packaged main scene with a separate save directory. All of those processes use the headless display and Dummy audio. The candidate, its SHA-256, startup logs and `verification.json` go under `evidence/verify-*/`. The focused summary has its own path under `evidence/focused-*/`. Failures and timeouts exit nonzero.
+Launch with `& $godot --path .` or open [project.godot](project.godot) in the editor and run the project. A normal launch uses the same saves as the Windows build. For a local export, create `dist/ConfettiAfterparty` and use the **Windows Desktop** preset in [export_presets.cfg](export_presets.cfg).
 
-Use `-Visual` on an interactive Windows desktop with OpenGL 3.3 to add the full exported walkthrough, screenshot capture and performance smoke. It starts a byte-identical test copy in a no-focus window with Dummy audio and drives the normal game handlers with synthetic input. It uses separate saves for the campaign and for the interrupted and completed unloads. Add `-RealTime` with `-Visual` to run the route at normal game speed.
+After import, use `quick` for smoke and economy checks, `settings` for menu changes or `settings-load` for saved settings and recovery. Use `changed` for a small selection based on your edits. Add `--list` to preview a selection without starting Godot.
 
 ```powershell
-pwsh -NoProfile -File ./scripts/verify.ps1 -Visual
+python -B scripts/check.py --list
+python -B scripts/check.py settings
+python -B scripts/check.py changed --list
+python -B scripts/check.py full --list
+python -B scripts/check.py full
 ```
 
-Add `-PackedTrial` to rehearse the opt-in 50,000-piece packed-paper trial headlessly. Combine it with `-Visual` to run its exported walkthrough instead of the default one. See [packed pile](docs/packed-pile.md#exported-trial-walkthrough).
+The [smart full test](docs/focused-tests.md#smart-full-test) runs a fresh campaign and adds checks for affected features. Use `full --base REV` to include committed changes. On Windows, `full`, `--full` and [beta builds](docs/releases.md) default to three workers sharing a 15% CPU hard cap. Other local checks default to one. For every case and variant, run `python -B scripts/check_all.py --all --no-retry`.
 
-Both modes stage the candidate in evidence. Installing a build in `dist/ConfettiAfterparty` is a separate step after reviewing the native evidence.
+Use the [local balance report](docs/progression-economy.md#run-the-local-balance-report) to compare skill builds, shopping routes and proposed reward or price changes.
 
-### Focused checks
-
-Run from the repository root. By default the runner imports and tests headlessly with Godot's dummy audio driver. Each run writes isolated saves, logs and `summary.json` under `evidence/focused-*/`.
-
-```powershell
-pwsh -NoProfile -File ./scripts/verify-focused.ps1
-pwsh -NoProfile -File ./scripts/verify-focused.ps1 -Case piles,fan
-pwsh -NoProfile -File ./scripts/verify-focused.ps1 -Case audio
-pwsh -NoProfile -File ./scripts/verify-focused.ps1 -Changed
-pwsh -NoProfile -File ./scripts/verify-focused.ps1 -Changed -Base HEAD~3
-pwsh -NoProfile -File ./scripts/verify-focused.ps1 -List
-```
-
-The stage-fan watch scene is opt-in. `-Watch` opens a silent window, and adding `-WatchAudio` enables sound.
-
-```powershell
-pwsh -NoProfile -File ./scripts/verify-focused.ps1 -Watch
-pwsh -NoProfile -File ./scripts/verify-focused.ps1 -Watch -WatchAudio
-```
-
-See [focused tests](docs/focused-tests.md) for case coverage, timeouts and runner options.
-
-## Benchmark on Windows
-
-Run the commands serially on a quiet host with the specified executable already in `dist/ConfettiAfterparty`. The default is a seeded 50,000-piece stress workload with deeper piles in the same 25×22 m dance floor. Add `-Dense` for the playable 1,380-piece layout, or `-Low` for 1280×720 and low graphics. Change the export with `-Exe` or the repeat count with `-Repeats`.
-
-```powershell
-pwsh -NoProfile -File ./scripts/benchmark.ps1 -Dense
-pwsh -NoProfile -File ./scripts/benchmark.ps1
-pwsh -NoProfile -File ./scripts/benchmark.ps1 -Dense -Low
-pwsh -NoProfile -File ./scripts/benchmark.ps1 -Low
-```
-
-Reports contain hardware, resolution, engine-ready time, Windows peak working set, frame time percentiles and worst stalls across idle, camera motion, sweeping, fan activation, and unload. Each run also retains the frame samples and process log. The synthetic workload expands the dance floor to 76 by 68 meters and uses the same rendering and gameplay mechanisms. The report includes indexed and full-scan query timings and checks that both find the same IDs.
-
-For each added room, extend the named route in `verify/driver.gd` before release. Exercise collection, room unlock and completion, persistence, and the room mechanic through the normal input handlers. Keep the entire fresh-to-ending route runnable.
-
-## Art and scope
-
-Late Checkout is an original retro-hotel look using terrazzo, petrol teal, coral, brass, and fluorescent dance-floor accents. The [room references](assets/references/late-checkout.png) and [transparent item atlas](assets/art/party-items.png) are original ImageGen outputs for this project. Godot builds the rooms and navigable props using those references. The current slice ends with the stage fan. The sunrise ballroom and driveable collector remain future work.
-
-See [the art direction and generation prompts](docs/art-direction.md), [hill-climb scorecard and roadmap](docs/hill-climb.md), and [gameplay/UI contract](docs/ui-contract.md).
+[Art direction](docs/art-direction.md) · [Afterglow and title artwork](docs/interaction-options/README.md)

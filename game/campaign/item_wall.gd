@@ -7,7 +7,7 @@ const Case: MeshLibrary = preload("res://assets/props/item_wall.res")
 const IDS := ["skate","remote","lens","impeller","cam",
 	"key101","key102","key103","key104","key105","key106","key107","key108","key109"]
 const CROWN := "proprietor_crown"
-const CROWN_AT := Vector3(0,3.79,0.055)
+const CROWN_AT := Vector3(0,3.79,0.20)
 const CROWN_MODEL := "res://game/factory/boss/assets/proprietor_head.glb"
 const PARTS := [4,7,8]
 const BENEFITS := ["10% faster on foot, +15 bag","Stage fan unlocked","Aimed skills +1 m",
@@ -142,7 +142,8 @@ func refresh(items: Dictionary) -> void:
 		var trophy := (load(CROWN_MODEL) as PackedScene).instantiate() as Node3D
 		trophy.name = CROWN
 		trophy.position = CROWN_AT
-		trophy.scale = Vector3.ONE * 0.15
+		# The cabinet holds a shallow relief. Inspect still shows the full head.
+		trophy.scale = Vector3(0.15,0.15,0.11)
 		add_child(trophy)
 		_models[CROWN] = trophy
 	if _models.has(CROWN):

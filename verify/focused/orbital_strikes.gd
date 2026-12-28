@@ -26,7 +26,7 @@ func _run() -> void:
 	for text: String in goals:
 		t.check(text.get_slice("   ·",0).length() <= 48,"goal fits: "+text)
 	print("GOALS ",goals.keys())
-	await create_timer(0.3).timeout
+	await Fixture.drain_audio(self, 0.3)
 	t.finish(self)
 
 # The paper itself: shares, rings, and what stays free.
@@ -62,6 +62,7 @@ func _strikes(calm: bool) -> void:
 	var show_node: Node3D = hall.deliveries.show_node
 	var boosts = hall.journey.boosts
 	_note(hall)
+	t.check(show_node._train.get_parent()==show_node,"the train leaves with the room in both motion modes")
 	t.check(show_node._train.get_child_count() == (0 if calm else 3),"planets pass only with motion on")
 	for wave in 2:
 		_take(hall,field.floor_left()-int(field.total*field.recipe.trigger(wave))-2000)

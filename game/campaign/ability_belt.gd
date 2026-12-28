@@ -4,6 +4,14 @@ extends RefCounted
 ## Tick only in gameplay. No input, pickup, camera, wallet or file access here.
 const Trial = preload("res://game/campaign/upgrade_trials.gd")
 const Skills = preload("res://game/campaign/skill_registry.gd")
+const Training = preload("res://game/campaign/skill_training.gd")
+const Ring = preload("res://game/campaign/skill_ring.gd")
+const Passives = preload("res://game/campaign/skill_passives.gd")
+var ring := false
+var legacy_credit := 0
+var effects := Passives.new()
+var _boss: Array[String] = ["",""]
+var training := {}
 var collection := false
 # A cast that crosses the format boundary completes with its original profile.
 var _old_cast := {}
@@ -32,6 +40,122 @@ const SOCKET_LABELS := ["Q", "C", "X"]
 var _equipped: Array[String] = ["shock", "overdrive", "magnet"]
 var _skill_levels: Dictionary = {}
 var _skill_timers: Dictionary = {}
+
+## Collection saves carry one canonical rank map. The classic cash belt
+## remains readable until Journey validates and converts the old award record.
+func set_build(ranks: Dictionary, active_slots: Array, passive_slots: Array) -> bool:
+	if not Ring.valid(ranks):
+		return false
+	var owned := {}
+	for id in ranks:
+		owned[id] = int(ranks[id])
+	Ring.unlock_pairs(owned)
+	if not Ring.valid_slots(active_slots,owned,false) or not Ring.valid_slots(passive_slots,owned,true):
+		return false
+	collection = true
+	ring = true
+	training = owned
+	if Ring.count(owned)<Ring.PASSIVES.size():
+		effects.sweep_wait = 0.0
+	_equipped.assign(active_slots)
+	_boss.assign(passive_slots)
+	_skill_levels.clear()
+	for id in _skill_timers.keys():
+		if not training.has(id):
+			_skill_timers.erase(id)
+		else:
+			_skill_timers[id] = minf(_skill_timers[id],Skills.stage_cooldown(id,training[id]))
+	for id in effects.waits.keys():
+		if not training.has(id):
+			effects.waits.erase(id)
+			effects.active.erase(id)
+		else:
+			effects.waits[id] = minf(effects.waits[id],Ring.CLEAN_WAIT[training[id]])
+	return true
+
+func boss_passives() -> Array[String]:
+	return _boss.duplicate()
+
+func find_phase() -> int:
+	return Ring.count(training)/2 if ring else 0
+
+func passive_status(id: String) -> Dictionary:
+	return effects.status(id,training)
+
+func train(id: String) -> bool:
+	var rank := int(training.get(id,0))
+	if not ring or not Ring.cost(id,rank) or (id != "find" and not training.has("find")):
+		return false
+	var owned := training.duplicate()
+	owned[id] = rank+1
+	var actives := equipped_ids()
+	var passives := boss_passives()
+	if id in Ring.ACTIVES and rank == 0 and "" in actives:
+		actives[actives.find("")] = id
+	for unlocked in Ring.unlock_pairs(owned):
+		if "" in passives:
+			passives[passives.find("")] = unlocked
+	return set_build(owned,actives,passives)
+
+func _fit_ring(index: int, id: String) -> bool:
+	if index < 0 or index > 4:
+		return false
+	var boss := index >= 3
+	var slots := _boss if boss else _equipped
+	var at := index-3 if boss else index
+	if id != "" and (not training.has(id) or id not in (Ring.PASSIVES if boss else Ring.ACTIVES)):
+		return false
+	if slots[at] == id:
+		return true
+	if id != "" and id in slots:
+		slots[slots.find(id)] = slots[at]
+	slots[at] = id
+	return true
+
+func _restore_ring(data: Dictionary) -> bool:
+	if not collection or not data.get("ranks") is Dictionary or not data.get("garden") is bool \
+			or not data.get("equipped") is Array or not data.get("boss") is Array or not data.get("skill_timers") is Dictionary:
+		return false
+	var ranks: Dictionary = data.ranks
+	if not Ring.valid(ranks) or not Ring.unlock_pairs(ranks.duplicate()).is_empty():
+		return false
+	var timers := {}
+	for id in data.skill_timers:
+		var left: Variant = data.skill_timers[id]
+		if id not in Ring.ACTIVES or not ranks.has(id) or not _seconds(left):
+			return false
+		if left > EPS:
+			timers[id] = minf(left,Skills.stage_cooldown(id,int(ranks[id])))
+	var fresh := Passives.new()
+	var whole := {}
+	for id in ranks:
+		whole[id] = int(ranks[id])
+	if not fresh.restore(data.get("passives"),whole) or not set_build(whole,data.equipped,data.boss):
+		return false
+	garden_claimed = data.garden
+	_skill_timers = timers
+	effects = fresh
+	return true
+
+func _tick_ring(delta: float, can_pull: bool, can_widen: bool) -> void:
+	if effects.ready("time_warp",training):
+		var cooling := 0
+		for id in _equipped:
+			if _skill_timers.has(id):
+				cooling += 1
+		if cooling >= 2:
+			effects.fire("time_warp",training)
+	var bonus := minf(delta,float(effects.active.get("time_warp",0.0)))
+	effects.tick(delta,can_pull,can_widen)
+	_tick_skills(delta+bonus)
+
+func _tick_skills(delta: float) -> void:
+	for id in _skill_timers.keys():
+		var rest := float(_skill_timers[id]) - delta
+		if rest < EPS:
+			_skill_timers.erase(id)
+		else:
+			_skill_timers[id] = rest
 
 static func _integer(value: Variant, cap: int) -> bool:
 	return (value is int or value is float) and value >= 0 and value <= cap and value == int(value)
@@ -72,15 +196,21 @@ func charge_cost() -> int:
 	return (16 if _elite > 0 else 32) - 2 * _level.shock
 
 func max_charge() -> int:
+	if ring:
+		return 0
 	return 0 if not _level.shock else charge_cost() * (2 if _elite >= 2 else 1)
 
 func shock_multiplier() -> int:
+	if ring:
+		return 18 if training.has("shock") else 0
 	if collection:
-		return Trial.SHOCK_MULTIPLIER[_level.shock]
+		return Trial.SHOCK_MULTIPLIER[_level.shock] + Training.SHOCK[training.get("shock",0)]
 	return 8 + 4 * _level.shock if _level.shock else 0
 
 ## Absolute radius before room-specific discovery bonuses.
 func shock_radius() -> float:
+	if ring:
+		return 5.0 if training.has("shock") else 0.0
 	if not _level.shock:
 		return 0.0
 	if collection:
@@ -88,6 +218,8 @@ func shock_radius() -> float:
 	return (5.0 if _elite >= 3 else 3.6) + 0.35 * _level.shock
 
 func grant_shock() -> bool:
+	if ring:
+		return effects.waits.erase("shock")
 	var before := charge
 	charge = mini(charge + charge_cost(), max_charge())
 	return charge > before
@@ -99,11 +231,13 @@ func grant_garden() -> bool:
 	if garden_claimed:
 		return false
 	garden_claimed = true
-	_reserved = _level.shock == 0
+	_reserved = not ring and _level.shock == 0
 	grant_shock()
 	return true
 
 func ready(id: String) -> bool:
+	if ring and id not in Ring.ACTIVES:
+		return effects.ready(id,training)
 	if Skills.is_plugin(id):
 		return skill_level(id) > 0 and float(_skill_timers.get(id, 0.0)) <= EPS
 	if not _level.get(id, 0):
@@ -116,6 +250,8 @@ func ready(id: String) -> bool:
 ## the committed pickup count, before any grant triggered by that pickup.
 ## Only ordinary productive pulses charge Q, regardless of paper count.
 func record_pull(taken: int, burst := false) -> bool:
+	if ring:
+		return taken > 0 and burst and effects.fire("shock",training)
 	if taken <= 0:
 		return false
 	if burst:
@@ -145,13 +281,17 @@ func shock_rest() -> float:
 	return maxf(RECOVERY, Trial.SHOCK_REST_SECONDS[_level.shock]) if collection else RECOVERY
 
 func pull_percent(tier: int) -> int:
+	if ring:
+		return 200 if tier else 100
 	if collection:
-		return Trial.OVERDRIVE_PERCENT[tier]
+		return Trial.OVERDRIVE_PERCENT[tier] + Training.PULL[training.get("overdrive",0)]
 	return 100 + (25 * (1 + tier) if tier else 0)
 
 func magnet_radius(tier: int) -> float:
+	if ring:
+		return Passives.EXTRA_REACH if tier else 0.0
 	if collection:
-		return Trial.MAGNET_M[tier]
+		return Trial.MAGNET_M[tier] + Training.REACH[training.get("magnet",0)]
 	return 0.35 + 0.25 * tier if tier else 0.0
 
 func _rest(id: String) -> float:
@@ -169,6 +309,8 @@ func convert_active_casts() -> void:
 ## Discrete C and X presses only. Activation does not take paper. Q is
 ## resolved by record_pull after the room has verified reach and bin space.
 func activate(id: String) -> bool:
+	if ring and id not in Ring.ACTIVES:
+		return false
 	if Skills.is_plugin(id):
 		return activate_skill(id)
 	if id not in BURSTS or not ready(id):
@@ -182,6 +324,9 @@ func activate(id: String) -> bool:
 ## spent cooldowns still advance, including Q on maintenance jobs.
 func tick(delta: float, can_pull := true, can_widen := true) -> void:
 	if not is_finite(delta) or delta <= 0:
+		return
+	if ring:
+		_tick_ring(delta,can_pull,can_widen)
 		return
 	_recovery = maxf(0.0, _recovery - delta)
 	if _recovery < EPS:
@@ -198,27 +343,31 @@ func tick(delta: float, can_pull := true, can_widen := true) -> void:
 			_old_cast.erase(id)
 		else:
 			_timers[id] = left
-	for id in _skill_timers.keys():
-		var rest := float(_skill_timers[id]) - delta
-		if rest < EPS:
-			_skill_timers.erase(id)
-		else:
-			_skill_timers[id] = rest
+	_tick_skills(delta)
 
 func _active_seconds(id: String) -> float:
 	var left := float(_timers[id]) - _rest(id)
 	return left if left > EPS else 0.0
 
+func overdriving() -> bool:
+	if ring:
+		return effects.active.has("overdrive")
+	return _active_seconds("overdrive")>0.0
+
 ## Apply only to manual ordinary pickups before capacity clamping. Round
 ## fractional boosts up so even a single-scrap pull can benefit.
 func pull_limit(base: int) -> int:
-	if _active_seconds("overdrive") == 0:
+	if not overdriving():
 		return base
+	if ring:
+		return 2*base
 	if collection and not _old_cast.has("overdrive"):
 		return (base * pull_percent(_fired.overdrive) + 99) / 100
 	return base + (base * (1 + int(_fired.overdrive)) + 3) / 4
 
 func radius_bonus() -> float:
+	if ring:
+		return Passives.EXTRA_REACH if effects.active.has("magnet") else 0.0
 	if _active_seconds("magnet") == 0:
 		return 0.0
 	return 0.35 + 0.25 * _fired.magnet if _old_cast.has("magnet") else magnet_radius(_fired.magnet)
@@ -228,6 +377,14 @@ func radius_bonus() -> float:
 ## pulse gates, including when a reservoir has stored a second shot. C/X
 ## count down their active fill, then count back up during cooldown.
 func slot(id: String) -> Dictionary:
+	if ring and (id in Ring.PASSIVES or id.is_empty()):
+		var status := passive_status(id)
+		status.id = id
+		status.active = status.active_seconds > 0.0
+		status.fraction = 1.0 - status.seconds/Ring.CLEAN_WAIT[status.level] if status.level else 0.0
+		status.pulls_needed = 0
+		status.charges = 0
+		return status
 	if Skills.is_plugin(id):
 		return _plugin_slot(id)
 	if not _level.has(id):
@@ -251,6 +408,10 @@ func slot(id: String) -> Dictionary:
 	return data
 
 func snapshot() -> Dictionary:
+	if ring:
+		return {"version":2,"garden":garden_claimed,"ranks":training.duplicate(),
+			"equipped":equipped_ids(),"boss":boss_passives(),"skill_timers":_skill_timers.duplicate(),
+			"passives":effects.snapshot()}
 	var state := {"version":1, "charge":charge, "recovery":_recovery, "garden":garden_claimed, "reserved":_reserved,
 		"timers":_timers.duplicate(), "fired":_fired.duplicate()}
 	if collection:
@@ -264,7 +425,11 @@ func snapshot() -> Dictionary:
 ## Reject partial snapshots atomically. Legacy saves without a belt should
 ## use a fresh instance. Reopening never replays activations or grants.
 func restore(saved: Dictionary) -> bool:
-	if not _integer(saved.get("version"), 1) or saved.version != 1:
+	if not _integer(saved.get("version"),2):
+		return false
+	if saved.version == 2:
+		return _restore_ring(saved)
+	if saved.version != 1:
 		return false
 	if not _integer(saved.get("charge"), max_charge()) or typeof(saved.get("garden")) != TYPE_BOOL:
 		return false
@@ -293,6 +458,7 @@ func restore(saved: Dictionary) -> bool:
 	var sockets := _valid_sockets(saved)
 	if sockets.is_empty():
 		return false
+	ring = false
 	_old_cast = old.duplicate()
 	charge = int(saved.charge)
 	_recovery = minf(saved.recovery, shock_rest() if _level.shock else 0.0)
@@ -359,7 +525,7 @@ func equipped_id(slot_index: int) -> String:
 	return _equipped[slot_index] if slot_index >= 0 and slot_index < 3 else ""
 
 func slot_for(id: String) -> int:
-	return _equipped.find(id)
+	return -1 if id.is_empty() else _equipped.find(id)
 
 func key_for(id: String) -> Key:
 	var slot_index := slot_for(id)
@@ -370,6 +536,8 @@ func key_label(id: String, fallback := "") -> String:
 	return SOCKET_LABELS[slot_index] if slot_index >= 0 else fallback
 
 func skill_level(id: String) -> int:
+	if ring:
+		return int(training.get(id,0))
 	if _level.has(id):
 		return int(_level[id])
 	return int(_skill_levels.get(id, 0))
@@ -377,6 +545,8 @@ func skill_level(id: String) -> int:
 ## Binds a skill to Q (0), C (1) or X (2). A skill already on another socket
 ## trades places, so no skill is ever bound twice.
 func equip(slot_index: int, id: String) -> bool:
+	if ring:
+		return _fit_ring(slot_index,id)
 	if slot_index < 0 or slot_index >= 3 or not Skills.has_skill(id):
 		return false
 	if Skills.is_plugin(id) and skill_level(id) <= 0:
@@ -392,6 +562,8 @@ func equip(slot_index: int, id: String) -> bool:
 ## Plug-in skills only. Stage 0 removes the skill and gives its socket back
 ## to a default skill. A first unlock takes the first socket still empty.
 func set_skill_level(id: String, stage: int) -> bool:
+	if ring:
+		return false
 	if not Skills.is_plugin(id) or stage < 0 or stage > Skills.max_stage(id):
 		return false
 	if stage == 0:

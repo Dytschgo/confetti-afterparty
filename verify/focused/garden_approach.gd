@@ -47,7 +47,7 @@ func _test_arch() -> void:
 	ship.free()
 	if current_scene:
 		current_scene.queue_free()
-	await create_timer(0.3).timeout
+	await Fixture.drain_audio(self, 0.3)
 	t.finish(self)
 
 func _aisle() -> bool:
@@ -341,7 +341,7 @@ func _sell_on_landing() -> bool:
 	var remaining: float = g.notice_time
 	if not t.check(g.garden_pass.discovered and j.kit.belt.garden_claimed and g.charge==after
 			and j.kit.belt.snapshot().reserved==reserved and j.kit.cash==wallet and j.kit.count==held
-			and remaining>2.0 and g.notice==expected and g.hud.notice_label.text==expected
+			and remaining>2.0 and g.notice==expected and g.hud.toasts.words==expected
 			and g.hud.notice_panel.is_visible_in_tree() and _prompt("E  Unload")
 			and g.eye.basis.is_equal_approx(basis),"first ride arrives with a visible reward and the original load"):
 		return false
@@ -349,7 +349,7 @@ func _sell_on_landing() -> bool:
 	await _tap(KEY_E)
 	_step(1)
 	t.check(g.notice==expected and is_equal_approx(g.notice_time,remaining-DT)
-			and g.hud.notice_panel.is_visible_in_tree() and g.hud.notice_label.text==expected,
+			and g.hud.notice_panel.is_visible_in_tree() and g.hud.toasts.words==expected,
 			"sale keeps the original first ride message and timeout")
 	t.check(j.kit.cash==wallet+due and not j.kit.count and not j.kit.pending() and j.pace().cash_paid==report+due
 			and g.charge==after and j.kit.belt.snapshot().reserved==reserved
@@ -357,10 +357,10 @@ func _sell_on_landing() -> bool:
 			"same press settles once without another ride, turn, charge or lifetime credit")
 	_step(int(remaining/DT)-30)
 	t.check(g.notice_time>0.0 and g.notice_time<1.0 and g.notice==expected
-			and g.hud.notice_panel.is_visible_in_tree() and g.hud.notice_label.text==expected,
+			and g.hud.notice_panel.is_visible_in_tree() and g.hud.toasts.words==expected,
 			"first ride message survives the receipt")
 	_step(96)
-	t.check(g.notice_time<=0 and not g.hud.notice_panel.visible and j.kit.cash==wallet+due,
+	t.check(g.notice_time<=0 and g.hud.toasts.words.is_empty() and j.kit.cash==wallet+due,
 			"original timer expires with no second payment")
 	if not await _resume_venue():
 		return false

@@ -99,7 +99,9 @@ static func read_aside(tree: SceneTree, file: String, type: String) -> bool:
 
 ## The game ends. Let the file in hand finish while there is still a renderer.
 static func _stop_reading() -> void:
-	if not _reading.is_empty() and ResourceLoader.load_threaded_get_status(_reading) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	# A finished request still owns a loader handle until it is collected.
+	# The shop may have disappeared between its last poll and shutdown.
+	if not _reading.is_empty() and ResourceLoader.load_threaded_get_status(_reading) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
 		ResourceLoader.load_threaded_get(_reading)
 	_reading = ""
 

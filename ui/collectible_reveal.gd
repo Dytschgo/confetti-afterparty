@@ -13,11 +13,9 @@ const PALETTE := [Metal.TEAL_LIGHT, Metal.IVORY, Metal.AMBER, Metal.CORAL]
 var pivot := Node3D.new()
 var panel := Panel.new()
 var button := Button.new()
-var cap: PanelContainer
-var key: Label
-var turn_hint: Label
 var body: Label
 var _detail := ""
+var _rule := 175.0
 var halo := Control.new()
 var sparks := Control.new()
 var clock := 0.0
@@ -50,34 +48,25 @@ func present(model: Node3D, title: String, benefit: String, detail: String) -> v
 	sparks.size = SIZE
 	sparks.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sparks.draw.connect(_draw_burst)
-	turn_hint = _label("", "Muted", 36, 436, 380, 26)
-	turn_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_label("LOST  &  FOUND", "Eyebrow", 458, 72, 388, 26)
-	var heading := _label(title, "Display", 456, 100, 396, 86)
+	# Without a line of text the title, the gain and the button move together.
+	var down := 0 if detail else 34
+	_rule = 175.0 + down
+	var heading := _label(title, "Display", 456, 76 + down, 396, 86)
 	heading.add_theme_font_size_override("font_size", 36 if title.length() > 16 else 43)
-	var gain := _label(benefit, "Heading", 458, 205, 386, 64)
+	var gain := _label(benefit.replace(" · ", ": "), "Heading", 458, 190 + down, 386, 64)
 	gain.add_theme_font_size_override("font_size", 25)
 	gain.add_theme_color_override("font_color", Metal.AMBER)
 	_detail = detail
-	body = _label("", "BodyDark", 458, 275, 386, 105)
+	body = _label("", "BodyDark", 458, 266, 386, 114)
+	body.visible = not detail.is_empty()
 	button.text = "Continue"
 	panel.add_child(button)
-	button.position = Vector2(458, 398)
+	button.position = Vector2(458, 398 - down * 2)
 	button.size = Vector2(380, 53)
-	# The key that closes the card, on the button itself.
-	cap = PanelContainer.new()
-	key = Label.new()
-	cap.theme_type_variation = &"KeyCap"
-	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	key.theme_type_variation = &"HudKey"
-	key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	key.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	cap.add_child(key)
-	button.add_child(cap)
 	add_to_group(Keys.PROMPTS)
 	controls_changed()
 	button.pressed.connect(dismiss)
-	button.grab_focus()
+	Keys.focus(button)
 	opened = true
 	set_process(not reduced_motion)
 	_animate()
@@ -99,10 +88,6 @@ func warm(model: Node3D) -> void:
 
 ## The player took up the controller or moved a key.
 func controls_changed() -> void:
-	key.text = Keys.label(KEY_E)
-	cap.size = Vector2(maxf(30, 18 + key.text.length() * 12), 28)
-	cap.position = Vector2(button.size.x - cap.size.x - 34, (button.size.y - cap.size.y) * 0.5)
-	turn_hint.text = "D-pad to rotate" if Keys.pad_active else "Drag to rotate   ·   Arrow keys"
 	body.text = Keys.say(_detail)
 
 func _label(text: String, style: String, x: int, y: int, w: int, h: int) -> Label:
@@ -216,8 +201,8 @@ func _draw_dial() -> void:
 	for i in 4:
 		var angle := i * PI / 2 + clock * 0.14
 		halo.draw_arc(CENTER, 180, angle, angle + 1.36, 48, Color(Metal.TEAL_LIGHT, 0.54), 1.4, true)
-	halo.draw_line(Vector2(458, 193), Vector2(836, 193), Color(Metal.STEEL, 0.3))
-	halo.draw_line(Vector2(458, 193), Vector2(522, 193), Metal.AMBER, 2.0)
+	halo.draw_line(Vector2(458, _rule), Vector2(836, _rule), Color(Metal.STEEL, 0.3))
+	halo.draw_line(Vector2(458, _rule), Vector2(522, _rule), Metal.AMBER, 2.0)
 
 func _draw_burst() -> void:
 	var t := clock - IMPACT
@@ -232,9 +217,6 @@ func _draw_burst() -> void:
 		var reach := 137 + 48 * fmod(i * 0.732, 1.0)
 		var pos := CENTER + dir * (26 + reach * (1 - pow(1.0 - phase, 3))) + Vector2.DOWN * (64 * phase * phase)
 		var tint := Color(PALETTE[i % 4], minf(1.0, 2.2 * (1.0 - phase)))
-		# The line of advice under the dial stays free. The clam's card has none.
-		if turn_hint:
-			tint.a *= 1.0 - smoothstep(turn_hint.position.y - 34.0, turn_hint.position.y - 10.0, pos.y)
 		var half := dir.rotated(phase * 8) * (2.5 + absf(cos(phase * 9 + i)) * 5)
 		sparks.draw_line(pos - half, pos + half, tint, 3, true)
 

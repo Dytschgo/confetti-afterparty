@@ -20,7 +20,6 @@ const PITCH_PER_PX := 0.006
 const PITCH_MIN := -0.3
 const PITCH_MAX := 0.45
 const RESUME_SECONDS := 1.6
-const HINT_SECONDS := 2.6
 ## Enough for a sharp machine on a 4K screen, and a limit for the card.
 const SHARP := 1100.0
 const FOV := 30.0
@@ -47,8 +46,6 @@ var _press := false
 var _dragging := false
 var _press_at := Vector2.ZERO
 var _idle := RESUME_SECONDS
-var _hover := false
-var _hint := HINT_SECONDS
 var _font: Font
 var _key := ""
 var _star := false
@@ -69,13 +66,6 @@ func _init() -> void:
 	_view.size = Vector2i(180, 180)
 	add_child(_view)
 	_ok = _build()
-	mouse_entered.connect(_set_hover.bind(true))
-	mouse_exited.connect(_set_hover.bind(false))
-
-
-func _set_hover(on: bool) -> void:
-	_hover = on
-	queue_redraw()
 
 
 ## Fill the viewport before the rest of the page gets its first picture.
@@ -237,9 +227,6 @@ func _process(delta: float) -> void:
 		_pitch = move_toward(_pitch, 0.0, delta * 0.35) if _idle >= RESUME_SECONDS else _pitch
 	_pose()
 	_art.animate(delta, not reduced_motion, false)
-	if _hint > 0.0:
-		_hint = maxf(0.0, _hint - delta)
-		queue_redraw()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -257,14 +244,12 @@ func _gui_input(event: InputEvent) -> void:
 			_press = false
 			_dragging = false
 			_idle = 0.0
-			queue_redraw()
 			if not was_drag:
 				clicked.emit()
 		accept_event()
 	elif event is InputEventMouseMotion and _press:
 		if not _dragging and event.position.distance_to(_press_at) > DRAG_PX:
 			_dragging = true
-			_hint = 0.0
 		if _dragging:
 			_yaw = fmod(_yaw + event.relative.x * YAW_PER_PX, TAU)
 			_pitch = clampf(_pitch + event.relative.y * PITCH_PER_PX, PITCH_MIN, PITCH_MAX)
@@ -280,7 +265,6 @@ func _notification(what: int) -> void:
 		# "When visible" starts a picture late: one of stale memory, or of nothing.
 		_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
 	if what == NOTIFICATION_VISIBILITY_CHANGED and is_visible_in_tree():
-		_hint = HINT_SECONDS
 		_press = false
 		_dragging = false
 
@@ -307,18 +291,3 @@ func _draw() -> void:
 		var at := Vector2((size.x - w) * 0.5, 13.0)
 		draw_rect(Rect2(at.x - 8.0, 1.0, w + 16.0, 17.0), Color(0.06, 0.11, 0.13, 0.72))
 		draw_string(_font, at, caption, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color("f1b23c"))
-	var fade := 1.0 if _hover and not _dragging else clampf(_hint / 0.6, 0.0, 1.0)
-	if fade <= 0.0:
-		return
-	var text := "DRAG TO ROTATE"
-	var w2 := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-	# On the left: the next motor's button stands at the bottom right.
-	var base := Vector2(36.0, size.y - 8.0)
-	draw_rect(Rect2(base.x - 10.0, base.y - 12.0, w2 + 20.0, 16.0), Color(0.06, 0.11, 0.13, 0.55 * fade))
-	draw_string(_font, base, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(0.94, 0.89, 0.83, 0.85 * fade))
-	# Two small arcs either side read as "turn".
-	var mid := base.y - 4.0
-	for side in [-1.0, 1.0]:
-		var c := Vector2(base.x + w2 * 0.5 + side * (w2 * 0.5 + 16.0), mid)
-		draw_arc(c, 4.0, 0.3 if side > 0 else PI + 0.3, (0.3 if side > 0 else PI + 0.3) + PI * 1.3, 10,
-			Color(0.26, 0.82, 0.76, 0.85 * fade), 1.4, true)

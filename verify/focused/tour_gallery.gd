@@ -44,7 +44,7 @@ func _run() -> void:
 	t.check(not winter.contains_player(Vector2(12, 8.9)) and not winter.contains_player(Vector2(16.25, 0)),
 		"gallery footprint belongs only to Sunrise")
 	winter.free()
-	await create_timer(0.3).timeout
+	await Fixture.drain_audio(self, 0.3)
 	t.finish(self)
 
 func _legacy(path: String, version: int) -> bool:

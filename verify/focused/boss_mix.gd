@@ -1,10 +1,10 @@
 extends SceneTree
 ## Records the Proprietor's warnings and everything that covers them on two
-## separate buses, in five short scenes of the real fight. Real time, silent:
+## separate buses in short scenes of the real fight. Real time, silent:
 ##   <godot> --headless --audio-driver Dummy --path . --script res://verify/focused/boss_mix.gd -- --out=<dir>
 ## scripts/audio/boss_mix_report.py turns the recordings into levels.
 const BossScene = preload("res://game/factory/boss/boss_scene.gd")
-const SCENES := ["claw", "claw_struck", "ring", "gunfire", "dry", "reload"]
+const SCENES := ["claw", "claw_struck", "ring", "gunfire", "dry", "reload", "last_chime"]
 var b: BossScene
 var out := ""
 var tape: Array[AudioEffectRecord] = []
@@ -71,6 +71,13 @@ func _run() -> void:
 				b._phase = 2
 				b._iframes = 9.0
 				b.force_attack(&"overhead")
+			"last_chime":
+				b._phase = 2
+				b._iframes = 9.0
+				b._gun_form = true
+				b._trigger_held = true
+				await create_timer(0.48).timeout
+				b.force_attack(&"overhead", {"hold":0.44, "chime":true})
 			"gunfire":
 				b._gun_form = true
 				b._trigger_held = true

@@ -34,7 +34,7 @@ func _run() -> void:
 		await _cut_in_half()
 	if current_scene:
 		current_scene.free()
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)
 
 func _start_with(settings: Dictionary, where: String, kept: Dictionary) -> bool:

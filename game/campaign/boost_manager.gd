@@ -98,7 +98,8 @@ func tick(delta: float, active_play := true) -> void:
 	for id: StringName in _active:
 		var entry: Dictionary = _active[id]
 		entry.remaining = maxf(0.0, float(entry.remaining) - delta)
-		if entry.remaining <= 0.0:
+		# At 60 Hz, 30 seconds can leave 4e-13 seconds after the last tick.
+		if entry.remaining <= 1.0e-9:
 			ended.append(id)
 	for id in ended:
 		_active.erase(id)

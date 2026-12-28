@@ -132,14 +132,19 @@ func _last_cast(path: String, room: int) -> void:
 	elif room == Identity.FINAL:
 		skill = "prism_ricochet"
 	var j := _model()
-	j.kit.bag_offer = Callable()
-	j.kit.cash = 200000000
-	var gear := {"vacuum":1,"motor":9,"bag":11,"pull":5,skill:6}
-	for item in gear:
-		for level in gear[item]:
-			if not j.buy(item):
-				t.check(false, "fit "+item)
-				return
+	# Reproduce the preceding cleanups. Owning a room key alone does
+	# not unlock its motor, and Neon precedes Foundry and Orbital.
+	for prior: int in ROUTE:
+		if prior == room:
+			break
+		if prior < 2:
+			j.visited |= 1 << prior
+			j._select(prior)
+			var total: int = Identity.TOTALS[prior]
+			j.hotel.fields[prior].remove(PackedInt32Array(range(total)), total)
+			j.tick(0.25)
+		elif _stage(j, prior, Identity.TOTALS[prior]).is_empty():
+			return
 	var field := Journey.Field.new()
 	if not t.check(field.setup_hall(room-2,0,{},true,true), "lay out the last pickup in "+Identity.key(room)):
 		return
@@ -156,10 +161,26 @@ func _last_cast(path: String, room: int) -> void:
 	j.tick(0.25)
 	if not t.check(field.live_count > 0 and j.sync(field.snapshot()), "place the final pile at "+str(spot)):
 		return
+	j.kit.cash = 200000000
+	var gear := {"vacuum":1,"motor":mini(ROUTE.find(room) + 2, 9),"bag":11,"pull":5}
+	for item in gear:
+		while j.kit.level(item) < gear[item]:
+			if not j.buy(item):
+				t.check(false, "fit "+item+" in "+Identity.key(room))
+				return
+	# Train against the actual receipts once the staged campaign has a
+	# writable checkpoint. A full active and Find cost 22 points.
 	_slot(path, _staged(j), 1)
 	j = _open(path)
 	if not j:
 		return
+	var cash := j.kit.cash
+	if not t.check(j.skill_points() >= 22 and j.train_skill("find"),"earn Find for the last cast"):
+		return
+	for n in 6:
+		if not t.check(j.train_skill(skill) and j.kit.level(skill)==n+1 and j.kit.cash==cash, "train "+skill):
+			return
+	var held_before := j.kit.count
 	j.hotel.settings.volume = 0.0
 	j.hotel.settings.low_graphics = true
 	set_meta("journey_session",j)
@@ -205,7 +226,7 @@ func _last_cast(path: String, room: int) -> void:
 		_check_game_guide(hall,room)
 	hall.free()
 	var cold := _open(path)
-	t.check(cold and cold.current == room and cold.can_leave() and cold.kit.count == field.live_count
+	t.check(cold and cold.current == room and cold.can_leave() and cold.kit.count == held_before + field.live_count and cold.kit.level(skill)==6
 			and (room != Games.NEON or cold.tour.saved_field.get("arena_show",false))
 			and (room != Identity.FINAL or cold.tour.feats == Hall.Feats.NORTHERN_LIGHTS),
 			"exact sale bag, room clear and awards survive a cold open")
@@ -244,6 +265,10 @@ func _check_game_guide(hall: Hall, room: int) -> void:
 		hall._update_hud()
 		t.check(games._tracked==i and not hall.pages.arrow.visible and hall.link.prompt().begins_with("E  Play"),
 				"facing the playable cabinet gives E priority at site "+str(i))
+		if room == Games.ORBIT:
+			const Scope = preload("res://game/scale/activities/orbital_scope.gd")
+			t.check(Scope.TITLES[i] in hall.hud.objective_label.text,
+					"the tracker names the same game as the cabinet at site "+str(i))
 		hall.link.key(KEY_J)
 	t.check(not games.guiding() and j.current==room and j.kit.cash==cash and j.kit.count==bag and games._mask==0,
 			"end the route before locked games without changing progress or money")

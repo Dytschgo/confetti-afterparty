@@ -154,5 +154,5 @@ func _compare() -> void:
 			if low:
 				t.check(result.hash==hash,"preset-independent field")
 			hash = result.hash
-	await create_timer(0.5).timeout
+	await Fixture.drain_audio(self, 0.5)
 	t.finish(self)

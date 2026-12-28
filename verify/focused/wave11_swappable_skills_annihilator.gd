@@ -20,6 +20,30 @@ const Sounds = preload("res://game/sounds.gd")
 
 var t := Fixture.new("wave11-swappable-skills-annihilator")
 
+class Practice extends Journey:
+	func checkpoint(_snap: Dictionary = {}, _background := false, _urgent := false) -> bool:
+		return true
+
+func _training_profile() -> Practice:
+	var j := Practice.new()
+	j.collection = true
+	j.hotel = Journey.Ledger.new()
+	j.hotel.setup(4819,"")
+	j.kit = Kit.new(true)
+	j.tour.kit = j.kit
+	j.tour.upgrades = j.kit.levels
+	j.kit.cash = 100000
+	j.kit.buy("vacuum")
+	for room in Journey.Identity.ORDER:
+		j.clocks[room].commit(Journey.TOTALS[room])
+	j.rooms["2"] = {"gallery_mask":7}
+	var games = Journey.Activities
+	for room in games.DIRECT+games.PARTS.keys():
+		j.rooms[str(room)] = {games.field(room):games.ALL}
+	j.race_gold = true
+	t.check(j.train_skill("find"),"training profile unlocks Find")
+	return j
+
 func _initialize() -> void:
 	call_deferred("_run")
 
@@ -40,6 +64,7 @@ func _run() -> void:
 	await _test_shop_and_strip_ui()
 	await _test_skill_offers()
 	_test_cast_preparation()
+	await _test_interrupted_prefetch()
 	_test_shared_cast_rules()
 	await _test_shop_stage()
 	_test_assets()
@@ -239,6 +264,8 @@ func _test_relay_binding() -> void:
 	t.check(hall._shock_key() == KEY_Q and "Q repeats" in hall._relay_hint(), "standalone Tour keeps Q")
 	hall.journey = Journey.new()
 	hall.journey.kit = Kit.new(true)
+	t.check(not hall._afterglow_available() and "Link Typhoon" in hall._relay_hint(),"the ring never recommends manual Shockwave")
+	hall.journey.kit = Kit.new()
 	var kit := hall.journey.kit
 	kit.cash = 100000
 	t.check("Unlock Shockwave" in hall._relay_hint() and kit.buy("vacuum") and kit.buy("shock"), "relay explains the missing unlock")
@@ -263,13 +290,15 @@ func _test_relay_binding() -> void:
 	hall.free()
 
 func _test_supplies_and_annihilator_progression() -> void:
-	var k := Kit.new(true)
-	t.check(k.max_level("annihilator") == 6, "kit reports 6 annihilator stages")
-	t.check(k.price("annihilator") == 140, "stage 1 annihilator costs $140")
-	k.cash = 100000000
-	for stage in range(1, 7):
-		t.check(k.buy("annihilator") and k.level("annihilator") == stage,
-			"can buy annihilator stage %d" % stage)
+	var j := _training_profile()
+	var k := j.kit
+	t.check(k.max_level("annihilator")==6,"kit reports 6 annihilator stages")
+	t.check(k.price("annihilator")==-1 and not k.buy("annihilator"),"a rich player cannot buy a cash stage")
+	var cash := k.cash
+	for stage in range(1,7):
+		var sp := j.skill_points()
+		t.check(j.train_skill("annihilator") and k.level("annihilator")==stage and k.cash==cash and j.skill_points()==sp-stage,
+				"can train annihilator stage %d"%stage)
 	t.check(k.price("annihilator") == -1 and not k.buy("annihilator"), "annihilator maxes cleanly at stage 6")
 	t.check(absf(k.skill_radius("annihilator") - 9.8) < 0.01, "stage 6 radius is 9.8 m")
 	k.items["lens"] = true
@@ -567,43 +596,27 @@ func _test_boss_giga_ultras() -> void:
 	await process_frame
 
 func _test_shop_and_strip_ui() -> void:
-	var j := Journey.new()
-	j.collection = true
-	j.hotel = Journey.Ledger.new()
-	j.hotel.setup(4819, "")
-	j.kit = Kit.new(true)
-	j.tour.kit = j.kit
-	j.tour.upgrades = j.kit.levels
-	j.kit.cash = 100000
-	j.kit.buy("vacuum")
-	j.kit.buy("shock")
-	j.kit.buy("annihilator")
+	var j := _training_profile()
 	var shop := Shop.new()
 	root.add_child(shop)
 	await process_frame
 	shop.open_shop(j)
-	shop.find_child("AbilitiesTab", true, false).pressed.emit()
-	await process_frame
-	var row := shop.find_child("Buy_annihilator", true, false) as Button
-	t.check(row != null and row.visible, "Buy_annihilator row visible in Collection Abilities tab")
+	shop.find_child("SkillTreeTab", true, false).pressed.emit()
+	t.check(shop._tree.selected=="find" and shop._tree.nodes.size()==13,"Find opens the 13-node ring")
 	for id in Skills.plugin_ids():
-		t.check(shop._rows[id].is_visible_in_tree(), id+" is in the one Skills list")
-	var swapped := []
-	shop.skill_swapped.connect(func(slot_i: int, id: String): swapped.append([slot_i, id]))
-	# Equip annihilator onto Q (slot 0) via belt/kit and verify HUD strip reads it
-	t.check(j.kit.equip_skill(0, "annihilator") and j.kit.belt.equipped_id(0) == "annihilator",
-		"equipping annihilator into Q replaces shock cleanly")
-	shop.refresh()
-	row.grab_focus()
-	t.check(shop._name.text == "Annihilator" and shop.fact("annihilator").key == "Q" and row.get_node("Key").text == "Q",
-		"shop shows the actual skill bound to Q")
-	t.check(shop._rows.shock.get_node("Key").text == "C" and not shop._rows.overdrive.get_node("Key").visible,
-		"shop keycaps follow the equipped belt after a swap")
-	shop._equip[2].pressed.emit()
-	t.check(swapped == [[2, "annihilator"]] and j.kit.belt.equipped_id(2) == "annihilator" and row.get_node("Key").text == "X",
-		"the X button below the preview moves the skill to X")
-	shop._equip[0].pressed.emit()
-	t.check(j.kit.belt.equipped_id(0) == "annihilator", "and the Q button moves it back")
+		t.check(shop._tree.nodes[id].visible and not shop._rows.has(id),id+" appears in the skill tree only")
+	var changed := []
+	shop.kit_changed.connect(func(): changed.append(j.kit.belt.equipped_ids()))
+	for id in ["phantom_express","annihilator"]:
+		shop._tree.select(id,true)
+		shop._tree.train_button.pressed.emit()
+	t.check(shop.equip(0,"annihilator") and j.kit.belt.equipped_ids()==["annihilator","phantom_express",""],
+			"move Annihilator into Q and preserve the previous occupant")
+	t.check(shop._tree.slots[0].id=="annihilator" and shop._tree.slots[1].id=="phantom_express"
+			and shop._tree.slots[2].id=="","keycaps follow the equipped belt")
+	t.check(shop.equip(2,"annihilator") and changed.size()==4 and changed.back()==["","phantom_express","annihilator"],
+			"the X slot moves the skill and publishes exactly one change")
+	t.check(shop.equip(0,"annihilator") and j.kit.belt.equipped_id(0)=="annihilator","and Q moves it back")
 	var hud := HUD.new()
 	root.add_child(hud)
 	var strip := Strip.new()
@@ -614,66 +627,51 @@ func _test_shop_and_strip_ui() -> void:
 	var receipt := preload("res://ui/cast_receipt.gd").new()
 	hud.add_child(receipt)
 	receipt.show_cast(4, 4, Skills.display_name("phantom_express"))
-	t.check(receipt.caption.text == "PIECES · JUGGERNAUT EXPRESS", "pickup receipt credits the equipped skill")
+	t.check(receipt.caption.text == "PIECES", "the pickup receipt stays a number")
 	receipt.show_cast(1, 1)
-	t.check(receipt.caption.text == "PIECE · SHOCKWAVE", "the next default cast restores its singular receipt")
+	t.check(receipt.caption.text == "PIECE", "the next default cast restores its singular receipt")
 	shop.queue_free()
 	hud.queue_free()
 	await process_frame
 
 func _test_skill_offers() -> void:
-	var j := Journey.new()
-	j.collection = true
-	j.hotel = Journey.Ledger.new()
-	j.hotel.setup(4819, "")
-	j.kit = Kit.new(true)
-	j.tour.kit = j.kit
-	j.tour.upgrades = j.kit.levels
-	j.kit.cash = 900000000
-	j.kit.buy("vacuum")
+	var j := _training_profile()
 	var shop := Shop.new()
 	root.add_child(shop)
-	shop.purchase.connect(func(id: String):
-		j.kit.buy(id)
-		shop.refresh())
 	await process_frame
 	shop.open_shop(j)
-	shop.find_child("AbilitiesTab", true, false).pressed.emit()
-	for id: String in Belt.IDS:
-		shop._rows[id].grab_focus()
-		await process_frame
-		t.check(shop._name.text == shop.fact(id).title and not shop._equip[0].visible,
-				"%s shows itself and offers no key before it is owned" % id)
+	shop.open_tree("shock")
+	var tree = shop._tree
+	for id in Belt.Ring.PASSIVES:
+		tree.select(id,true)
+		t.check(tree.state(id)=="locked" and tree.train_button.disabled and not tree.detail.equip_button.visible,
+				"%s shows both parents without offering a key"%id)
 	for id in Skills.plugin_ids():
-		var row := shop._rows[id] as Button
+		var row: Button = tree.nodes[id]
 		var focused := root.gui_get_focus_owner()
 		var cash := j.kit.cash
 		var jobs := shop._preparing.size()
 		row.mouse_entered.emit()
 		row.mouse_exited.emit()
-		t.check(focused == root.gui_get_focus_owner() and j.kit.cash == cash and shop._preparing.size() == jobs,
-				"%s pointer pass preserves focus, wallet and preparation" % id)
-		row.grab_focus()
-		var first := Shop._secs(Skills.stage_cooldown(id,1))
-		var rest := func() -> String: return shop._stats[2].get_meta("plain")
-		t.check(shop._name.text == Skills.display_name(id) and rest.call() == first+" s" and "›" not in shop.fact(id).detail,
-				"%s shows only the initial figures before unlock" % id)
-		for stage in range(1, Skills.max_stage(id)+1):
-			var cost := j.kit.price(id)
-			row.pressed.emit()
-			var nameplate := "%s · Stage %d" % [Skills.display_name(id), stage]
-			var line := shop._receipt
-			t.check(line.visible and line.text == nameplate+"  −"+Shop.P.money(cost) and line.accessibility_name == line.text
-					and shop._width(line) <= line.size.x, "%s receipt identifies the stage and actual charge" % nameplate)
-			var current := Shop._secs(Skills.stage_cooldown(id,stage))
-			var ready: bool = shop._badge.text == "Stage %d" % stage and shop._equip[0].visible
+		t.check(focused==root.gui_get_focus_owner() and j.kit.cash==cash and shop._preparing.size()==jobs,
+				"%s pointer pass preserves focus, wallet and preparation"%id)
+		tree.select(id,true)
+		t.check(tree.detail._title.text==Skills.display_name(id) and tree.state(id)=="ready"
+				and not tree.detail.equip_button.visible,"%s previews the first stage before unlock"%id)
+		for stage in range(1,Skills.max_stage(id)+1):
+			var sp := j.skill_points()
+			var label := "%s · Stage %d"%[Skills.display_name(id),stage]
+			t.check(tree.node(id).cost==stage and ("%d SP"%stage) in tree.train_button.text,label+" quotes the upcoming cost")
+			tree.train_button.pressed.emit()
+			var node: Dictionary = tree.node(id)
+			t.check(j.kit.cash==cash and j.skill_points()==sp-stage and j.kit.level(id)==stage and node.rank==stage
+					and tree.detail.equip_button.visible,label+" applies exactly the quoted SP cost")
+			var ready: bool = node.cooldown==Skills.stage_cooldown(id,stage)
 			if stage < Skills.max_stage(id):
-				var following := Shop._secs(Skills.stage_cooldown(id,stage+1))
-				ready = (ready and rest.call() == (current+" › "+following+" s" if current != following else current+" s")
-						and current+" to "+following+" seconds cooldown" in row.accessibility_name)
+				ready = ready and node.next.ends_with("%d s"%int(Skills.stage_cooldown(id,stage+1))) and not tree.train_button.disabled
 			else:
-				ready = ready and rest.call() == current+" s" and not shop._peek.visible and shop._buy.disabled
-			t.check(ready, "%s shows its stage and compares cooldowns: %s" % [nameplate, rest.call()])
+				ready = ready and tree.state(id)=="maxed" and tree.train_button.disabled
+			t.check(ready,label+" retains stage and cooldown")
 	t.check(Skills.swarm_caption("typhoon_drones",1) == "Typhoon Servitors · Bellhop Scout · 1 drone deployed"
 			and Skills.swarm_caption("typhoon_drones",6).ends_with("6 drones deployed"),
 			"both venues announce the deployed fleet with the correct count")
@@ -714,13 +712,27 @@ func _test_cast_preparation() -> void:
 			"an idle shop retires the last preparation after its material pass")
 	shop.free()
 
+func _test_interrupted_prefetch() -> void:
+	# The loader may finish between the last shop frame and tree_exiting.
+	var path: String = Skills.CAST_MODELS.typhoon_drones
+	if not t.check(Skills.read_aside(self,path,"PackedScene"),"a final model can start loading before quit"):
+		return
+	var start := Time.get_ticks_msec()
+	while Skills.reading() and Time.get_ticks_msec()-start<5000:
+		await process_frame
+	t.check(ResourceLoader.load_threaded_get_status(path)==ResourceLoader.THREAD_LOAD_LOADED,
+			"the pending model is ready but has not been collected by the shop")
+	Skills._stop_reading()
+	t.check(ResourceLoader.load_threaded_get_status(path)==ResourceLoader.THREAD_LOAD_INVALID_RESOURCE,
+			"shutdown collects a completed request even if the shop has gone away")
+
 ## Hotel, Tour and Valley all speak through SkillCast.
 func _test_shared_cast_rules() -> void:
 	const Cast = preload("res://game/campaign/skills/skill_cast.gd")
 	var kit := Kit.new(true)
 	kit.cash = 100000
 	t.check(Cast.refusal(kit,"annihilator",false) == "Annihilator   ·   Unlock in Supplies", "an unowned skill says where to get it")
-	kit.buy("annihilator")
+	t.check(kit.belt.train("find") and kit.belt.train("annihilator"),"train the shared cast fixture")
 	t.check(Cast.refusal(kit,"annihilator",false).is_empty(), "an owned, rested skill may fire")
 	t.check(Cast.refusal(kit,"annihilator",true) == Cast.BAG_FULL and Cast.miss({"reason":"Bag full"}) == Cast.BAG_FULL,
 			"a full bag has one message everywhere")

@@ -128,7 +128,6 @@ func _check_motor_focus(s: Sounds, motor: AudioStreamPlayer) -> void:
 
 func _finish(s: Sounds) -> void:
 	s.queue_free()
-	# Allow the Dummy mixer to release queued one-shots before quit.
 	await process_frame
-	await create_timer(0.40).timeout
+	await Sounds.drain(self)
 	t.finish(self)

@@ -44,7 +44,7 @@ func _run() -> void:
 	g.sound.stop_all()
 	g.queue_free()
 	await process_frame
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)
 
 func _legacy_card(reward: String) -> void:

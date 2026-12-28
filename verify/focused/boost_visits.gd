@@ -21,7 +21,7 @@ func _excursions() -> void:
 	if current_scene:
 		current_scene.queue_free()
 	await process_frame
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)
 
 func _frames(n: int) -> void:
@@ -87,20 +87,18 @@ func _visit(stage: int) -> void:
 			g.eye.position = Vector3(0,1.64,8.3)
 			await _tap(KEY_V)
 	var bar = g.pages.bar
-	var chip = g.hud.lane_label
+	var chip = g.hud.boost_hud
 	if stage in [0,5]:
-		var paused_text := "Easy Empty · 4s paused"
-		t.check(chip.is_visible_in_tree() and chip.text==paused_text,label+" on entry: "+chip.text)
-		t.check(g.hud.lane_panel.get_combined_minimum_size().x<=250,label+" paused chip within shelf "+str(g.hud.lane_panel.get_combined_minimum_size().x))
+		t.check(chip.own.get("said","")=="Paused",label+" on entry: "+str(chip.own))
 		var prior: float = j.kit.transfer_left
 		await _tap(KEY_ESCAPE)
 		_frames(10)
 		t.check(not g.playing and not chip.is_visible_in_tree(),label+" pause hides the chip")
 		await _tap(KEY_ESCAPE)
-		t.check(g.playing and chip.is_visible_in_tree() and chip.text==paused_text
+		t.check(g.playing and chip.own.get("said","")=="Paused"
 				and j.kit.transfer_left==prior,label+" Resume shows reserved time")
 	elif stage==7:
-		t.check(not chip.is_visible_in_tree(),"maintenance keeps the service prompt")
+		t.check(chip.own.is_empty(),"maintenance keeps the service prompt")
 	var marker := "X 4s paused"
 	t.check(marker in bar.accessibility_name and ("C 4s paused" in bar.accessibility_name)==(stage!=8),label+" immediate pause "+bar.accessibility_name)
 	_frames(60)
@@ -113,9 +111,9 @@ func _visit(stage: int) -> void:
 	t.check(is_equal_approx(belt.slot("overdrive").active_seconds,expected_c) and is_equal_approx(belt.slot("magnet").active_seconds,expected_x),label+" only usable active time spent")
 	t.check(is_equal_approx(j.kit.transfer_left,expected_c),label+" Easy Empty spends only available time")
 	if stage in [0,5]:
-		t.check(chip.text=="Easy Empty · 4s paused",label+" still held")
+		t.check(chip.own.get("said","")=="Paused",label+" still held")
 	elif stage==8:
-		t.check(chip.text=="Easy Empty   +50%   ·   3 s","mounted intake keeps spending")
+		t.check(chip.own.said=="" and ceili(chip.own.remaining)==3,"mounted intake keeps spending")
 	match stage:
 		0: _step(KEY_A)
 		5:
@@ -125,7 +123,7 @@ func _visit(stage: int) -> void:
 		8: await _tap(KEY_V)
 	t.check(not "paused" in bar.accessibility_name,label+" immediate return feedback")
 	if stage in [0,5]:
-		t.check(chip.is_visible_in_tree() and chip.text=="Easy Empty   +50%   ·   4 s",label+" leaving resumes chip immediately")
+		t.check(chip.own.get("said","x")=="" and ceili(chip.own.remaining)==4,label+" leaving resumes chip immediately")
 	_frames(15)
 	t.check(not (g._in_gallery() or g._inside_service() or g._on_ice() or g.ride.mounted)
 			and is_equal_approx(belt.slot("magnet").active_seconds,expected_x-0.25)

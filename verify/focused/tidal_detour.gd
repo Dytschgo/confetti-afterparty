@@ -18,10 +18,12 @@ func _run() -> void:
 
 func _shortcut(room: int) -> bool:
 	menu.open_pause(j)
-	var b := menu.get_button("ReturnAwayButton")
+	var row := menu.get_button("OtherRoomsButton")
 	if room == 0:
-		return b == null
-	return b != null and not b.disabled and b.text.contains(j.title(room)) and j.can_travel(room)
+		return row == null
+	menu.open_places(j)
+	var b := menu.get_button("Visit%d" % room)
+	return row != null and b != null and not b.disabled and b.accessibility_name.contains(j.title(room)) and j.can_travel(room)
 
 func _detour() -> bool:
 	if not _open() or not j.begin() or not t.check(_shortcut(0), "no destination on a fresh profile"):

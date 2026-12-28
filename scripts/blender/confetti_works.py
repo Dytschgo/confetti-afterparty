@@ -1,5 +1,6 @@
 """Confetti Works hero models. Run with Blender 5.3 --background --factory-startup --python.
 Coordinates are Godot metres, Y up. Named mesh origins are gameplay pivots.
+For a targeted export append e.g. -- valley_detonator dynamite_trunk.
 """
 import sys
 import re
@@ -8,7 +9,7 @@ from math import cos, sin, pi, tau, sqrt, exp
 from pathlib import Path
 
 import bpy
-from mathutils import Vector as V
+from mathutils import Matrix, Vector as V
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -163,7 +164,7 @@ def solid(name, points, depth, mat, edge=0):
     return obj
 
 
-def sun(center, radius, ornate=True):
+def sun(center, radius, ornate=True, *, miniature=False):
     def at(x, y, z):
         return V(center) + V((x, y, z)) * radius
 
@@ -178,10 +179,12 @@ def sun(center, radius, ornate=True):
                    [(0, 1, 3), (1, 2, 3), (2, 0, 3), (1, 0, 4), (2, 1, 4), (0, 2, 4)], brass)
         obj.data.materials.append(gold if i % 2 == 0 else bronze)
         obj.data.polygons[1].material_index = 1
-        bevel(obj, radius * .012)
-    cylinder("Bezel", center, Z, radius, .23 * radius, bronze, 64)
+        if not miniature:
+            bevel(obj, radius * .012)
+    rim_sides = 32 if miniature else 64
+    cylinder("Bezel", center, Z, radius, .23 * radius, bronze, rim_sides)
     for r, z, w, mat in [(.99, .10, .044, brass), (.934, .14, .026, gold), (.90, .13, .018, bronze)]:
-        tube_ring("Milled border", at(0, 0, z), Z, radius * r, radius * w, mat, 64)
+        tube_ring("Milled border", at(0, 0, z), Z, radius * r, radius * w, mat, rim_sides)
     if ornate:
         for i in range(48):
             a = tau * (i + .5) / 48
@@ -205,7 +208,7 @@ def sun(center, radius, ornate=True):
                 + .054 * dome(.12, -.07, .057, .06))
 
     verts, faces = [at(0, 0, relief(0, 0))], []
-    rows, cols = (38, 96) if ornate else (20, 56)
+    rows, cols = (16, 40) if miniature else (38, 96) if ornate else (20, 56)
     for j in range(rows):
         for i in range(cols):
             a, r = tau * i / cols, .925 * (j + 1) / rows
@@ -216,7 +219,9 @@ def sun(center, radius, ornate=True):
     mesh("Smiling relief", verts, faces, brass, True)
 
     def trace(xs, fn, thickness, mat):
-        pipe([at(x, fn(x), relief(x, fn(x)) + .009) for x in xs], thickness * radius, mat)
+        samples = xs[::2] if miniature else xs
+        pipe([at(x, fn(x), relief(x, fn(x)) + .009) for x in samples], thickness * radius, mat,
+             6 if miniature else 8)
 
     for sign in SIDES:
         xs = [sign * (.17 + .39 * j / 16) for j in range(17)]
@@ -234,6 +239,41 @@ def emblem():
     finish("SolarCrest")
 
 
+def trunk_latch():
+    # A hinged brass hasp sits over the darker iron plate between the panels.
+    shield = [(0,-.35),(.23,-.22),(.28,.036),(.233,.224),(-.233,.224),(-.28,.036),(-.23,-.22)]
+    for scale, z, depth, paint in [(1.14,.865,.08,iron), (1,.927,.08,gold), (.85,.973,.032,bronze)]:
+        solid("Hasp", [(x*scale,.925+y*scale,z) for x,y in shield], depth, paint, .013)
+    for i in (-1, 0, 1):
+        cylinder("Lock hinge", (i*.172,1.145,.975), X, .065, .165, brass if i else gold, 12)
+    cylinder("Escutcheon", (0,.902,.993), Z, .161, .032, brass, 28)
+    tube_ring("Lock lip", (0,.902,1.012), Z, .149, .013, gold, 28)
+    cylinder("Keyhole", (0,.944,1.014), Z, .06, .021, ink, 24, False)
+    solid("Slot", [(-.052,.808,1.015),(.052,.808,1.015),(.017,.932,1.015),(-.017,.932,1.015)], .013, ink)
+    for x,y in [(-.183,1.012),(.183,1.012),(0,.708)]:
+        oval((x,y,.998), (.024,.024,.015), gold, 8)
+
+
+def padded_lining(velvet):
+    # Diamond quilting between the velvet welt and the cast sun. The upper
+    # edge of each column follows the curve of the lid.
+    points, faces = [], []
+    for j in range(25):
+        t = j/24
+        for i in range(49):
+            x = (i/24-1)*1.249
+            y = 1.26+t*(1.208+.344*sqrt(1-(x/1.269)**2))
+            height = abs(sin((i+j)*pi/8)*sin((i-j)*pi/8))
+            points.append((x,y,-.647+.06*height))
+            k = j*49+i
+            if i and j:
+                faces.append((k-50,k-49,k,k-1))
+            if i%4 == j%4 == 0 and (i+j)%8 == 0 and 0 < i < 48 and 0 < j < 24 and abs(x) > .56:
+                oval((x,y,-.634), (.024,.024,.021), gold, 8)
+    mesh("Quilted velvet", points, faces, velvet, True)
+    pipe([points[0], *points[-49:], points[48]], .021, gold)
+
+
 def trunk():
     velvet = material("Tufted velvet", "650b26", 0, .79)
     box("Chest", (0, .61, 0), (2.73, 1.19, 1.65), red, .09)
@@ -243,7 +283,8 @@ def trunk():
     for x in (-1.295, -.81, .81, 1.295):
         box("Corner band", (x, .64, 0), (.133, 1.19, 1.71), brass, .023)
         for y in (.16, .34, .88, 1.12):
-            oval((x, y, .865), (.047, .047, .029), iron, 10)
+            oval((x, y, .865), (.047, .047, .029), iron, 8)
+        box("Strap inlay", (x,.61,.858), (.026,.385,.012), gold, 0)
     for s in SIDES:
         for z in (-.79, .79):
             box("Foot", (s * 1.25, .16, z), (.32, .32, .2), brass, .056)
@@ -251,23 +292,29 @@ def trunk():
               (1.54*s, .5, .24), (1.51*s, .78, .32), (1.36*s, .8, .32)], .047, gold)
         for z in (-.32, .32):
             cylinder("Handle mount", (s*1.385, .8, z), X, .12, .083, bronze)
-    box("Lock", (0, .95, .89), (.58, .54, .135), gold, .06)
-    box("Escutcheon", (0, .95, .96), (.44, .41, .07), brass, .033)
-    cylinder("Keyhole", (0, 1, 1), Z, .071, .02, ink)
-    box("Slot", (0, .92, 1), (.065, .16, .02), ink, .008)
+        # Embossed diamonds on the narrow outer boards and stepped lines
+        # that lead from the lock out to the straps.
+        x = s*1.053
+        for dx, dy, z, paint in [(.15,.36,.836,bronze),(.119,.293,.852,gold),(.082,.19,.866,red)]:
+            solid("Lozenge", [(x+u,.648+v,z) for u,v in [(0,-dy),(dx,0),(0,dy),(-dx,0)]], .024, paint, .005)
+        oval((x,.648,.887), (.039,.039,.021), gold, 8)
+        for i in range(3):
+            box("Pinstripe", (s*(.50-.031*i),.396+.067*i,.832), (.411-.062*i,.024,.023), gold, .006)
+        pipe([(s*.343,.733,.836), (s*.537,.733,.836), (s*.677,.873,.836),
+              (s*.677,1.053,.836), (s*.359,1.053,.836)], .016, gold, 6)
+    trunk_latch()
     for i in range(11):
-        oval(((i-5)*.23, 1.24, 0), (.145, .091, .75), velvet)
-    for i in range(-6, 7):
-        oval((.191*i, .61, .825), (.034, .033, .021), gold, 8)
+        oval(((i-5)*.23, 1.24, 0), (.145, .091, .75), velvet, 12)
     for inset, z, depth, mat in [(0, -.91, .32, brass), (.075, -.74, .091, gold), (.13, -.68, .06, velvet)]:
         w = 1.4 - inset
         lid = [(-w, 1.2, z), (w, 1.2, z)]
         lid += [(w*cos(i*pi/28), 2.48+(.49-inset)*sin(i*pi/28), z) for i in range(29)]
         solid("Vaulted lid", lid, depth, mat, .024)
+    padded_lining(velvet)
     for i in range(-6, 7):
         x = .185*i
         oval((x, 2.48+.43*sqrt(1-(x/1.32)**2), -.677), [.032]*3, bronze, 10)
-    sun((0, 2.04, -.609), .478, False)
+    sun((0, 2.04, -.582), .478, False)
     finish("TreasureChest")
 
     glow = material("Scarlet glow", "ff112b", .16, .25, 1.35)
@@ -275,14 +322,23 @@ def trunk():
     for i in range(6):
         q = pivot + .219 * V((cos(i*tau/6), 0, sin(i*tau/6)))
         cylinder("Scarlet paper", q, Y, .112, .85, glow)
-        cylinder("Cap", q + Y*.427, Y, .094, .024, red)
+        cylinder("Cap", q + Y*.427, Y, .094, .024, red, 16)
+        for s in SIDES:
+            cylinder("Wrapper seam", q + Y*(s*.384), Y, .114, .026, red, 16, False)
     for y in (-.24, .24):
         cylinder("Binding", pivot + Y*y, Y, .337, .092, bronze, 36)
         tube_ring("Braid", pivot + Y*y, Y, .337, .021, gold)
-    cylinder("Seal", pivot + Z*.32, Z, .16, .053, gold)
+    cylinder("Seal", pivot + Z*.32, Z, .179, .053, gold, 32)
+    cylinder("Wax", pivot + Z*.35, Z, .153, .021, red, 28)
+    # A folded eight-point spark on the pickup matches the lit fuse.
     for i in range(8):
         a = i*tau/8
-        beam("Flash", pivot + Z*.357, pivot + Z*.357 + .14*V((cos(a), sin(a), 0)), .04, .02, lamp)
+        d = V((cos(a), sin(a), 0))
+        side = Z.cross(d)
+        root = pivot + Z*.364
+        mesh("Spark", [root, root+d*.06-side*.03, root+d*(.14 if i%2 == 0 else .107),
+                       root+d*.06+side*.03, root+Z*.038],
+             [(0,1,4),(1,2,4),(2,3,4),(3,0,4)], lamp)
     pipe([pivot + V((.26*t*t, .415+.225*sin(t*2.05), 0)) for t in [j/12 for j in range(13)]], .033, ink)
     oval(pivot + V((.26, .614, 0)), [.066]*3, lamp)
     finish("Pickup", pivot)
@@ -373,85 +429,6 @@ def collector():
         cylinder("End cap", pivot+X*s*1.55, X,.261,.113,brass)
         cylinder("Bearing", pivot+X*s*1.605, X,.113,.105,gold)
     finish("SweeperRoller", pivot)
-
-
-def glove():
-    kid = material("Buttercream leather", "ffdda5", .02, .56)
-    cuff = material("Ivory cuff", "fff2d1", .03, .47)
-    cloth = material("Kingfisher wool", "075579", .04, .68)
-    piping = material("Silk braid", "16a19e", .15, .39)
-    # Fingers curl toward the player around the arched grip.
-    oval((.014,.145,.034), (.048,.023,.031), kid, 24)
-    for i in range(4):
-        x = -.024 + .016*i
-        y = .124 - .011*(x/.03)**2
-        finger = [(x+.008,.147,.031), (x,.145,.048), (x-.003,y+.014,.059),
-                  (x-.003,y-.001,.062), (x,y-.012,.052)]
-        pipe(finger,.0098,kid,12)
-        oval(finger[-1],(.0097,.01,.01),kid)
-        oval(finger[1],(.011,.011,.012),cuff)
-    pipe([(.048,.139,.042),(.04,.126,.054),(.024,.119,.062),(.011,.119,.061)],.012,kid,14)
-    oval((.011,.119,.061),(.012,.012,.012),kid)
-    wrist = V((.046,.142,.033))
-    axis = V((.83,-.39,.42)).normalized()
-    lathe("Gauntlet",wrist,axis,[(.019,-.02),(.032,-.012),(.03,.015),(.035,.033),
-                                  (.033,.046),(.018,.046)],kid)
-    lathe("Tailored sleeve",wrist,axis,[(.021,.031),(.045,.032),(.043,.063),(.039,.074),
-                                       (.044,.1),(.058,.48),(.02,.48)],cloth)
-    for d,r,w,m in [(.014,.031,.002,cuff),(.026,.033,.005,cuff),(.035,.044,.003,brass),
-                    (.046,.044,.002,piping),(.061,.043,.003,piping),(.083,.042,.003,cloth)]:
-        tube_ring("Contrast cuff",wrist+axis*d,axis,r,w,m)
-    for i in range(3):
-        oval(wrist+axis*(.052+.016*i)+Z*.039-Y*.006,[.005]*3,gold)
-
-
-def vacuum():
-    lacquer = material("Obsidian enamel", "232336", .29,.22)
-    trim = material("Champagne", "ffcc83", .51,.22,.08)
-    box("Canister", (0,0,0), (.184,.145,.209), lacquer,.044)
-    for y in (-.058,-.022,.048):
-        box("Binding", (0,y,0), (.189,.009,.214), trim,.004)
-    box("Motor lid", (0,.053,0), (.176,.059,.202), lacquer,.027)
-    pipe([(.048*cos(j*pi/18), .072+.052*sin(j*pi/18), .041) for j in range(19)], .011, rubber,12)
-    for s in SIDES:
-        cylinder("Handle seat", (s*.048,.08,.041), Y, .016,.014, trim)
-        hub = V((s*.089,-.065,.044))
-        cylinder("Roller", hub, X, .046,.037, rubber,32)
-        cylinder("Wheel disc", hub, X, .033,.041, iron,28)
-        tube_ring("Wheel trim", hub + X*s*.021, X, .031,.0026,trim)
-        cylinder("Axle", hub, X,.011,.046, trim)
-        p = V((s*.096,.017,-.044))
-        cylinder("Turbine", p, X, .031,.012, rubber,32)
-        tube_ring("Turbine rim", p+X*s*.006, X, .031,.0034, trim)
-        for j in range(9):
-            a = j*tau/9
-            for center, r in [(p+X*s*.007,.028),(hub+X*s*.022,.028)]:
-                pipe([center+V((0,sin(a+t*.65),cos(a+t*.65)))*t*r for t in (.19,.62,1)], .0019, trim,6)
-        cylinder("Pin", p, X, .008,.022,brass)
-        for i in range(3):
-            box("Speed line", (s*.094,.016+(i-1)*.012,.021), (.005,.005,.067-i*.01),trim,.002)
-            box("Cooling fin", (s*.091,.06+.01*i,-.05), (.009,.006,.073),brass,.0025)
-    for y,w,h in [(.013,.121,.055),(-.042,.085,.032)]:
-        box("Fascia", (0,y,.104), (w,h,.011),trim,.005)
-        box("Intake", (0,y,.109), (w-.011,h-.011,.009), rubber,.003)
-        for i in range(-3,4):
-            box("Louvre", (i*w*.109,y,.115), (.005,h*.56,.004), gold,.0017)
-    for j in range(-1,2):
-        oval((j*.013,-.021,.109), [.003]*3, lamp,10)
-    bend = V((0,.073,-.108))
-    hose = [bend + .076*V((0,sin(i*pi/40),cos(i*pi/40))) for i in range(21)]
-    pipe(hose, .0205,rubber,16)
-    for i,p in enumerate(hose):
-        a = i*pi/40
-        tube_ring("Corrugation", p, (0,cos(a),-sin(a)), .021,.0033,trim if i in (1,19) else lacquer,20)
-    tip = V((0,.149,-.185))
-    lathe("Bell", tip, Z, [(.018,0),(.044,0),(.043,.009),(.031,.034),(.026,.073),
-                            (.017,.073),(.025,.03),(.036,.007)], brass,40)
-    for r,z in [(.045,.004),(.029,.046),(.028,.068)]:
-        tube_ring("Ferrule", tip+Z*z, Z,r,.003,trim)
-    cylinder("Throat", tip+Z*.002,Z,.038,.004, rubber)
-    glove()
-    finish("Canister")
 
 
 def loft(pink, frame):
@@ -1599,23 +1576,111 @@ def rear_bay():
                 box("Post band",(s*12,y,z),(1.13,.22,1.09),brass,.036)
 
 
+def strike_plate():
+    # Recessed enamel annulus under the sliding handle. The short rays are
+    # flush inlays so the grips clear the plate even at the end of the stroke.
+    lathe("Enamel dial", (0, 1.125, 0), Y,
+          [(.45, -.008), (.821, -.008), (.812, .013), (.45, .013)], iron, 56)
+    for r, width, paint in [(.814, .019, brass), (.765, .009, gold), (.476, .018, gold)]:
+        tube_ring("Dial wire", (0, 1.137, 0), Y, r, width, paint, 48, 5)
+    for i in range(32):
+        d = V((sin(tau*i/32), 0, cos(tau*i/32)))
+        across = Y.cross(d)
+        base = Y*1.142
+        w = .042 if i%2 == 0 else .021
+        tip = .736 if i%2 == 0 else .634
+        points = [base+d*.512-across*w, base+d*tip, base+d*.512+across*w,
+                  base+d*.563+Y*.009]
+        mesh("Ray", points, [(0, 1, 3), (1, 2, 3), (2, 0, 3)], gold if i%2 == 0 else brass)
+    cylinder("Piston guide", (0, 1.318, 0), Y, .265, .036, iron, 32)
+    tube_ring("Gland", (0, 1.331, 0), Y, .179, .016, gold, 32)
+    for i in range(8):
+        d = V((sin(tau*i/8), 0, cos(tau*i/8)))
+        cylinder("Hex nut", d*.399+Y*1.251, Y, .03, .038, gold, 6, False)
+
+
+def circuit_panel():
+    # Bend a dark enamel escutcheon around the drum behind the four live
+    # lenses. The outer pair need deeper seats on the curved wall.
+    def at(angle, radius, height):
+        return V((radius*sin(angle), height, radius*cos(angle)))
+
+    rows = []
+    for i in range(33):
+        angle = .965*(i/16-1)
+        half = .244-.102*(abs(i-16)/16)**12
+        rows.append([at(angle, .875, .68+sign*half) for sign in SIDES])
+    mesh("Instrument panel", [p for row in rows for p in row],
+         [(i, i+2, i+3, i+1) for i in range(0, 64, 2)], iron, True)
+    for side in (0, -1):
+        pipe([row[side] for row in rows], .017, gold, 6)
+        pipe(rows[side], .017, gold, 6)
+    for i in range(4):
+        x = (i-1.5)*.335
+        z = sqrt(.86**2-x*x)
+        cylinder("Socket", (x, .68, z-.048), Z, .164, .266, bronze, 28)
+        tube_ring("Jewel bevel", (x, .68, z+.087), Z, .144, .022, gold, 28)
+        tube_ring("Gasket", (x, .68, z+.103), Z, .122, .012, ink, 24)
+        angle = (i-1.5)*.407
+        pipe([at(angle, r, y) for r, y in [(.86,.47), (.875,.407), (.934,.36), (.94,.307)]],
+             .026, brass)
+
+
+def fight_register():
+    """A three-place ticket validator between the two trays at the tonic stand.
+    Faces point towards the avenue. The glass takes the player's belt icons.
+    """
+    box("Pedestal", (0, .028, 0), (.752, .056, .315), bronze, .022)
+    box("Foot", (0, .055, 0), (.738, .026, .295), gold, .012)
+    box("Cabinet", (0, .184, -.021), (.716, .263, .204), iron, .038)
+    box("Enamel", (0, .193, .078), (.702, .239, .052), teal, .019)
+    for side in SIDES:
+        for x in (.347, .321):
+            cylinder("Fluting", (side*x, .181, .096), Y, .009, .229, brass, 10)
+        for y in (.075, .307):
+            cylinder("Rail", (side*.176, y, .095), X, .009, .355, gold, 10)
+        for z in (-.082, -.046, -.01):
+            cylinder("Runner", (side*.214, .316, z), X, .005, .197, brass, 8)
+    # The central medallion sits higher, under a sunburst crown.
+    for i in range(-1, 2):
+        at = V((.219*i, .192 if i else .221, .115))
+        cylinder("Escutcheon", at, Z, .112, .036, bronze, 24)
+        cylinder("Glass", at + Z*.021, Z, .099, .009, ink, 28)
+        tube_ring("Bezel", at + Z*.020, Z, .103, .009, gold, 32, 6)
+        tube_ring("Edge", at + Z*.026, Z, .089, .003, brass, 28, 4)
+        for sign in SIDES:
+            cylinder("Fastener", at + Z*.024 + Y*.103*sign, Z, .0075, .015, gold, 8, False)
+        for n in range(5):
+            x = at.x + (n-2)*.021
+            box("Reading teeth", (x, .078, .125), (.013, .011, .024), gold, .002)
+    for i in range(-3, 4):
+        p = V((sin(i*.23), cos(i*.23), 0))
+        base = V((0, .221, .077))
+        beam("Sunray", base + p*.08, base + p*(.146 if i%2 == 0 else .132), .012, .014, brass)
+    finish("FightRegister")
+
+
 def detonator():
     # Stepped brass base, four independent jewel lights and a sliding T-handle.
     for y,r,h,m in [(.065,1.17,.13,iron),(.16,1.08,.08,gold),(.25,.99,.13,bronze),
                     (.63,.86,.69,red),(.98,.95,.11,brass),(1.08,.9,.09,gold),
                     (1.17,.46,.16,iron),(1.28,.36,.08,brass)]:
-        cylinder("Pedestal",(0,y,0),Y,r,h,m,32)
+        cylinder("Pedestal",(0,y,0),Y,r,h,m,48 if r > .8 else 32)
+    strike_plate()
+    circuit_panel()
     for i in range(24):
         d = V((sin(i*pi/12),0,cos(i*pi/12)))
         oval(d*.999+Y*.211,[.036]*3,gold,8)
-        if abs(d.x) > .75 or d.z < 0:
+        if abs(d.x) > .85 or (d.z < 0 and abs(d.x) > .4):
             pipe([d*.86+Y*.31,d*.86+Y*.95],.036,brass)
-    for i in range(4):
-        x = (i-1.5)*.335
-        z = sqrt(.86**2-x*x)
-        cylinder("Socket",(x,.68,z),Z,.164,.17,iron)
-        tube_ring("Jewel bevel",(x,.68,z+.087),Z,.144,.022,gold,24)
-    sun((0,.67,-.86),.22,False)
+    # The relief faces +Z. Resolve the bezel's local rotation before turning
+    # the entire casting to face the rear of the drum, clear of the fluting.
+    before = set(bpy.context.scene.objects)
+    sun((0,.64,.866),.198,False,miniature=True)
+    bpy.context.view_layer.update()
+    rear = Matrix.Rotation(pi, 4, 'Z')
+    for part in set(bpy.context.scene.objects)-before:
+        part.matrix_world = rear @ part.matrix_world
     finish("MasterPedestal")
     for i in range(4):
         x = (i-1.5)*.335
@@ -1625,44 +1690,22 @@ def detonator():
         jewel.name = "Circuit"+str(i)
         jewel["finished"] = True
     cylinder("Ram",(0,1.49,0),Y,.134,.81,chrome)
-    cylinder("Collar",(0,1.87,0),Y,.194,.16,brass)
+    cylinder("Collar",(0,1.857,0),Y,.178,.09,brass,28)
     cylinder("Handle",(0,1.976,0),X,.112,1.61,bronze)
+    # Raised palm block. Its twin chevrons echo the downward stroke.
+    box("Palm rest", (0,1.988,0), (.46,.292,.32), brass, .056)
+    for s in SIDES:
+        box("Inset", (0,1.988,s*.158), (.372,.231,.025), red, .012)
+        for y in (1.955, 2.034):
+            for flank in SIDES:
+                beam("Press", (flank*.111,y+.027,s*.176), (0,y-.027,s*.176), .032, .024, gold)
+        tube_ring("Stroke mark", (0,1.53+s*.102,0), Y, .133, .009, bronze, 20, 5)
     for side in SIDES:
         cylinder("Grip",(.52*side,1.976,0),X,.15,.578,red)
         for i in range(7):
-            tube_ring("Knurl",((.258+i*.087)*side,1.976,0),X,.147,.016,gold if i in (0,6) else leather,20)
+            tube_ring("Knurl",((.258+i*.087)*side,1.976,0),X,.147,.016,gold if i in (0,6) else leather,20,5)
         oval((.82*side,1.976,0),(.097,.143,.143),gold)
     finish("Plunger",(0,1.976,0))
-
-
-def service():
-    for y,w,h,d,m in [(.1,4.8,.2,2.45,iron),(.26,4.57,.16,2.26,brass),(.72,4.36,.81,2.15,teal),
-                      (1.18,4.68,.16,2.38,gold),(2.91,4.83,.2,2.46,iron),(3.11,5.01,.22,2.59,brass)]:
-        box("Counter",(0,y,0),(w,h,d),m,.075)
-    for side in SIDES:
-        for z in (-.85,.85):
-            x = side*2.01
-            cylinder("Post",(x,1.96,z),Y,.097,2.04,brass)
-            for y in (1.33,2.71):
-                cylinder("Socket",(x,y,z),Y,.152,.21,bronze)
-            oval((x,3.44,z),(.21,.33,.21),lamp)
-    for j in range(13):
-        x = (j-6)*.384
-        m = teal if j%2 == 0 else gold
-        beam("Scallop",(x,3.31,-.02),(x,2.82,1.48),.394,.13,m)
-        oval((x,2.83,1.46),(.191,.18,.1),m,10)
-    box("Signboard",(0,3.55,.12),(3.47,.87,.28),iron,.104)
-    for y in (3.17,3.94):
-        box("Sign rim",(0,y,.266),(3.39,.058,.065),gold,.02)
-    sun((0,.711,1.129),.248,False)
-    for j in range(4):
-        x = (j-1.5)*.82
-        cylinder("Motor",(x,1.6,-.25),Z,.326,.66,iron)
-        tube_ring("Gauge",(x,1.6,.103),Z,.296,.045,gold)
-        cylinder("Dial",(x,1.6,.12),Z,.255,.032,lamp,24)
-        beam("Needle",(x,1.6,.154),(x-.146+j*.096,1.773,.154),.038,.038,red)
-        pipe([(x,1.82,-.28),(x,2.31,-.28),(x+.24,2.46,-.28),(x+.24,2.96,-.28)],.082,brass)
-    finish("CleanupService")
 
 
 def citadel():
@@ -1703,7 +1746,8 @@ def citadel():
     finish("DawnSeal",(0,32,10.22))
 
 
-BUILDERS = {"valley_detonator": detonator, "valley_grand_factory": citadel, "valley_service": service,
+BUILDERS = {"valley_detonator": detonator, "valley_grand_factory": citadel,
+            "valley_fight_register": fight_register,
             "valley_cableway": freight, "valley_train": train, "valley_waterwheel": waterwheel,
             "valley_smokestack": stacks, "valley_lamp": lantern,
             "valley_mill_hall": hall, "valley_clocktower": lambda: crown(1),
@@ -1711,14 +1755,19 @@ BUILDERS = {"valley_detonator": detonator, "valley_grand_factory": citadel, "val
             "valley_mountains": mountains, "valley_cliff_terrace": cliff, "valley_aqueduct": aqueduct,
             "valley_waterfall": waterfall, "valley_basin": basin, "valley_curb": curb,
             "sun_clock_emblem": emblem, "dynamite_trunk": trunk, "rail_collector": collector,
-            "valley_vacuum": vacuum, "mill_roller_press": press}
+            "mill_roller_press": press}
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     survey()
-    if not (OUT / "valley_portrait.png").exists() or "--portrait" in sys.argv:
+    requested = set(sys.argv[sys.argv.index("--")+1:]) if "--" in sys.argv else set()
+    requested.discard("--portrait")
+    assert requested <= BUILDERS.keys(), requested - BUILDERS.keys()
+    if "--portrait" in sys.argv or (not requested and not (OUT / "valley_portrait.png").exists()):
         portrait()
     for name, build in BUILDERS.items():
+        if requested and name not in requested:
+            continue
         bpy.ops.wm.read_factory_settings(use_empty=True)
         palette()
         build()

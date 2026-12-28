@@ -4,6 +4,7 @@ extends SceneTree
 
 const Fixture = preload("res://verify/focused/fixture.gd")
 const GalleryVoice = preload("res://game/campaign/gallery_voice.gd")
+const Sounds = preload("res://game/sounds.gd")
 
 var t := Fixture.new("gallery-voice")
 
@@ -18,7 +19,7 @@ func run() -> void:
 	check_mask_and_reopen()
 	check_missing_and_silent()
 	check_no_overlap()
-	await create_timer(0.4).timeout
+	await Sounds.drain(self)
 	t.finish(self)
 
 func check_lines() -> void:

@@ -1,5 +1,5 @@
 extends "res://verify/focused/workshop_play.gd"
-## A new station stock list replaces the old one after each repeat purchase.
+## The supply bench of a tour without a campaign: one purchase a visit, durable, never twice.
 ## Drive the real B, focus and Enter paths. Never use a desktop input device.
 
 func _initialize() -> void:
@@ -13,11 +13,6 @@ func _control(g: Game, id: String) -> BaseButton:
 	var button := g.overlay.find_child(id,true,false) as BaseButton
 	t.check(button != null and button.is_visible_in_tree(),"available "+id)
 	return button
-
-func _summary(g: Game) -> String:
-	var summary := g.overlay.find_child("ShopSummary",true,false) as Label
-	t.check(summary != null and summary.is_visible_in_tree(),"visible shop summary")
-	return summary.text if summary else ""
 
 func _check_owned(row: BaseButton, level: int, price: String) -> void:
 	var owned := row.find_child("TierOwned",true,false) as Label
@@ -107,21 +102,14 @@ func _repeat() -> void:
 		return
 	var g := _open_shift(path)
 	_tap(KEY_B)
-	var toggle := _control(g,"KeepShopOpen")
-	if not toggle:
-		g.free()
-		t.finish(self)
-		return
-	t.check(g.shopping and not g.playing and not g.shop_repeat and not toggle.button_pressed,"single purchase by default")
 	var seq := g.tour.generation
-	toggle.grab_focus()
-	_tap(KEY_ENTER)
-	t.check(g.shop_repeat and toggle.button_pressed and g.tour.generation==seq,"enable repeat from keyboard without a transaction")
-	t.check(not _summary(g).contains("Fitted"),"selecting repeat is not a purchase")
+	t.check(g.shopping and not g.playing and not g.overlay.find_child("KeepShopOpen",true,false),"the bench opens with no keep-open choice")
 	var wallet := starter.cash
 	var prices := [150,900,5400,24000]
 	var semitones := [0,4,7,12]
 	for tier in 4:
+		if tier:
+			_tap(KEY_B)
 		var row := _control(g,"Upgrade_shock")
 		if not row:
 			break
@@ -130,6 +118,7 @@ func _repeat() -> void:
 			if speed:
 				speed.grab_focus()
 				_tap(KEY_RIGHT)
+		row.grab_focus()
 		t.check(row.has_focus() and not row.disabled,"keyboard targets seal %d"%(tier+1))
 		_tap(KEY_ENTER)
 		seq += 1
@@ -137,47 +126,30 @@ func _repeat() -> void:
 		var pitch := pow(2.0,float(semitones[tier])/12.0)
 		t.check(is_equal_approx(g.sound._ui.pitch_scale,pitch) and g.sound._ui.stream==g.sound.FOLEY[&"shop_upgrade"],"seal %d plays the next upgrade chime"%(tier+1))
 		t.check(g.tour.upgrade_level("shock")==tier+1 and g.tour.cash==wallet and g.tour.generation==seq,"one tier, one debit, one checkpoint")
-		t.check(g.shopping and g.shop_repeat and g.overlay.visible and not g.playing,"shopping stays active")
-		var selected := _control(g,"Upgrade_shock")
-		if not selected:
-			break
-		_check_owned(selected,tier+1,["$900","$5,400","$24,000","MAX"][tier])
-		t.check(selected.has_focus() and selected.disabled==(tier==3),"same row focused even at max")
-		var receipt := _summary(g)
-		t.check(receipt.begins_with("Fitted") and receipt.contains("Shockwave %d/4"%(tier+1))
-			and receipt.contains("%d× power"%(12+4*tier)) and receipt.contains("%d pulls"%(30-2*tier))
-			and receipt.contains("%.2f m radius"%(3.95+0.35*tier))
-			and receipt.ends_with(["Next $900","Next $5,400","Next $24,000","MAX"][tier]),
-			"receipt shows the installed shockwave separately from the next tier")
-		var fresh := _control(g,"KeepShopOpen")
-		t.check(fresh!=null and fresh.button_pressed,"repeat choice stays checked")
-		if is_instance_valid(row) and row!=selected:
+		t.check(g.playing and not g.shopping and not g.overlay.visible,"a purchase returns to cleaning")
+		if is_instance_valid(row):
 			# Late callback on a detached row must not buy the next tier.
 			row.pressed.emit()
 			t.check(g.tour.cash==wallet and g.tour.generation==seq and g.tour.upgrade_level("shock")==tier+1,"detached row cannot spend twice")
 		var restored := Tour.new()
 		t.check(restored.restore(path) and restored.cash==wallet and restored.upgrade_level("shock")==tier+1,"repeat purchase already durable while paused")
+	_tap(KEY_B)
+	_check_owned(_control(g,"Upgrade_shock"),4,"MAX")
+	_control(g,"Upgrade_shock").grab_focus()
 	_tap(KEY_ENTER)
 	t.check(g.shopping and g.tour.cash==50 and g.tour.generation==seq and g.tour.motor==0,"maxed row cannot redirect a repeated Enter")
 	g._buy_upgrade("wide")
 	t.check(is_equal_approx(g.sound._ui.pitch_scale,1.0) and g.sound._ui.stream==g.sound.FOLEY[&"shop_denied"],"denial resets pitch after the octave")
 	t.check(g.shopping and g.tour.cash==50 and g.tour.generation==seq and g.tour.upgrade_level("wide")==0,"short wallet cannot spend or advance generation")
-	t.check(_summary(g).contains("Shockwave 4/4"),"denied purchase cannot replace the last successful receipt")
 	_tap(KEY_B)
 	t.check(g.playing and not g.shopping and not g.overlay.visible,"B returns directly to cleaning")
 	g._buy_upgrade("motor")
 	t.check(g.tour.cash==50 and g.tour.motor==0 and g.tour.generation==seq,"closed shop cannot spend")
 	_tap(KEY_B)
-	t.check(g.shop_repeat and not _summary(g).contains("Fitted"),"fresh open forgets receipt but remembers repeat")
 	g.free()
 	g = _open_shift(path)
 	t.check(g.tour.cash==50 and g.tour.motor==0 and g.tour.upgrade_level("shock")==4 and g.view.shock_tier==4,"reload keeps the actual kit and wallet")
 	_tap(KEY_B)
-	var checkbox := _control(g,"KeepShopOpen")
-	if checkbox and not checkbox.button_pressed:
-		checkbox.grab_focus()
-		_tap(KEY_ENTER)
-	t.check(g.shop_repeat,"retry scenario starts with keep-open active")
 	var motor := _control(g,"Upgrade_motor")
 	if motor:
 		seq = g.tour.generation
@@ -200,23 +172,19 @@ func _repeat() -> void:
 	t.check(fresh_motor.inherit_hotel({"width":1}),"inherit hotel Big Sweep I")
 	if t.check(fresh_motor.save({}),"stage exact motor wallet"):
 		g = _open_shift(fresh_motor.root)
-		g.shop_repeat = true
 		_tap(KEY_B)
 		await process_frame
 		_check_note(g,"wide","Owned 1/4","Big Sweep  ·  NEXT 2/4")
 		_check_note(g,"motor","Base","Motor  ·  NEXT 1/4")
 		g._buy_upgrade("motor")
-		var fitted := _control(g,"Upgrade_motor")
-		var summary := _summary(g)
-		t.check(fitted != null and fitted.disabled and fitted.has_focus() and g.tour.cash == 0,
-			"keep focus after last affordable motor")
-		t.check(summary.contains("Motor 1/4") and summary.contains("965 per pulse") and summary.ends_with("Next $100"),
-			"motor receipt confirms current power despite an unaffordable next tier")
+		t.check(g.playing and g.tour.cash == 0,"the last cash buys the motor")
+		_tap(KEY_B)
+		t.check(_control(g,"Upgrade_motor").disabled and _control(g,"BackButton").has_focus(),"nothing affordable leaves Back in focus")
 		g.free()
 	_pending_upgrade(path,2)
 	_pending_upgrade(path,3)
 	await _footer_states(path.path_join("notes"))
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)
 
 func _footer_note(g: Game, title: String, body: String) -> void:
@@ -238,10 +206,7 @@ func _footer_states(path: String) -> void:
 	await process_frame
 	_footer_note(g,"Shop notes","Sell paper to buy upgrades.")
 	var motor := _control(g,"Upgrade_motor")
-	t.check(motor.disabled and motor.has_theme_stylebox_override("disabled") and not motor.has_theme_stylebox_override("focus"),"Tour-only disabled background")
-	var keep := _control(g,"KeepShopOpen")
-	keep.grab_focus()
-	_footer_note(g,"Keep shop open","Stay here after each purchase.")
+	t.check(motor.disabled,"an empty wallet buys nothing")
 	_tap(KEY_B)
 	var sample := g.field.pull(Vector3(5.95,6,1.85),Vector3.DOWN,1000,1.5,7.0)
 	if t.check(sample==1000 and g.tour.collect(sample),"pending ordinary credit"):

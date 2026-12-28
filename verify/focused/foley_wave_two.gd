@@ -109,7 +109,7 @@ func check_pickups_and_payout(game: Node) -> void:
 	t.check(events.back() == &"paper" and streams.back() == expected[0], "hand rotation wraps on the next pickup")
 
 func check_progress() -> void:
-	for cue in [&"relic_found", &"photo_complete"]:
+	for cue in [&"relic_found"]:
 		sound.play_effect(cue)
 		t.check(events.count(cue) == 1 and streams.back() == Sounds.PROGRESS_FOLEY[cue].resource_path,
 			"%s dispatches its own one-shot when called" % cue)

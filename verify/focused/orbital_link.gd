@@ -10,7 +10,7 @@ func run() -> void:
 			await process_frame
 		_legacy(low)
 		await process_frame
-	await create_timer(0.5).timeout
+	await Fixture.drain_audio(self, 0.5)
 	t.finish(self)
 
 func _link_state(g: Game, bearing: int, radius: float) -> void:

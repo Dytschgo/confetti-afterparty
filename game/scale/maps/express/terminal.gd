@@ -352,10 +352,27 @@ func _motorcar_apron(root: Node3D) -> void:
 func _tracks() -> void:
 	box(Vector3(0,-0.43,-13.74),Vector3(41,0.74,7.15),INK)
 	box(Vector3(11.5,-0.041,-11.98),Vector3(3.36,0.082,3.28),DUSK)
-	for z: float in [-14.12,-15.88]:
-		box(Vector3(0,0.093,z),Vector3(36.8,0.185,0.142),BRASS,METAL)
+	# Match the 1.98 m wheel gauge. The polished crown still meets the
+	# moving stock at y=0.186, with the web and foot below that datum.
+	for z: float in [-14.01,-15.99]:
+		box(Vector3(0,0.062,z),Vector3(36.8,0.024,0.185),BRONZE,METAL)
+		box(Vector3(0,0.112,z),Vector3(36.8,0.076,0.074),PINE,METAL)
+		box(Vector3(0,0.168,z),Vector3(36.8,0.036,0.142),BRASS,METAL)
+		panel(Vector3(0,0.187,z),Vector3.RIGHT*18.4,Vector3.FORWARD*0.055,HONEY,METAL)
 	for i in range(-21,22):
-		box(Vector3(i*0.73,0.002,-15.0),Vector3(0.23,0.096,3.1),Color("634939"))
+		var x := i*0.73
+		var oak := Color("634939") if i%3 else Color("775242")
+		box(Vector3(x,-0.006,-15.0),Vector3(0.23,0.112,3.1),oak)
+		if not low and absf(x) < 13.0:
+			for z: float in [-14.01,-15.99]:
+				# Folded clips are open underneath where they meet the sleeper.
+				for side: float in [-1.0,1.0]:
+					var u := Vector3.RIGHT*side*0.082
+					var a := Vector3(x,0.086,z+side*0.044)
+					var b := Vector3(x,0.086,z+side*0.121)
+					var c := Vector3(x,0.05,z+side*0.20)
+					face(a-u,b-u,b+u,a+u,BRASS,METAL)
+					face(b-u,c-u,c+u,b+u,BLUE,METAL)
 	# The moving five-car set wraps on a 10.3 m pitch behind these tunnel mouths.
 	for side: float in [-1.0,1.0]:
 		var x := side*13.29
@@ -363,13 +380,60 @@ func _tracks() -> void:
 		box(Vector3(side*26,2.58,-12.45),Vector3(26.05,5.58,0.75),DUSK)
 		box(Vector3(side*26,5.35,-15.02),Vector3(26.12,0.51,6),BLUE)
 		box(Vector3(side*26,5.66,-15.02),Vector3(26.2,0.20,6.1),ICE)
-		_mouth(side)
+		var portal_x := 27.84 if side > 0.0 else -27.44
+		_mouth(portal_x)
+		# Carry the arcade down into the valley, including the tunnel jambs.
+		box(Vector3(side*21.6,-0.31,-12.05),Vector3(17.7,0.44,1.24),BLUE)
+		box(Vector3(side*21.6,-0.13,-11.42),Vector3(17.7,0.076,0.09),BRASS,METAL)
+		# Stop the cornice short of the bore so it can't cut across a train.
+		var span := absf(portal_x)-1.66-12.75
+		var mid := side*(12.75+span*0.5)
+		box(Vector3(mid,5.33,-11.94),Vector3(span,0.28,0.66),PINE,METAL)
+		box(Vector3(mid,5.47,-11.61),Vector3(span,0.075,0.10),BRASS,METAL)
 		for j in 4:
 			var px := x+side*float(j)*3.74
+			box(Vector3(px,-5.72,-12.06),Vector3(1.18,10.8,1.12),DUSK)
+			box(Vector3(px,-0.69,-12.06),Vector3(1.38,0.38,1.29),PINE,METAL)
 			pillar(Vector3(px,-0.09,-11.91),5.55,0.28)
 			if j < 3:
-				arc(Vector3(px+side*1.87,2.04,-11.97),Vector3.RIGHT*1.78,Vector3.UP*2.14,0,PI,10,0.17,0.16,BLUE)
+				_fanlight(Vector3(px+side*1.87,2.04,-12.04))
 				lantern(Vector3(px,3.64,-11.54),1.77)
+
+# The waiting room across the tracks. Flat panes and radial leadwork share
+# the permanent way's existing batches. The sill projects towards the hall.
+func _fanlight(at: Vector3) -> void:
+	var u := Vector3.RIGHT
+	var v := Vector3.UP
+	var z := Vector3.BACK
+	var n := 8 if low else 12
+	var pane := Color("234260")
+	var amber := Color("bc6536")
+	for i in n:
+		var a := PI*i/float(n)
+		var b := PI*(i+1)/float(n)
+		var p := u*1.74*cos(a)+v*2.11*sin(a)
+		var q := u*1.74*cos(b)+v*2.11*sin(b)
+		tri(at,at+p,at+q,pane if i%2 else BLUE)
+		tri(at+z*0.03,at+p*0.56+z*0.03,at+q*0.56+z*0.03,amber if i%2 else BRONZE)
+		face(at+p*0.55+z*0.04,at+p*0.58+z*0.04,at+q*0.58+z*0.04,at+q*0.55+z*0.04,HONEY,METAL)
+		var edge := at+z*0.205
+		face(edge+p*0.988,edge+p*1.012,edge+q*1.012,edge+q*0.988,BRASS,METAL)
+		if i > 0:
+			panel(at+p*0.5+z*0.064,p*0.5,z.cross(p).normalized()*0.021,BRASS,METAL)
+	arc(at+z*0.10,u*1.74,v*2.11,0,PI,n,0.17,0.20,PINE)
+	box(at+z*0.11,Vector3(3.48,0.15,0.18),PINE,METAL)
+	box(at+z*0.21,Vector3(3.44,0.04,0.05),BRASS,METAL)
+	crest(at+z*0.26,0.305)
+	panel(at-v*0.77,u*1.68,v*0.75,pane)
+	for i in range(-2,3):
+		var mid := at+u*i*0.64-v*0.76
+		panel(mid+z*0.03,u*0.292,v*0.68,INK)
+		panel(mid+v*0.48+z*0.05,u*0.26,v*0.15,AMBER)
+		if not low:
+			panel(mid-v*0.18+z*0.05,u*0.255,v*0.445,pane)
+			panel(mid-v*0.18+z*0.06,u*0.023,v*0.445,PINE,METAL)
+	box(at-v*1.55+z*0.12,Vector3(3.42,0.17,0.38),JADE,METAL)
+	box(at-v*1.47+z*0.27,Vector3(3.43,0.055,0.13),BRASS,METAL)
 
 func _roof() -> void:
 	var segments := 16 if low else 28
@@ -588,22 +652,24 @@ func _signal(root: Node3D, at: Transform3D) -> void:
 		(stops if part == "Stop" else clears).append(lens)
 
 # Where a side track leaves the north building: a lit arch over dark brick.
-func _mouth(side: float) -> void:
-	var x := 27.84 if side > 0.0 else -27.44
-	var at := Vector3(x,1.70,-11.98)
+func _mouth(x: float) -> void:
+	var at := Vector3(x,1.70,-11.90)
 	box(at+Vector3(0,1.5,-0.25),Vector3(2.9,3.0,0.5),INK)
 	var n := 14
 	for i in n:
 		var a := PI*i/float(n)
 		var b := PI*(i+1)/float(n)
 		tri(at+Vector3(0,3,0),at+Vector3(1.45*cos(a),3.0+1.45*sin(a),0),at+Vector3(1.45*cos(b),3.0+1.45*sin(b),0),INK)
-	arc(at+Vector3(0,3,-0.9),Vector3.RIGHT*1.62,Vector3.UP*1.62,0,PI,n,0.34,2.3,DUSK)
+	# Recess the masonry behind both bands. Previously the front face was
+	# exactly coplanar with the brass and broke up at oblique angles.
+	arc(at+Vector3(0,3,-0.9),Vector3.RIGHT*1.62,Vector3.UP*1.62,0,PI,n,0.34,2.11,DUSK)
 	arc(at+Vector3(0,3,0.16),Vector3.RIGHT*1.50,Vector3.UP*1.50,0,PI,n,0.10,0.24,HONEY)
 	arc(at+Vector3(0,3,0.10),Vector3.RIGHT*1.70,Vector3.UP*1.70,0,PI,n,0.16,0.30,BRASS)
 	for k: float in [-1.0,1.0]:
 		pillar(at+Vector3(k*1.66,-1.80,0.12),4.95,0.17)
 		lantern(at+Vector3(k*1.66,3.12,0.30),1.2)
-	crest(at+Vector3(0,4.86,0.34),0.26)
+	box(at+Vector3(0,4.75,0.22),Vector3(0.50,0.60,0.22),PINE,METAL)
+	crest(at+Vector3(0,4.82,0.36),0.26)
 
 func _pass(root: Node3D) -> void:
 	var north := Vector3(23.9,0,3.02)

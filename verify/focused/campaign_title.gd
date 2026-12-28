@@ -20,6 +20,65 @@ func _title() -> void:
 func _button(id: String) -> Button:
 	return current_scene.ui.get_button(id) as Button
 
+func _key(code: Key) -> void:
+	for down: bool in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.physical_keycode = code
+		event.pressed = down
+		root.push_input(event, true)
+
+# A rendered title starts this after its first draw. Drive it explicitly
+# headless, where the rehearsal's post-draw signal will never arrive.
+func _interrupt_supplies() -> void:
+	# Keep the script cached so the first step never races a disk read.
+	var cached: Script = load("res://ui/campaign_shop.gd")
+	var references := cached.get_reference_count()
+	for phase: String in ["construction", "rehearsal", "detachment"]:
+		var drawing := phase != "construction"
+		var pages = current_scene.pages
+		var prior: WeakRef = weakref(pages.game)
+		pages._warm_shop()
+		for frame in 30:
+			await process_frame
+			if pages.shop and (not drawing or pages.shop.visible):
+				break
+		t.check(pages.shop != null and pages.shop.visible == drawing, "reached Supplies " + phase)
+		if phase == "rehearsal":
+			_key(KEY_PAGEDOWN)
+			t.check(_button("StartButton").has_focus(), "Page Down during rehearsal leaves New Game focused")
+		if phase == "detachment":
+			# RoomCard frees the old room one picture after removing it.
+			var old := current_scene
+			current_scene = null
+			root.remove_child(old)
+			RenderingServer.frame_post_draw.emit()
+			t.check(not pages.shop.visible and not pages.menus, "a detached overlay stops after the draw")
+			old.free()
+		await _title()
+		t.check(prior.get_ref() == null, "replacing the title releases the journey during " + phase)
+		t.check(cached.get_reference_count() == references, "replacing the title releases Supplies during " + phase)
+
+func _visit_during_rehearsal() -> void:
+	var pages = current_scene.pages
+	pages._ensure_shop()
+	var shop = pages.shop
+	for at_draw: bool in [false, true]:
+		# An earlier draw listener can open the shop while its pending
+		# one-shot callback is already being dispatched.
+		if at_draw:
+			RenderingServer.frame_post_draw.connect(_key.bind(KEY_B), CONNECT_ONE_SHOT)
+		shop.rehearse(current_scene.journey)
+		if not at_draw:
+			_key(KEY_B)
+			t.check(current_scene.mode == "shop" and shop.modulate.a == 1.0 and not shop.is_blocking_signals(),
+				"B takes over the rehearsal immediately")
+		RenderingServer.frame_post_draw.emit()
+		t.check(pages.mode == "shop" and shop.is_visible_in_tree() and shop.find_child("Buy_vacuum", true, false).has_focus(),
+			"B keeps Supplies open when pressed " + ("during the draw" if at_draw else "before the draw"))
+		_key(KEY_B)
+		t.check(current_scene.mode == "play" and not shop.visible, "B closes the real visit")
+
 func _write(path: String, value: String) -> void:
 	var file := FileAccess.open(path,FileAccess.WRITE)
 	file.store_string(value)
@@ -39,6 +98,7 @@ func run() -> void:
 	root.size = Vector2i(1280,720)
 	await _title()
 	t.check(_button("ResumeButton").disabled and root.gui_get_focus_owner() == _button("StartButton"), "new profile focuses New Game")
+	await _interrupt_supplies()
 	# Behind the title the pause page is built once in advance.
 	current_scene.pages._ensure_menus()
 	current_scene.pages.menus.rehearse(current_scene.journey)
@@ -50,6 +110,7 @@ func run() -> void:
 	t.check(current_scene.journey.records.generation > 0 and is_equal_approx(current_scene.ledger.settings.sensitivity,1.4) and _button("ResumeButton").disabled, "settings alone cannot enable Resume")
 	_button("StartButton").pressed.emit()
 	t.check(current_scene.mode == "play" and current_scene.ledger.room == 0 and current_scene.ledger.campaign_started and current_scene.journey.kit.title()=="By hand", "New Game starts by hand in the lobby")
+	_visit_during_rehearsal()
 	# Warm return. Keep this speaker alive, unlike the cold _title() below.
 	var warm_host = current_scene
 	var warm_voice = warm_host.cleaner_voice
@@ -88,7 +149,7 @@ func run() -> void:
 	await _second_window(folder)
 	await _busy_close(folder.path_join("campaigns/00000005"))
 	current_scene.queue_free()
-	await create_timer(0.3).timeout
+	await Fixture.drain_audio(self, 0.3)
 	t.finish(self)
 
 func _digests(dir: String) -> Array:

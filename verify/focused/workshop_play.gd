@@ -218,5 +218,5 @@ func _run_shop() -> void:
 	_motor_dip(base.path_join("dip"))
 	_reserve(base.path_join("reserve"))
 	_buy_all(base.path_join("all"))
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)

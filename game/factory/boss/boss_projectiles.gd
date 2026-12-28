@@ -19,6 +19,14 @@ const Meshes = preload("res://game/factory/boss/boss_meshes.gd")
 const BLADE_SCENE := preload("res://game/factory/boss/assets/boss_hazard_blade.glb")
 const BEAM_SCENE := preload("res://game/factory/boss/assets/boss_hazard_beam.glb")
 const Rig = preload("res://game/factory/boss/proprietor_duelist.gd")
+const Arena = preload("res://game/factory/boss/boss_arena.gd")
+const Armor = preload("res://game/factory/boss/winding_armor.gd")
+var armor: Armor
+const Build = preload("res://game/campaign/boss_build.gd")
+var loadout: Build
+var rift_stagger := 0.0
+var prism_bonus := 0.0
+signal cap_broken(at: Vector3)
 
 ## One impact per trigger beat. The coloured paper trails are visual only.
 signal boss_hit(amount: float, crit: bool, at: Vector3, poise: float)
@@ -55,7 +63,8 @@ const LANE_HALF := 0.2443461
 const LIGHT_PELLETS := 16
 const LIGHT_DAMAGE := 5.0
 const LIGHT_CORE := 7.0
-const LIGHT_POISE := 2.0
+const LIGHT_POISE := 0.85
+const CORE_POISE := 4.0
 const LIGHT_SPEED := 110.0
 ## The slug's gold-and-crimson tracer streak (visual only; the hit is instant).
 const TRACER_LIFE := 0.07
@@ -120,13 +129,18 @@ var _waves_launched := 0
 var _edge_was: Array = []
 var _struck_at := -1.0
 ## A roll carried Nick through this blow.
-var _slipped := false
+var _player_was := Vector3.ZERO
 ## Says whether Nick is rolling right now.
 var rolling := Callable()
 ## Steel that passes this close to a rolling man has passed him.
 const ROLL_BRUSH := 0.35
 var _landed := false
 var _chained := false
+var _chime := false
+var _wake := false
+var _withdraw := 0.0
+## One small, fallible guess made before the wind-up, never recalculated.
+var aim_offset := Vector3.ZERO
 ## Combo options of the current attack (see begin_attack).
 var _origin := Vector3.ZERO
 var _hold := 0.0
@@ -152,7 +166,6 @@ var _spark_cooldown := 0.0
 var _dust: CPUParticles3D
 var _ring_mesh: Mesh
 var _ring_shader: Shader
-var _player_vel := Vector3.ZERO
 var _beam_mesh: Mesh
 var _beam_shader: Shader
 ## Muzzle glow at the bell mouth: [burst, finale] flash sprites and spark sprays.
@@ -257,7 +270,26 @@ func is_busy() -> bool:
 
 ## He turns with Nick through a wind-up, then the blow is thrown where it was aimed.
 func facing_locked() -> bool:
-	return is_move() and rig.move_clock() > float(Rig.MOVES[attack].tell) + (0.12 if attack == &"claw" else (-0.10 if attack == &"spin" else 0.04))
+	return is_move() and rig.move_clock() >= _plant_at()
+
+
+func _plant_at() -> float:
+	var spec: Dictionary = Rig.MOVES[attack]
+	# Telegraph scaling lengthens the draw, never the turn after the
+	# feet plant. Both hands stop tracking the same real time before a cut.
+	var plant := 0.32 if spec.get("reach", false) else 0.22 if attack == &"thrust" else 0.16 / maxf(1.0, _tscale)
+	return float(spec.tell) - plant
+
+## Restore the entire recovery when the second blow is no longer appropriate.
+func finish_string() -> void:
+	_chained = false
+
+## The same clock drives the mask-side cue and the marks on the floor,
+## including the extra time he holds a blow. He can only commit once.
+func windup() -> float:
+	if stage != &"telegraph" or not is_move():
+		return 0.0
+	return clampf(rig.move_time / (float(Rig.MOVES[attack].tell) + _hold), 0.0, 1.0)
 
 func settling() -> bool:
 	return is_move() and rig.move_clock() > float(Rig.MOVES[attack].tell) - 0.34
@@ -301,6 +333,10 @@ func begin_attack(kind: StringName, boss_phase: int, player_pos: Vector3, option
 		_hold = maxf(_hold, 0.24)
 	_tscale = clampf(float(options.get("tempo", 1.0)), 0.4, 2.0)
 	_chained = bool(options.get("chained", false))
+	_chime = bool(options.get("chime", false))
+	_wake = kind == &"leap" and phase == 1 and bool(options.get("wake", false))
+	_withdraw = float(options.get("withdraw", 0.0))
+	aim_offset = options.get("lead", Vector3.ZERO)
 	var phi := atan2(player_pos.z - _origin.z, player_pos.x - _origin.x)
 	match kind:
 		CRANES:
@@ -320,19 +356,21 @@ func begin_attack(kind: StringName, boss_phase: int, player_pos: Vector3, option
 		_:
 			_edge_was.clear()
 			_struck_at = -1.0
-			_slipped = false
 			_landed = false
 			rig.set_pose(&"idle")
-			rig.start_move(kind, _hold, _tscale, _gap() - 2.7)
+			rig.start_move(kind, _hold, _tscale, clampf(_flat(_player + aim_offset - _origin).length() - 2.7, 1.0, 26.0))
 	attack_started.emit(kind)
 	if WIND_UPS.has(kind):
 		cue.emit(WIND_UPS[kind], rig.hand_position(1 if kind == &"claw" else 0))
+	if _chime:
+		cue.emit(&"chime_high", rig.head_position())
 	if kind in SPELLS:
 		cue.emit(&"telegraph", rig.head_position())
 
 ## Each family of blows draws back with its own sound.
 const WIND_UPS := {&"thrust": &"wind_thrust", &"dash": &"wind_thrust", &"overhead": &"wind_heavy", &"leap": &"wind_heavy",
-	&"cleave": &"wind_sweep", &"backhand": &"wind_sweep", &"spin": &"wind_sweep", &"claw": &"wind_claw"}
+	&"cleave": &"wind_sweep", &"backhand": &"wind_sweep", &"spin": &"wind_sweep", &"claw": &"wind_claw",
+	&"retreat": &"wind_sweep"}
 
 func _gap() -> float:
 	return _flat(_player - rig.global_position).length()
@@ -343,27 +381,42 @@ func _gap() -> float:
 ## crossed, and hurt whoever stood in it.
 func _step_move(delta: float) -> void:
 	var spec: Dictionary = Rig.MOVES[attack]
-	# A leap or a dash keeps its range on Nick until he leaves the ground.
-	# He aims for where Nick will be, so backing away is no way out of one.
-	var leaps := bool(spec.get("reach", false))
-	if (leaps and rig.move_clock() < float(spec.tell) - 0.32) or (spec.has("lunge") and rig.move_clock() < float(spec.tell)):
-		var away := _flat(_player - rig.global_position).normalized()
-		var lead := clampf(_player_vel.dot(away), 0.0, 6.0) * maxf(0.0, float(spec.hit) - 0.06 - rig.move_clock() + (_hold if rig.move_clock() < float(spec.tell) - 0.05 else 0.0))
-		rig.reach = clampf(_gap() - 2.7 + minf(lead, 5.0), 1.0, 26.0)
-	if rig.move_clock() < float(spec.hit) - 0.10:
-		rig.tuck = lerpf(rig.tuck, clampf(2.7 - _gap(), 0.0, 1.1), 1.0 - exp(-12.0 * delta))
+	# Aim and distance plant together. Sidestepping or reversing after
+	# that point beats the guess even during a held blow.
+	if not facing_locked():
+		if spec.get("reach", false) or spec.has("lunge"):
+			# The spring is measured from takeoff, even when already airborne.
+			rig.reach = clampf(_flat(_player + aim_offset - _origin).length() - 2.7, 1.0, 26.0)
+		# A planted chop lands close enough to cover the front foot even
+		# when Nick steps forward during the last part of the descent.
+		var space := 3.65 if attack == &"overhead" else 2.7
+		rig.tuck = lerpf(rig.tuck, clampf(space - _gap(), 0.0, 1.1), 1.0 - exp(-12.0 * delta))
+	var prior := rig.move_clock()
 	var moved: Dictionary = rig.step_move(delta)
 	rig.rotation.y += float(moved.turn)
-	_carry(float(moved.advance))
+	if _withdraw > 0.0 and stage == &"telegraph":
+		var plant := _plant_at()
+		var drawn := smoothstep(0.0, plant, rig.move_clock()) - smoothstep(0.0, plant, prior)
+		_carry(-_withdraw * drawn)
+	var stride := armor.stride() if armor and attack in [&"dash",&"thrust"] else 1.0
+	_carry(float(moved.advance)*stride)
 	var at: float = rig.move_clock()
+	# Tie the lower note to the animation so a stagger silences it.
+	if _chime and prior < 0.36 and at >= 0.36:
+		cue.emit(&"chime_low", rig.head_position())
 	if stage == &"telegraph" and at >= float(spec.tell):
 		_set_stage(&"active")
 		attack_released.emit(attack)
 		cue.emit(&"heave", rig.hand_position(0))
-	# In phase two the blade goes violet before it carries a ring into the floor.
-	rig.omen = smoothstep(float(spec.hit) - 0.50, float(spec.hit) - 0.25, at) if phase >= 2 and attack in [&"leap", &"overhead"] and stage != &"recover" else 0.0
+	elif stage == &"telegraph":
+		_draw_windup(stride)
+	# The first-half answer to prolonged retreat has the same violet blade
+	# as a winged slam. It pulses sooner and leaves more time to jump.
+	var ring := _wake or (phase >= 2 and attack in [&"leap", &"overhead"])
+	var warning := 0.85 if _wake else 0.50
+	rig.omen = smoothstep(float(spec.hit) - warning, float(spec.hit) - 0.25, at) if ring and stage != &"recover" else 0.0
 	if stage == &"active":
-		_sweep_weapon(spec, at)
+		_sweep_weapon(spec, at, prior)
 		if attack == &"":
 			return # The blow ended the fight.
 		if bool(spec.get("floor", false)) and not _landed and at >= float(spec.hit) - 0.05:
@@ -371,12 +424,64 @@ func _step_move(delta: float) -> void:
 			var tip := _flat(rig.blade_segment()[1])
 			_burst_dust(tip)
 			cue.emit(&"slam", tip)
-			if phase >= 2 and attack in [&"leap", &"overhead"]:
-				_spawn_shockwave(tip, 11.0, SHOCKWAVE_DAMAGE, 0.4, RING_WAIT)
+			if ring and (not _wake or _struck_at < 0.0):
+				_spawn_shockwave(tip, 11.0, SHOCKWAVE_DAMAGE, 0.4, RING_WAIT + (0.20 if _wake else 0.0))
 		if at >= float(spec.hit):
 			_set_stage(&"recover")
+	elif stage == &"telegraph":
+		_edge_was = weapon_segments()
 	elif stage == &"recover" and at >= (minf(float(spec.chain), float(spec.end)) if _chained else float(spec.end)):
 		_finish()
+
+## A clock hand points along the committed heading. It is a direction cue,
+## not a damage area. The real weapon still owns every contact. Use the same
+## floor mesh as the paper waves so no extra draw or effect nodes are needed.
+func _draw_windup(stride: float) -> void:
+	var straight := attack in [&"thrust", &"dash", &"leap", &"overhead"]
+	if not straight and not _chained:
+		return
+	var center := (_flat(rig.global_position) if _withdraw > 0.0 else _origin) + Vector3.UP * 0.075
+	var forward := _flat(rig.global_basis.z).normalized()
+	var side := forward.cross(Vector3.UP)
+	var k := windup()
+	var locked := facing_locked()
+	var ink := Color(1.0, 0.24, 0.065, smoothstep(0.0, 0.18, k) * (1.0 if locked else 0.65))
+	var tip := Color(1.0, 0.84, 0.46, ink.a)
+	# A pair of bright hour marks announces the possibility of a second cut.
+	if _chained:
+		for sign_x in [-1.0, 1.0]:
+			var dial := center + forward * 1.6 + side * (1.6 * float(sign_x))
+			for tick in 2:
+				var p := dial + side * (0.40 * tick * float(sign_x))
+				_quad(p - forward * 0.60, p + side * 0.17, p + forward * 0.60, p - side * 0.17, ink, tip, tip, ink)
+	if not straight:
+		return
+	var length := 3.4
+	if attack != &"overhead":
+		var travel := clampf(rig.reach, 3.0, 6.8) if attack == &"thrust" else rig.reach
+		length = clampf(travel * stride + 2.7, 3.4, 16.0)
+	var point := center + forward * length
+	var shoulder := point - forward * 0.95
+	var stem := center + forward * 1.3
+	var width := side * (0.105 if locked else 0.055)
+	_quad(stem - width, shoulder - width, shoulder + width, stem + width, ink, tip, tip, ink)
+	# The pack can hide the hand in a straight-on view. Split the fletching
+	# around Nick's silhouette so the direction still reads over the shoulder.
+	for edge: Vector3 in [side, -side]:
+		for i in (3 if length > 5.0 else 1):
+			var p := point - forward * (1.36 * i)
+			var h := p + edge * 0.38
+			var tail := p - forward * 1.04 + edge * 1.34
+			_quad(h, h - forward * 0.33, tail - forward * 0.22, tail, tip, ink, ink, tip)
+	if _chime:
+		# The last overhead counts down twelve hours through the held pose.
+		var violet := Color(0.68, 0.39, 1.0, ink.a)
+		_band(point, 1.28, 0.17, 0.0, violet, 36)
+		for hour in 12:
+			var angle := TAU * hour / 12.0
+			var bright := tip if k * 12.0 > hour else violet
+			_tri(_polar(angle, 0.94, 0.0, point), _polar(angle - 0.05, 1.47, 0.0, point),
+					_polar(angle + 0.05, 1.47, 0.0, point), bright, bright, bright)
 
 ## He walks through nobody: his step ends where Nick stands.
 func _carry(advance: float) -> void:
@@ -387,24 +492,38 @@ func _carry(advance: float) -> void:
 	if advance > 0.0 and to.dot(ahead) > 0.0 and to.slide(ahead).length() < 1.1:
 		advance = minf(advance, maxf(0.0, to.dot(ahead) - (1.8 if attack == &"claw" else 2.5)))
 	rig.position += ahead * advance
-	rig.position = _clamp_radius(rig.position, 22.0)
+	rig.position = _clamp_radius(rig.position, Arena.BOSS_RADIUS)
 
-func _sweep_weapon(spec: Dictionary, at: float) -> void:
+func weapon_segments() -> Array:
+	if attack == &"claw":
+		return [rig.glove_position(),rig.glove_position()+rig.glove_reach()]
+	return rig.blade_segment()+[rig.elbow(0)]
+
+func _sweep_weapon(spec: Dictionary, at: float, prior: float) -> void:
 	var glove := bool(spec.get("glove", false))
-	# The arm behind the hilt is as heavy as the blade: no safe pocket at his
-	# chest. Only a roll through the spin earns the calm at its centre.
-	var now: Array = [rig.glove_position(), rig.glove_position() + rig.glove_reach()] if glove \
-		else rig.blade_segment() + [rig.elbow(0) if attack != &"spin" or _slipped else rig.elbow(0).lerp(rig.global_position + Vector3.UP * 1.2, 0.4)]
+	var now := weapon_segments()
 	var was := _edge_was if not _edge_was.is_empty() else now
 	_edge_was = now
 	if not hurt_player.is_valid():
 		return
 	if _struck_at >= 0.0:
 		return
-	var feet := _player + Vector3(0, _hop + 0.28, 0)
-	var head := _player + Vector3(0, _hop + 1.45, 0)
-	for i in range(1, 7):
-		var k := i / 6.0
+	# Clip at both animation boundaries, even if one slow frame straddles
+	# release. Sample in Nick's frame so sprinting and rolling move his capsule.
+	var span := maxf(0.00001,at-prior)
+	var start := clampf((float(spec.tell)-prior)/span,0.0,1.0)
+	var end := clampf((float(spec.hit)-prior)/span,0.0,1.0)
+	var player_now := _player + Vector3.UP*_hop
+	var relative := player_now-_player_was
+	var travel_max := 0.0
+	for j in now.size():
+		travel_max = maxf(travel_max,((now[j] as Vector3)-was[j]-relative).length())
+	var steps := clampi(ceili(travel_max*(end-start)/0.10),1,160)
+	for i in range(steps+1):
+		var k := lerpf(start,end,float(i)/steps)
+		var center := _player_was.lerp(player_now,k)
+		var feet := center + Vector3.UP*0.28
+		var head := center + Vector3.UP*1.45
 		var hilt := (was[0] as Vector3).lerp(now[0], k)
 		var tip := (was[1] as Vector3).lerp(now[1], k)
 		var gap := seg_seg_distance(hilt, tip, feet, head) - (0.62 if glove else BLADE_REACH)
@@ -420,11 +539,11 @@ func _sweep_weapon(spec: Dictionary, at: float) -> void:
 		if travel.length() < 0.01:
 			travel = _flat(_player - rig.global_position)
 		hit_origin = _flat(_player) - (travel.normalized() + _flat(_player - rig.global_position).normalized() * 0.8)
-		if bool(hurt_player.call(float(spec.damage), attack)):
+		var weakened: bool = glove and armor != null and armor.health[Armor.GLOVE] == 0
+		if bool(hurt_player.call(float(spec.damage)*(0.65 if weakened else 1.0), attack)):
 			_struck_at = at
 			_spark(_player + Vector3(0, 1.1 + _hop, 0), true)
 		else:
-			_slipped = true
 			if attack != &"spin" and rolling.is_valid() and bool(rolling.call()):
 				# He rolled through the steel: this blow is settled. Its tail may
 				# not catch him again as he comes up. Only the spin comes round.
@@ -440,6 +559,7 @@ func cancel_attack() -> void:
 	if rig != null:
 		rig.stop_move()
 		rig.clear_hand_goals()
+		rig.omen = 0.0
 		rig.eye_flare = 0.0
 		rig.wing_flare = 0.0
 		rig.core_pulse = false
@@ -484,17 +604,19 @@ func reset_all() -> void:
 	_dc.resize(0)
 	_flush_decals()
 
-func step(delta: float, player_pos: Vector3, player_hop: float) -> void:
+func step(delta: float, player_pos: Vector3, player_hop: float, boss_rate := 1.0) -> void:
+	# Chrono slows the hand, its warning and its hazards together. Nick's
+	# bullets, impacts and other player effects retain their normal speed.
+	var boss_delta := delta * boss_rate
 	_time += delta
-	if delta > 0.0:
-		_player_vel = _player_vel.lerp(((player_pos - _player) / delta).limit_length(12.0), 1.0 - exp(-10.0 * delta))
+	_player_was = _player + Vector3.UP*_hop
 	_player = player_pos
 	_hop = player_hop
 	_spark_cooldown = maxf(0.0, _spark_cooldown - delta)
 	_dv.resize(0)
 	_dc.resize(0)
 	if attack != &"":
-		_t += delta
+		_t += boss_delta
 		match attack:
 			CRANES:
 				_step_crane_attack()
@@ -503,10 +625,12 @@ func step(delta: float, player_pos: Vector3, player_hop: float) -> void:
 			GUST:
 				_step_gust()
 			_:
-				_step_move(delta)
-	_step_cranes(delta)
-	_step_shockwaves(delta)
-	_step_waves(delta)
+				_step_move(boss_delta)
+	if armor:
+		armor.follow(rig,open() or rig.core_pulse,delta)
+	_step_cranes(boss_delta)
+	_step_shockwaves(boss_delta)
+	_step_waves(boss_delta)
 	_step_confetti(delta)
 	_step_beams(delta)
 	_step_flashes(delta)
@@ -648,7 +772,7 @@ func _spawn_shockwave(center: Vector3, speed := 12.5, damage := SHOCKWAVE_DAMAGE
 	node.custom_aabb = AABB(Vector3(-35, 0, -35), Vector3(70, 1, 70))
 	add_child(node)
 	_shockwaves.append({"center": center, "r": start, "prev": start, "speed": speed, "max": 34.0, "hit": false,
-		"cleared": false, "wait": wait, "damage": damage, "node": node, "mat": mat})
+		"cleared": false, "wait": wait, "warning": wait, "damage": damage, "node": node, "mat": mat})
 
 func center_of(wave: Dictionary) -> Vector3:
 	return wave["center"]
@@ -661,11 +785,11 @@ func _step_shockwaves(delta: float) -> void:
 			# The floor cracks and glows first, then the ring runs out of it.
 			w["wait"] = float(w["wait"]) - delta
 			# A violet circle closes on the blade, flares, and then it runs.
-			var left := clampf(float(w["wait"]) / RING_WAIT, 0.0, 1.0)
+			var left := clampf(float(w["wait"]) / float(w["warning"]), 0.0, 1.0)
 			var flare := 1.0 - smoothstep(0.0, 0.42, left)
 			_band(_flat(w["center"]), lerpf(1.5, 4.4, left), 0.22 + 0.30 * flare, 0.06, Color(0.66, 0.22, 1.0, 0.55 + 0.45 * flare))
 			(w["mat"] as ShaderMaterial).set_shader_parameter("fade", 1.0)
-			(w["mat"] as ShaderMaterial).set_shader_parameter("radius", lerpf(1.5, float(w["r"]), clampf(float(w["wait"]) / RING_WAIT, 0.0, 1.0)))
+			(w["mat"] as ShaderMaterial).set_shader_parameter("radius", lerpf(1.5, float(w["r"]), left))
 			if float(w["wait"]) > 0.0:
 				i += 1
 				continue
@@ -705,13 +829,33 @@ func _step_shockwaves(delta: float) -> void:
 ## Cut every crane in front of the blade. Returns how many fell.
 func cut_cranes(at: Vector3, forward: Vector3, reach: float) -> int:
 	var cut := 0
+	var hit := Vector3.ZERO
 	for i in range(_cranes.size() - 1, -1, -1):
 		var off: Vector3 = _cranes[i]["pos"] - at
 		if int(_cranes[i]["mode"]) == FLYING and off.length() < reach and off.normalized().dot(forward) > 0.2:
-			_spark(_cranes[i]["pos"], true)
+			hit = _cranes[i]["pos"]
+			_spark(hit, true)
 			_cranes.remove_at(i)
 			cut += 1
+	if cut:
+		_reflect_cranes(hit)
 	return cut
+
+## A shot or blade must actually destroy a crane, with another airborne
+## target left. Orbiting birds and unrelated hazards survive the reflection.
+func _reflect_cranes(origin: Vector3) -> void:
+	if not loadout or not loadout.ready("disco_ball"):
+		return
+	var lit := false
+	for i in range(_cranes.size()-1,-1,-1):
+		if _cranes[i].mode != FLYING:
+			continue
+		if not lit:
+			lit = loadout.trigger("disco_ball")
+		var point: Vector3 = _cranes[i].pos
+		_tracer(origin,point,true)
+		_spark(point,true)
+		_cranes.remove_at(i)
 
 ## Paper torn out of the Proprietor where the blade bites.
 func blade_impact(at: Vector3, along: Vector3, weight: float) -> void:
@@ -929,6 +1073,7 @@ func _intercept_crane(eye: Vector3, muzzle: Vector3, target: Vector3) -> Vector3
 	var at: Vector3 = _cranes[nearest]["pos"]
 	_cranes.remove_at(nearest)
 	_spark(at, true)
+	_reflect_cranes(at)
 	# Fan the torn paper out across the camera plane.
 	for i in 10:
 		var spoke := view_basis.x.rotated(view_basis.z, TAU * float(i) / 10.0)
@@ -1009,16 +1154,34 @@ func _aim_dir(origin: Vector3, aim: Vector3) -> Vector3:
 func _impact(origin: Vector3, aim: Vector3, base: float, core: float, poise: float, weight: int) -> void:
 	if not boss_vulnerable:
 		return
-	var hit := _confetti_hit(origin, origin + origin.direction_to(aim) * 60.0)
+	var dir := origin.direction_to(aim)
+	var end := origin + dir * 60.0
+	var plate := armor.ray(origin,end) if armor else {}
+	var on_cap := not plate.is_empty() and origin.distance_to(plate.point) <= origin.distance_to(aim_point(origin,dir,60.0))+0.01
+	var hit := 1 if on_cap else _confetti_hit(origin,end)
 	if hit == 0:
 		return
+	if on_cap:
+		aim = plate.point
+		poise = armor.strike(plate.index,weight>0)
+		if armor.health[plate.index] == 0:
+			cap_broken.emit(aim)
+	elif hit == 2:
+		poise = maxf(poise,CORE_POISE)
+	if weight > 0:
+		poise += rift_stagger
+		if open() and loadout and loadout.trigger("shock"):
+			poise += Build.SHOCK_POISE
 	_spark(aim, true)
 	var rings := 2 if weight == 0 else 4
 	for i in rings:
 		_spark(aim + view_basis.x.rotated(view_basis.z, TAU * float(i) / float(rings)) * (0.5 + 0.3 * float(weight)), true)
 	# Paper loses its bite in the air. Past nine metres the gun only teases him.
 	var bite := lerpf(1.0, 0.3, smoothstep(9.0, 17.0, _gap()))
-	boss_hit.emit((core if hit == 2 else base) * bite, hit == 2 and bite > 0.6, aim, poise * bite)
+	var damage := (core if hit == 2 else base) * bite
+	if on_cap or hit == 2:
+		damage *= 1.0 + prism_bonus
+	boss_hit.emit(damage, on_cap or (hit == 2 and bite > 0.6), aim, poise if on_cap else poise * bite)
 
 ## The tonic takes: warm glints rise around him.
 func heal_glow(feet: Vector3) -> void:
@@ -1586,6 +1749,10 @@ func aim_point(origin: Vector3, dir: Vector3, far := 45.0) -> Vector3:
 	var best := far
 	if rig != null and not rig.is_shattered():
 		var to := origin + dir * 90.0
+		if armor:
+			var plate := armor.ray(origin,to)
+			if not plate.is_empty():
+				best = minf(best,origin.distance_to(plate.point))
 		var axis := rig.body_axis()
 		for sphere: Array in [[rig.core_position(), Rig.CORE_RADIUS * Rig.SIZE], [rig.head_position(), Rig.HEAD_RADIUS * Rig.SIZE],
 				[axis[0], Rig.BODY_RADIUS * Rig.SIZE], [axis[1], Rig.BODY_RADIUS * Rig.SIZE],

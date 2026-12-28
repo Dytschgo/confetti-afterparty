@@ -1,7 +1,7 @@
 extends RefCounted
 ## Finds layout faults in a visible screen: controls that overlap, leave their
 ## parent or the screen, text that is cut off, and anything in a header that
-## crosses the cream strip painted on the plate. Returns one line per fault.
+## leaves the title bar of the page. Returns one line per fault.
 const EDGE := 0.6
 
 
@@ -103,29 +103,3 @@ static func _overlaps(these: Array[Control], those: Array[Control], out: PackedS
 			var shared := drawn(a).intersection(drawn(b))
 			if shared.size.x > EDGE and shared.size.y > EDGE:
 				out.append("%s overlaps %s by %s" % [a.name, b.name, shared.size])
-
-
-## Where a plate's texture is cream across its middle: the painted strip, at
-## the plate's own drawing scale, as top and bottom.
-static func painted_strip(path: String, scale: float) -> Vector2:
-	var image := (load(path) as Texture2D).get_image()
-	if image.is_compressed():
-		image.decompress()
-	var rows: Array[int] = []
-	for y in image.get_height() / 4:
-		if is_cream(image.get_pixel(image.get_width() / 2, y)):
-			rows.append(y)
-	return Vector2(rows[0], rows[-1] + 1) * scale
-
-
-## True when a point of a plate drawn at `size` lands on cream artwork.
-static func on_cream(path: String, scale: float, size: Vector2, at: Vector2) -> bool:
-	var image := (load(path) as Texture2D).get_image()
-	if image.is_compressed():
-		image.decompress()
-	var x := at.x / scale if at.x < size.x * 0.5 else image.get_width() - (size.x - at.x) / scale
-	return is_cream(image.get_pixel(int(x), int(at.y / scale)))
-
-
-static func is_cream(c: Color) -> bool:
-	return c.r > 0.8 and c.g > 0.74 and c.b > 0.64 and c.r - c.b > 0.03

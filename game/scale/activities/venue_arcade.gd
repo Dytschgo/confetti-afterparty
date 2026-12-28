@@ -12,6 +12,8 @@ const Surface = preload("res://game/campaign/room_surface.gd")
 const Tour = preload("res://game/scale/tour.gd")
 const Trials = preload("res://game/scale/orrery_trials.gd")
 const PaperView = preload("res://game/scale/view.gd")
+const Guide := preload("res://ui/game_guide.gd")
+const Options := preload("res://game/options.gd")
 const SCRIPTS := {
 	Record.OCEAN:"res://game/scale/activities/ocean/arcade.gd",
 	Record.NEON:"res://game/scale/activities/neon/arcade.gd",
@@ -37,8 +39,11 @@ const PRIZES := {
 var _hall
 var _room: int
 var _attempt
-enum Opening { IDLE, PRESSED, SAVE, WAIT, SCENE, PRESENT, AUDIO, REVEAL }
+enum Opening { IDLE, PRESSED, SAVE, WAIT, SCENE, PRESENT, AUDIO, REVEAL, GUIDE }
 var _opening := Opening.IDLE
+## The moving pictures over the frozen game, before its first start and on H.
+var _guide: Guide
+var _guide_first := false
 var _curtain: CanvasLayer
 var _activity_camera: Camera3D
 var _script: Script
@@ -55,6 +60,7 @@ var _floor: Surface
 var _hall_console := false
 var _pause_room := false
 var _tracked := -1
+var _guide_aisle := false
 # The player has seen the way to the ready part and wants to go on cleaning.
 var _put_off := false
 const PRIZE_DOCK := 3
@@ -151,6 +157,7 @@ func _next_game(start: int) -> int:
 
 func clear_route() -> void:
 	_tracked = -1
+	_guide_aisle = false
 
 # Direction only. The player chooses a game and still has to walk to it
 # and use the normal E prompt. Nothing here changes the room's save data.
@@ -158,7 +165,12 @@ func find_game(first := false) -> void:
 	if active():
 		return
 	if _hall._inside_service():
-		# One car, one aisle: the arrow already leads to the next one.
+		# The carriage has its own goal and route. J asks to see that arrow
+		# even beside the platform door, without pinning a game on the floor.
+		if _room==Record.EXPRESS:
+			_guide_aisle = true
+			_hall.sound.play_ui(&"ui_focus")
+			return
 		_hall._message("Follow the arrow   ·   "+passage_goal())
 		return
 	if not _mapped():
@@ -182,25 +194,37 @@ func guiding() -> bool:
 	return _tracked>=0 and not active() and not _hall.ride.mounted and not _hall._inside_service() \
 			and not _hall.journey.unloading()
 
-func _stand() -> Vector2:
-	return Vector2(0,8) if _tracked==PRIZE_DOCK else _floor.landmarks["site_%d"%_tracked]
+## At the destination the Take or Return button is enough.
+func guiding_passage() -> bool:
+	if not _guide_aisle or not _hall._inside_service():
+		return false
+	var service = _hall.service
+	return not service.at_exit(_hall.eye) if service.claimed else not service.facing_prize(_hall.eye)
 
-func _face() -> Vector3:
-	return _hall.service_beacon.aim_point() if _tracked==PRIZE_DOCK else _floor.targets[_tracked]
+func _stand(site := _tracked) -> Vector2:
+	return Vector2(0,8) if site==PRIZE_DOCK else _floor.landmarks["site_%d"%site]
 
-func _arrived() -> bool:
-	if _tracked==PRIZE_DOCK:
+func _face(site := _tracked) -> Vector3:
+	return _hall.service_beacon.aim_point() if site==PRIZE_DOCK else _floor.targets[site]
+
+func _arrived(site := _tracked) -> bool:
+	if site==PRIZE_DOCK:
 		return _hall._service_dock() and _hall.service_beacon.facing(_hall.eye)
-	return _here()==_tracked
+	return _here()==site
 
-func waypoint() -> Vector2:
+## A hall can point out the next game without changing the player's J pin.
+func next_game_waypoint() -> Vector2:
+	var site := _next()
+	return waypoint(site) if _mapped() and site>=0 else Vector2.INF
+
+func waypoint(site := _tracked) -> Vector2:
 	var eye: Vector3 = _hall.eye.position
 	var pos := Vector2(eye.x,eye.z)
-	if _arrived():
+	if _arrived(site):
 		return pos
-	var stand := _stand()
+	var stand := _stand(site)
 	if pos.distance_squared_to(stand)<0.64:
-		var face := _face()
+		var face := _face(site)
 		return Vector2(face.x,face.z)
 	return _hall.field.paths.next_landmark(pos,stand) if _hall.field.paths else stand
 
@@ -246,7 +270,8 @@ func _goal_for(site: int) -> String:
 		return "Play %s: %s" % [NAMES[_room][site],_prize_for(site)]
 	# The part takes three different games: a replay does not count twice. The 30 second boost of a single win
 	# is a different thing and has its own name on the result.
-	return "%s: 3 games for %s   ·   %d/3" % [NAMES[_room][site],_prize_for(site),Record.count_done(_mask)]
+	var task := "Win 3 for" if _room==Record.ORBIT else "3 games for"
+	return "%s: %s %s   ·   %d/3" % [NAMES[_room][site],task,_prize_for(site),Record.count_done(_mask)]
 
 ## The part all three games have earned, until it is taken or put off with J.
 func prize_goal() -> String:
@@ -309,6 +334,8 @@ func prompt() -> String:
 	if _needs_seals() or _locked(site):
 		return _lock_text(site)
 	var action := "E  Replay " if _mask & (1<<site) else "E  Play "
+	if _room == Record.EXPRESS and (_hall._inside_service() or not _hall.aim_indicator.visible):
+		action = "Click / " + action
 	var shortcut := "   ·   G  Station" if _shortcut_room() and (_mask & 2) else ""
 	# The goal line already names the machine and its prize.
 	if _tracked == site or _next_aboard() == site:
@@ -412,8 +439,12 @@ func _process(_delta: float) -> void:
 			_setup_audio()
 			_opening = Opening.REVEAL
 		Opening.REVEAL:
-			_attempt.process_mode = Node.PROCESS_MODE_INHERIT
 			_finish_opening()
+			if Options.learn(_hall.journey.hotel.settings, "how_%d_%d" % [_room, _site]):
+				_hall.dirty = true
+				_show_guide(true)
+			else:
+				_attempt.process_mode = Node.PROCESS_MODE_INHERIT
 
 func _available_script() -> bool:
 	if not _script:
@@ -448,6 +479,49 @@ func _finish_opening() -> void:
 		_curtain = null
 	set_process(_loading)
 
+func _show_guide(first: bool) -> void:
+	_close_guide()
+	_opening = Opening.GUIDE
+	_guide_first = first
+	if _audio:
+		_audio.advance(_attempt.game,0.0,0.0)
+	_attempt.process_mode = Node.PROCESS_MODE_DISABLED
+	var layer := CanvasLayer.new()
+	layer.layer = 19
+	add_child(layer)
+	_guide = Guide.new()
+	layer.add_child(_guide)
+	_guide.open(_room, _site, NAMES[_room][_site],
+		first, _hall.journey.hotel.settings.get("reduce_motion", false))
+	_hall.pages.subtitles.set_guide(_guide)
+	_guide.closed.connect(_guide_closed)
+
+func _guide_closed(start: bool) -> void:
+	_close_guide()
+	if not start and _guide_first:
+		leave()
+		return
+	_hall.sound.play_ui(&"ui_focus")
+
+func _close_guide() -> void:
+	if not _guide:
+		return
+	_opening = Opening.IDLE
+	_hall.pages.subtitles.set_guide()
+	_guide.get_parent().queue_free()
+	_guide = null
+	if _attempt:
+		_attempt.process_mode = Node.PROCESS_MODE_INHERIT
+
+## Freeze replay status before the attempt can change the completion mask.
+func _start_attempt(site: int, hall_console: bool) -> void:
+	_site = site
+	_tracked = -1
+	_hall_console = hall_console
+	_replay = (_mask & (1<<site))!=0
+	_won = false
+	_result = ""
+
 func try_enter() -> bool:
 	if active():
 		return true
@@ -474,12 +548,7 @@ func try_enter() -> bool:
 		if not _hall._checkpoint():
 			_hall._message("Unsaved   ·   Esc to retry")
 			return true
-	_site = site
-	_tracked = -1
-	_hall_console = _mapped() and not _hall._inside_service()
-	_replay = (_mask & (1<<site))!=0
-	_won = false
-	_result = ""
+	_start_attempt(site, _mapped() and not _hall._inside_service())
 	_pose = _hall.eye.transform
 	_hall._begin_inspection()
 	_hall.aim_indicator.hide()
@@ -488,9 +557,12 @@ func try_enter() -> bool:
 	# The race keeps its lap plate and its drift scale there.
 	if _room == Record.NEON and _site == 1:
 		_hall.pages.subtitles.set_activity(true,236,90)
-	# The Ice Belt has its speed at the left edge.
+	# Crystal Breaker's lanes fill the upper half.
 	elif _room == Record.ORBIT and _site == 0:
-		_hall.pages.subtitles.set_activity(true,96,152)
+		_hall.pages.subtitles.set_activity(true,470)
+	# The other two keep their count under the name.
+	elif _room == Record.ORBIT:
+		_hall.pages.subtitles.set_activity(true,132,0,190.0 if _site == 1 else 280.0)
 	# The Glassworks' board begins a little further left than the others.
 	elif _room == Record.EMBER and _site == 0:
 		_hall.pages.subtitles.set_activity(true,96,0,190.0)
@@ -550,7 +622,8 @@ static func _frame_activity(attempt: Node) -> void:
 		camera.cull_mask &= ~PaperView.PAPER_LAYER
 
 func _play_note(tier: int) -> void:
-	if _room == Record.NEON and _site == 0 and tier < 4:
+	# Drums have their own feedback and a circuit lap shouldn't play the shop chime.
+	if _room == Record.NEON and _site in [0, 1] and tier < 4:
 		return
 	# A plunger, boost or collision is not a purchase. Only chime for a
 	# checkpoint, earned point or win when the game has its own sound cues.
@@ -559,13 +632,24 @@ func _play_note(tier: int) -> void:
 	_hall.sound.play_upgrade(clampi(tier,1,4))
 
 func handle(event: InputEvent) -> void:
+	if _guide:
+		# A key let go behind the pictures must not stay held in the game.
+		if (event is InputEventKey or event is InputEventMouseButton) and not event.pressed:
+			_attempt.handle(event)
+		else:
+			_guide.handle(event)
+		return
 	if _opening != Opening.IDLE:
 		if event is InputEventKey and event.pressed and not event.echo and KEY_ESCAPE in [event.keycode, event.physical_keycode]:
 			leave()
 		return
+	if event is InputEventKey and event.pressed and not event.echo and KEY_H in [event.keycode, event.physical_keycode] and not _won:
+		_hall.sound.play_ui(&"ui_focus")
+		_show_guide(false)
+		return
 	if _attempt.handle(event):
 		leave()
-	elif event is InputEventKey and event.pressed and not event.echo:
+	elif (event is InputEventKey and event.pressed and not event.echo) or (event is InputEventMouseButton and event.pressed) or (_room == Record.EXPRESS and event is InputEventMouse and _attempt.game.won):
 		# A last puzzle move and Escape can arrive in the same physics tick.
 		advance(0.0)
 
@@ -602,6 +686,8 @@ func advance(delta: float) -> void:
 	if not finished or _won:
 		return
 	_won = true
+	if _room == Record.OCEAN and _site == 2 and _attempt.game.place() == 0 and _hall.get("journey"):
+		_hall.journey.race_gold = true
 	if _room==Record.NEON and _hall.arena_show:
 		_hall.arena_show.won(_site,_hall)
 	if _replay:
@@ -610,6 +696,8 @@ func advance(delta: float) -> void:
 		if Record.PARTS.has(_room) and not _hall.service.win_game(_site,_hall_console):
 			return
 		_mask |= 1<<_site
+		if _room == Record.EXPRESS and _mask == Record.ALL and _hall_console and _hall.service_beacon:
+			_hall.service_beacon.show()
 		_result = NAMES[_room][_site]+" complete"
 		if _signs:
 			_signs.update_progress(_mask)
@@ -635,6 +723,10 @@ func advance(delta: float) -> void:
 				_result = _hall.service.prize+" ready"
 		elif Record.PARTS.has(_room) or _room==Record.EMBER:
 			_result += "   ·   %d of 3 won" % Record.count_done(_mask)
+	if not _replay and _hall.get("journey") and _hall.journey.collection:
+		var prize := Tour.Foil.prize(_room)
+		_hall.journey.kit.cash += prize
+		_result += "   ·   +$%dk first win" % (prize/1000)
 	if not _ice_run():
 		_grant_booster(25+(_attempt.game.bonus() if _attempt.game.has_method("bonus") else 0))
 	var screen = _attempt.get("screen")
@@ -649,12 +741,13 @@ func leave() -> void:
 	if _ice_run() and _won and not _result.is_empty():
 		var record_saved: bool = _attempt.save_record()
 		var run: Trials = _attempt.game
-		_result = "Ice Belt   ·   %d gates   ·   %.0f m/s peak" % [run.score,run.peak_speed]
+		_result = "%s   ·   %d crystals   ·   %.0f m/s peak" % [NAMES[_room][_site],run.score,run.peak_speed]
 		_grant_booster(run.boost_percent())
 		if not record_saved:
 			_result += "   ·   Record unsaved"
 		_hall.dirty = true
 		_hall._checkpoint()
+	_close_guide()
 	_finish_opening()
 	_activity_camera = null
 	if _attempt:

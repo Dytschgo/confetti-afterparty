@@ -628,6 +628,8 @@ func active_node_count() -> int:
 # Shared by the six skill casts and their arena variants. Each cast owns its
 # uniforms. A seek before impact must hide even the last frame of the burn.
 class Impact:
+	# Arena casts share one prewarmed set of meshes across equipment changes.
+	var detail := 6
 	var _crater: MeshInstance3D
 	var _cracks: ShaderMaterial
 	var _wave: MeshInstance3D
@@ -684,7 +686,7 @@ class Impact:
 		var span := maxf(end - hit, 0.001)
 		var life := clampf(age / span, 0.0, 1.0)
 		var active := age >= 0.0 and t < end
-		_crater.visible = active
+		_crater.visible = active and detail >= 3
 		var attack := smoothstep(0.0, 0.26 if calm else 0.095, age)
 		var cooling := 1.0 - 0.58 * smoothstep(0.05, 0.68, life)
 		var fade := (1.0 - smoothstep(0.63, 1.0, life)) * intensity
@@ -693,7 +695,7 @@ class Impact:
 		Vfx.animate(_cracks, t, cooling * fade * attack * (0.42 if calm else 0.95), calm)
 		var front := clampf(age / minf(span, 1.18 if _arena else 0.78), 0.0, 1.0)
 		if _wave:
-			_wave.visible = active and not calm and front < 1.0
+			_wave.visible = active and detail >= 4 and not calm and front < 1.0
 			var r := _reach * (0.055 + 1.16 * front * (2.0 - front))
 			_wave.position = origin
 			_wave.scale = Vector3(r, r * 0.76, r)
@@ -702,7 +704,7 @@ class Impact:
 			Vfx.animate(_glass, t, pressure, calm)
 		if _fan:
 			var glow := attack * (1.0 - smoothstep(0.16, 1.0, front)) * intensity
-			_fan.visible = active and glow > 0.001
+			_fan.visible = active and detail >= 5 and glow > 0.001
 			_fan.position = origin
 			_fan.rotation.y = 0.37 + (0.0 if calm else 0.38 * front)
 			_fan.scale = Vector3.ONE * _reach * (1.0 if calm else 0.55 + 0.72 * attack + 0.18 * front)

@@ -15,7 +15,7 @@ func _excursions() -> void:
 	if current_scene:
 		current_scene.queue_free()
 	await process_frame
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)
 
 func _read_timer(active: float, ready: float, empty: float, where: String) -> bool:

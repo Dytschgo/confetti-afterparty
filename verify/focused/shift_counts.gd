@@ -19,17 +19,16 @@ func _fits(hud: HUD) -> bool:
 		if width > label.size.x or label.get_line_count()!=1:
 			print("Overflow ",label.text," ",width," inside ",label.size)
 			return false
-	# The label used to fit but crossed onto the teal tag. On the 660x116
-	# source plate the common light band across glyph rows spans x 322..565.
+	# The figure stands between the word BAG and the right edge of its plate.
 	var base := hud.bag_panel.get_global_rect()
 	var tag := hud.bag_value.get_global_rect()
-	if tag.position.x<base.position.x+base.size.x*0.497-1.0 or tag.end.x>base.position.x+base.size.x*0.849+1.0:
-		print("Outside ivory inset ",tag," / ",base)
+	if tag.position.x<base.position.x+base.size.x*0.25-1.0 or tag.end.x>base.position.x+base.size.x*0.95+1.0:
+		print("Outside its half of the plate ",tag," / ",base)
 		return false
 	var plate := hud.progress_panel
 	var count_end := hud.cleaned_value.global_position.x+hud.cleaned_value.size.x
 	var pct_end := hud.progress_pct.global_position.x+hud.progress_pct.size.x
-	return count_end<=plate.global_position.x+plate.size.x*0.883+1 and pct_end<hud.progress_caption.global_position.x
+	return count_end<=plate.global_position.x+plate.size.x*0.958+1 and pct_end<hud.progress_caption.global_position.x
 
 func _run() -> void:
 	var screen := Control.new()
@@ -85,8 +84,8 @@ func _run() -> void:
 			await process_frame
 			await process_frame
 			t.check(_fits(hud) and hud.bag_value.text==pair[2] and hud.bag_value.get_theme_font_size("font_size")==14
-					and hud.bag_value.horizontal_alignment==HORIZONTAL_ALIGNMENT_CENTER,
-					"%s bag stays inside both bevels at full size %s"%[size,hud.bag_value.text])
+					and hud.bag_value.horizontal_alignment==HORIZONTAL_ALIGNMENT_RIGHT,
+					"%s bag stays inside its plate at full size %s"%[size,hud.bag_value.text])
 		for data in [[8888,100000000],[88888,10000000],[888888,1000000],[100014,100015],[999999,1000000],[999999,999999],[88888888,100000000],[100000000,100000000],[51200014,51200015]]:
 			Counts.apply(hud,data[0],data[1],data[0],data[1])
 			for i in 3:

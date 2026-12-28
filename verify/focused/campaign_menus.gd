@@ -70,18 +70,17 @@ func run() -> void:
 	menu.action.connect(func(id, value): events.append([id,value]))
 	await _room_picker()
 	await _shock_reports(path)
+	_frames(path)
 	await _report_reveal(path)
 	menu.open_pause(j)
 	await fit("fresh pause","ResumeButton")
 	t.check(not "ON DISPLAY" in " ".join(labels(menu)) and not "COLLECTIBLES" in " ".join(labels(menu)), "no empty display count")
-	for name in ["ReturnAwayButton","LobbyButton","TravelButton"]:
+	for name in ["OtherRoomsButton","PhotosButton","TravelButton"]:
 		t.check(not menu.get_button(name), "fresh hides " + name)
 	var card := menu.find_child("CampaignCard",true,false) as Control
 	t.check(card.get_global_rect().position==Vector2.ZERO and is_equal_approx(card.size.y,menu.size.y) and card.size.x<menu.size.x*0.4,
 			"pause stands on the left edge at full height and leaves the game in view: "+str(card.get_global_rect()))
 	t.check(menu.get_button("SettingsButton").global_position.y > menu.get_button("ResumeButton").global_position.y, "one column of choices")
-	await press(KEY_DOWN)
-	t.check(root.gui_get_focus_owner() == menu.get_button("PhotosButton"), "the hotel keeps its photos in the menu")
 	await press(KEY_DOWN)
 	t.check(root.gui_get_focus_owner() == menu.get_button("SettingsButton"), "keyboard advances to Settings")
 	await press(KEY_ENTER)
@@ -117,10 +116,14 @@ func run() -> void:
 	t.check(not menu.get_button("SubtitlesToggle").button_pressed and events.back()==["back",null],"saved subtitle preference restored without emitting")
 	j.last_away = 3
 	j.visited |= 8
+	j.started = true
+	j.collection = true
 	menu.open_pause(j)
 	await fit("lobby return", "ResumeButton")
-	click("ReturnAwayButton")
+	click("OtherRoomsButton")
+	click("Visit3")
 	t.check(events.back() == ["return_away",3], "return to visited room")
+	j.collection = false
 	j.current = 2
 	j.tour.removed = 999999
 	var clock := j.pace()
@@ -144,10 +147,9 @@ func run() -> void:
 	menu.finish_report()
 	graph = menu.find_child("PaceGraph",true,false)
 	t.check(graph.measured == 3 and graph.series[2].is_equal_approx(Vector2(2.0/3, 2.0/3)) and graph.series[-1] == Vector2.ONE, "cumulative graph point agrees with recorded clock")
-	t.check(graph.dots.size()==1 and graph.dots[0].is_equal_approx(Vector2(0.5,1.0/3)) and not graph.sampled
-		and graph._axis(graph._seconds/2)=="0:01","actual Q time lies on the measured cumulative segment")
-	t.check(text_of("ReportTime")=="0:03" and text_of("ReportPaid")=="+$120" and text_of("ReportShocks")=="1"
-		and text_of("ReportPortraits")=="3 / 3","four independent figures include only deposited cash and placed portraits")
+	t.check(graph._axis(graph._seconds/2)=="0:01","the middle of the axis is half the time")
+	t.check(text_of("ReportTime")=="0:03" and text_of("ReportPaid")=="+$120"
+		and text_of("ReportPortraits")=="3 / 3","the figures include only deposited cash and placed portraits")
 	var stay := menu.get_button("BackButton")
 	t.check(stay.text=="Stay here" and stay.size.x<menu.get_button("TravelButton").size.x,"stay action is secondary")
 	await press(KEY_ESCAPE)
@@ -165,17 +167,15 @@ func run() -> void:
 	await fit("sampled Aurora","TravelButton")
 	menu.finish_report()
 	graph = menu.find_child("PaceGraph",true,false)
-	t.check(graph.sampled and graph.dots.size()==aurora.shock_times().size() and graph.dots.size()<130
-		and text_of("ReportPaid")=="$0" and text_of("ReportShocks")=="130" and text_of("ReportPeak")==graph._rate(aurora.peak())
-		and not menu.find_child("ReportPortraits",true,false), "dense graph marks samples but keeps actual cast count, recorded zero and peak")
+	t.check(text_of("ReportPaid")=="$0" and text_of("ReportPeak")==graph._rate(aurora.peak())
+		and not menu.find_child("ReportPortraits",true,false), "a recorded zero and the peak")
 	j.current = j.LAST
 	j.tour.removed = 100000000
 	j.pace().setup(j.tour.removed, j.tour.removed)
 	menu.open_door(j,11)
 	await fit("last stop legacy","TravelButton")
 	t.check(menu.find_child("PaceGraph",true,false)._data.is_empty(), "no fabricated legacy data")
-	t.check(text_of("ReportPaid")=="—" and text_of("ReportShocks")=="—" and text_of("ReportPeak")=="—"
-		and menu.find_child("PaceGraph",true,false).dots.is_empty(),"no guessed receipts or dots for an old clear")
+	t.check(text_of("ReportPaid")=="—" and text_of("ReportPeak")=="—","no guessed receipts for an old clear")
 	click("TravelButton")
 	t.check(events.back() == ["travel",11], "last stop")
 	for room in [2,3,4]:
@@ -183,17 +183,18 @@ func run() -> void:
 	menu.open_pause(j)
 	await fit("away pause","ResumeButton")
 	t.check(not "Checkout" in " ".join(labels(menu)) and not "point" in " ".join(labels(menu)), "five million pickups offer nothing to buy")
-	var lobby := menu.get_button("LobbyButton")
-	t.check(lobby.text=="Go to Lobby" and lobby.accessibility_description.contains("Room progress"),
-			"pause names immediate travel and reassures about the current room")
-	click("LobbyButton")
-	t.check(events.back() == ["lobby",null], "away room action")
+	j.collection = true
+	menu.open_pause(j)
+	click("OtherRoomsButton")
+	click("Visit0")
+	j.collection = false
+	t.check(events.back() == ["return_away",0], "away room action")
 	events.clear()
 	j.milestone.credit(0, j.LAST, j.TOTALS[j.LAST])
 	j.completed = true
 	menu.open_pause(j)
-	await fit("Last Stop settled", "ResumeButton")
-	t.check("new run" in menu.find_child("LastStopNote",true,false).text and events.is_empty(), "the ending names the way to start over, without doing it")
+	await fit("Last Stop settled", "OtherRoomsButton")
+	t.check(events.is_empty() and menu.find_child("PageHeading",true,false).text == "Last Stop", "the ending has its own name")
 	await press(KEY_ESCAPE)
 	t.check(events == [["resume",null]], "Last Stop resumes normally")
 	events.clear()
@@ -248,9 +249,22 @@ func _room_picker() -> void:
 	await fit("picker cancel returns to pause", "OtherRoomsButton")
 	t.check(events.is_empty() and cues == [&"ui_click", &"ui_focus", &"ui_focus", &"ui_focus", &"ui_back"],
 			"opening, focusing and backing out give one cue each without travelling")
+	# From a hall only swept places open. The half done ones wait behind the Lobby.
+	sample.current = 2
+	for room in range(2, 11):
+		sample.clocks[room].setup(sample.TOTALS[room], sample.TOTALS[room] - (1 if room in [3, 4] else 0))
+	menu.open_places(sample)
+	await fit("the choice from a hall", "Visit0")
+	t.check(sample.can_travel(3) and menu.get_button("Visit3").disabled,
+			"the adjacent unfinished room is reachable by its door but locked in the pause list")
+	menu._visit(3)
+	t.check(events.is_empty() and menu.page == "rooms", "a locked adjacent room cannot trigger a trip")
+	t.check(not menu.get_button("Visit6").disabled and menu.get_button("Visit4").disabled and menu.get_button("Visit4").find_child("Lock", true, false) != null
+			and not menu.get_button("Visit2"), "from a hall only the clean rooms are open, and not the one you are in")
+	for room in range(2, 11):
+		sample.clocks[room].setup(sample.TOTALS[room], 0)
+	sample.current = 0
 	sample.last_away = 7
-	menu.open_pause(sample)
-	t.check(menu.get_button("ReturnAwayButton").text == "Return to Aurora Grand Finale", "the quick return names the last hall")
 	menu.close_menu()
 	# From the door: the last place has the focus, and Esc goes back to the room.
 	menu.open_places(sample)
@@ -274,7 +288,7 @@ func _room_picker() -> void:
 	sample.last_finale = Journey.FIGHT
 	menu.open_places(sample)
 	await fit("everything reached", "Visit12")
-	t.check("4 tries so far, last visit" in menu.get_button("Visit12").accessibility_name, "the fight tells its tries")
+	t.check("4 tries, last visit" in menu.get_button("Visit12").accessibility_name, "the fight tells its tries")
 	await press(KEY_ENTER)
 	t.check(events == [["factory",Journey.FIGHT]], "and is chosen like a room")
 	events.clear()
@@ -310,26 +324,42 @@ func _shock_reports(path: String) -> void:
 		sample.pace().advance(23.5,sample.TOTALS[room])
 		menu.open_door(sample,room+1)
 		await fit("Q caption room "+str(room),"TravelButton")
-		t.check("Q SHOCKWAVES" in labels(menu) and text_of("ReportShocks")=="0" and
-				menu.find_children("*","PanelContainer",true,false).filter(func(n):return n.theme_type_variation==&"StatPlate").size()==4,
-				"real zero and four stat plates")
-		t.check(text_of("ShockTip")==("Shockwave clears a patch of paper with Q. Find it in Supplies under Skills." if room<3 else ""),
-				"explain unowned Q only on the first three forward reports")
+		t.check(not "shockwave" in " ".join(labels(menu)).to_lower() and
+				menu.find_children("*","PanelContainer",true,false).filter(func(n):return n.theme_type_variation==&"StatPlate").size()==3,
+				"three stat plates and no word of Shockwaves")
 	sample.current = 1
-	menu.open_door(sample,0)
-	t.check(text_of("ShockTip")=="","no tip on return")
-	sample.kit.levels.shock = 1
-	menu.open_door(sample,2)
-	t.check(text_of("ShockTip")=="" and text_of("ReportShocks")=="0","owned but unused keeps its zero without the tip")
-	sample.kit.levels.shock = 0
 	sample.hotel.fields[1].left = 1
 	menu.open_door(sample,2)
-	t.check(text_of("ShockTip")=="" and menu.get_button("TravelButton").disabled,"no tip at a locked door")
+	t.check(menu.get_button("TravelButton").disabled,"a locked door stays locked")
 	sample.hotel.fields[1].left = 0
 	sample.pace().mark_stats_partial()
 	menu.open_door(sample,2)
-	t.check(text_of("ShockTip")=="" and text_of("ReportShocks")=="—","partial history keeps the note and unknown count")
+	t.check("Bag sales show only activity recorded" in " ".join(labels(menu)),"partial history keeps the note")
 	menu.close_menu()
+
+## The key that opens a page shows no frame. Tab, the arrows and the pad do.
+func _frames(path: String) -> void:
+	const Keys := preload("res://game/controls.gd")
+	var sample := Journey.new()
+	sample.hotel = Ledger.new()
+	sample.hotel.setup(1811,path.path_join("frames"))
+	sample.current = 3
+	sample.tour.removed = sample.TOTALS[3]
+	var was := [Keys.by_mouse, Keys.by_steps, Keys._tree]
+	Keys._tree = self
+	for step: Array in [[KEY_E,false],[KEY_TAB,true],[KEY_B,true],[-1,false],[KEY_ESCAPE,false],[KEY_DOWN,true]]:
+		var event: InputEvent = InputEventMouseButton.new() if step[0] == -1 else InputEventKey.new()
+		if step[0] != -1:
+			event.keycode = step[0]
+		event.pressed = true
+		Keys._event(event)
+		menu.open_door(sample,4)
+		var button := menu.get_button("TravelButton")
+		t.check(button.has_focus() and button.has_focus(true) == step[1], "frame after %s: %s" % [step[0], step[1]])
+	menu.close_menu()
+	Keys.by_mouse = was[0]
+	Keys.by_steps = was[1]
+	Keys._tree = was[2]
 
 func _report_reveal(path: String) -> void:
 	var line := PackedVector2Array([Vector2.ZERO, Vector2(0.5,0.25), Vector2.ONE])
@@ -349,10 +379,6 @@ func _report_reveal(path: String) -> void:
 	t.check(clock.done() and clock.head()==1.0 and clock.elapsed==Reveal.DURATION and Reveal.DURATION==1.2,
 		"reveal settles at exactly 1.2 s")
 	t.check(Reveal.new(true).done() and Reveal.new(true).head()==1.0, "instant reveal starts finished")
-	var casts := PackedVector2Array([Vector2(0.2,0.1),Vector2(0.8,0.9)])
-	t.check(Reveal.shocks_until(casts,2,0.5)==1 and Reveal.shocks_until(casts,2,1.0)==2
-		and Reveal.shocks_until(casts,10,0.5)==5 and Reveal.shocks_until(PackedVector2Array(),0,0.5)==0,
-		"Q count follows recorded cast times, scales compacted samples and lands on the actual total")
 	var bars: Array[Vector2] = [Vector2(0.25,4.0),Vector2(0.5,9.0),Vector2(1.0,2.0)]
 	t.check(Reveal.rates_until(bars,0.1)==Vector2.ZERO and Reveal.rates_until(bars,0.25)==Vector2(4,4)
 		and Reveal.rates_until(bars,0.6)==Vector2(6.5,9) and Reveal.rates_until(bars,1.0)==Vector2(4.25,9),
@@ -391,29 +417,28 @@ func _report_reveal(path: String) -> void:
 	menu.open_door(sample,6)
 	var graph = menu.find_child("PaceGraph",true,false)
 	t.check(menu.report_playing() and graph.reveal==0.0 and text_of("ReportTime")=="0" and text_of("ReportPaid")=="+$0"
-		and text_of("ReportShocks")=="0" and text_of("ReportPeak")=="0.0", "fresh report starts the pen and figures at zero together")
-	var settled := {"ReportTime":"0:04","ReportPaid":"+$4,321","ReportShocks":"2","ReportPeak":graph._rate(pace.peak())}
+		and text_of("ReportPeak")=="0.0", "fresh report starts the pen and figures at zero together")
+	var settled := {"ReportTime":"0:04","ReportPaid":"+$4,321","ReportPeak":graph._rate(pace.peak())}
 	for id: String in settled:
 		var figure := menu.find_child(id,true,false) as Label
 		t.check(figure.accessibility_name.ends_with(settled[id]), "assistive name carries the settled %s while digits count" % id)
 	t.check(str(graph.accessibility_name).begins_with(sample.title(5)+" cleared") and str(graph.accessibility_name).contains("pickups over 0:04"),
 		"one summary for the live region names the settled report")
-	t.check(graph.pickup_heading()=="Pickups over time   ·   0" and graph.average_rate==0.0 and graph.peak_rate==0.0,
+	t.check(graph.pickup_heading()=="0 pickups" and graph.average_rate==0.0 and graph.peak_rate==0.0,
 		"zero pickups and rates before the first animation update")
 	await fit("report revealing","TravelButton")
 	var font := graph.get_theme_font("font","HudNumber") as Font
-	var headline := font.get_string_size("Pickups over time   ·   250,000,000",HORIZONTAL_ALIGNMENT_LEFT,-1,15)
-	var legend := font.get_string_size("Shockwaves · sampled",HORIZONTAL_ALIGNMENT_LEFT,-1,15)
-	t.check(headline.x+20.0<(graph.size.x-legend.x)/2.0 and graph._plot_x(0.0)>6.0
+	var headline := font.get_string_size("250,000,000 pickups",HORIZONTAL_ALIGNMENT_LEFT,-1,15)
+	t.check(headline.x+20.0<graph.size.x/2.0 and graph._plot_x(0.0)>6.0
 		and graph._plot_x(1.0)<graph.size.x-6.0 and is_equal_approx(graph._plot_x(0.5),graph.size.x/2.0),
-		"at 720p the largest count clears the legend and both ends keep the full pen inside")
+		"at 720p the largest count keeps to its half and both ends keep the full pen inside")
 	t.check(not menu.get_button("TravelButton").disabled and not menu.get_button("BackButton").disabled,
 		"Continue and Stay here are live from the first frame")
 	menu._reveal.elapsed = Reveal.DURATION * (1.0 - pow(0.45, 1.0/3.0))
 	menu._apply_report()
-	t.check(is_equal_approx(graph.reveal,0.55) and text_of("ReportTime")=="0:02" and text_of("ReportShocks")=="1"
+	t.check(is_equal_approx(graph.reveal,0.55) and text_of("ReportTime")=="0:02"
 		and text_of("ReportPaid")=="+$1,296" and text_of("ReportPeak")==graph._rate(float(quarter)),
-		"55% of elapsed time and 30% of pickups show 30% of sales, with the timed Q and peak")
+		"55% of elapsed time and 30% of pickups show 30% of sales, with the peak")
 	t.check(absf(graph.pen_count() - (quarter + (half-quarter)*0.2)) <= 1.0, "pen tip counts actual pickups at its time")
 	t.check(graph.average_rate==quarter*0.5 and graph.peak_rate==float(quarter),
 		"average and peak include the empty interval ending at two seconds and exclude the third")
@@ -436,7 +461,7 @@ func _report_reveal(path: String) -> void:
 	t.check(graph.average_rate==pace.average() and graph.peak_rate==pace.peak(),
 		"settled rates come from the recorded shift")
 	t.check(graph.reveal==1.0 and graph.pen_count()==total
-		and graph.pickup_heading()=="Pickups over time   ·   "+Menu.Kit.count(total),
+		and graph.pickup_heading()==Menu.Kit.count(total)+" pickups",
 		"pickup total remains in the header after the pen goes away")
 	menu.open_door(sample,6)
 	t.check(not menu.report_playing() and text_of("ReportPaid")=="+$4,321"

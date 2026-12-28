@@ -147,7 +147,7 @@ func _route() -> bool:
 	_frame(g)
 	t.check(not g.sound._held and not g.tool.suction_active and cues.count(&"vac_stop")==1,"release stops suction")
 	_tap(KEY_ESCAPE)
-	if not _choose(g.pages.menus,"LobbyButton") or not await _arrive(HOTEL):
+	if not _choose(g.pages.menus,"OtherRoomsButton") or not _choose(g.pages.menus,"Visit0") or not await _arrive(HOTEL):
 		return false
 	h = current_scene
 	_equipped(h,"Lobby return")

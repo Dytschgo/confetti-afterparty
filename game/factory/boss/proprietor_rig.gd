@@ -57,6 +57,8 @@ var reduced_motion := false
 var look_target := Vector3(0, 1.6, 18)
 ## 0..1 telegraph glow in the eyes.
 var eye_flare := 0.0
+## Warm the worn gold through the last third without adding camera flashes.
+var last_chime := 0.0
 ## 0..1 wings held wide (phase two only).
 var wing_flare := 0.0
 ## Exposed chest during a punish window.
@@ -76,6 +78,7 @@ var claw_charge := 0.0
 var claw_side := RIGHT
 
 var _built := false
+var _scheduled := false
 var _shadows_ready := false
 var _pose: StringName = &"idle"
 var _time := 0.0
@@ -169,15 +172,26 @@ var _shards: Node3D
 var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
-	if not _built:
+	if not _scheduled:
 		build()
 
 ## Build once. Runs from _ready; set low_graphics/reduced_motion before add_child.
 func build() -> void:
-	if _built:
-		return
-	_built = true
+	for part in build_steps():
+		part.call()
+
+## The blackout can spread mesh construction across frames. Preserve
+## the same sequence for previews, fight restarts and direct launches.
+func build_steps() -> Array[Callable]:
+	if _scheduled:
+		return []
+	_scheduled = true
 	_rng.seed = 5150
+	return [_build_frame, _build_body, _build_head, _build_wings, _build_core,
+			_build_hand.bind(0), _build_sleeve.bind(0), _build_hand.bind(1), _build_sleeve.bind(1),
+			_build_flock, _build_arcs, _build_claw_lightning, _finish_build]
+
+func _build_frame() -> void:
 	_make_materials()
 	_paint = RigPaint.make(_glb_mats, low_graphics)
 	_body = Node3D.new()
@@ -187,19 +201,12 @@ func build() -> void:
 	_torso.name = "Torso"
 	_torso.position = Vector3(0, 5.2, 0)
 	_body.add_child(_torso)
-	_build_body()
-	_build_head()
-	_build_wings()
-	_build_core()
-	for side in 2:
-		_build_hand(side)
-		_build_sleeve(side)
-	_build_flock()
-	_build_arcs()
-	_build_claw_lightning()
+
+func _finish_build() -> void:
 	_finale_burst = _make_burst(180 if low_graphics else 700)
 	add_child(_finale_burst)
 	_build_key_lights()
+	_built = true
 	if is_inside_tree():
 		_apply_pose_now()
 
@@ -488,9 +495,12 @@ func _step_head(delta: float) -> void:
 	var horizontal := Vector2(local_target.x, local_target.z).length()
 	var yaw := clampf(atan2(local_target.x, local_target.z), -0.6, 0.6)
 	var pitch := clampf(atan2(-local_target.y, maxf(horizontal, 0.01)), -0.35, 0.55)
-	var k := 1.0 if delta <= 0.0 else _smooth(3.5, delta)
-	_head_yaw = lerpf(_head_yaw, yaw, k)
-	_head_pitch = lerpf(_head_pitch, pitch, k)
+	# Look into a turn before the shoulders and the heavy coat come round.
+	# At the blind spot keep looking over the same shoulder until he pivots.
+	if local_target.z < 0.0 and absf(local_target.x) < horizontal * 0.16 and absf(_head_yaw) > 0.2:
+		yaw = signf(_head_yaw) * 0.6
+	_head_yaw = lerpf(_head_yaw, yaw, 1.0 if delta <= 0.0 else _smooth(11.5, delta))
+	_head_pitch = lerpf(_head_pitch, pitch, 1.0 if delta <= 0.0 else _smooth(6.0, delta))
 	var tilt := 0.0 if reduced_motion else sin(_time * 0.7) * 0.09
 	if _pose == &"roar" and not reduced_motion:
 		tilt += sin(_time * 9.0) * 0.05
@@ -656,12 +666,12 @@ func _step_materials(_delta: float) -> void:
 	var phase_tint := 1.0 if _phase_two else 0.0
 	_paint.set_shader_parameter("flash", _flash)
 	_mat_mask.emission_energy_multiplier = 0.095 + _flash * 0.29
-	_mat_gold.emission_energy_multiplier = GOLD_GLOW + _flash * RigPaint.GOLD_HIT
+	_mat_gold.emission_energy_multiplier = GOLD_GLOW + 0.14 * last_chime + _flash * RigPaint.GOLD_HIT
 	_mat_coat.emission_energy_multiplier = _flash * 0.28
 	var eye_color := Color(1.0, 0.62, 0.18).lerp(Color(0.85, 0.5, 1.0), phase_tint * 0.6).lerp(Color(1, 1, 0.95), eye_flare * 0.5)
 	_mat_eye.emission = eye_color
-	_mat_eye.emission_energy_multiplier = 2.6 + eye_flare * 6.0 + (4.0 if _shattered else 0.0)
-	var crack_glow := (2.8 + (0.0 if reduced_motion else sin(_time * 5.0) * 0.8)) * phase_tint
+	_mat_eye.emission_energy_multiplier = 2.6 + last_chime * 1.2 + eye_flare * 6.0 + (4.0 if _shattered else 0.0)
+	var crack_glow := (2.8 + last_chime * 1.4 + (0.0 if reduced_motion else sin(_time * 5.0) * 0.8)) * phase_tint
 	if _shattered:
 		crack_glow = 5.0
 	_mat_crack.emission_energy_multiplier = crack_glow

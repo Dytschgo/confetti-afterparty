@@ -6,6 +6,10 @@ const DEPTH := 200
 const CELLS := WIDTH * DEPTH
 const PITCH := 0.1
 const Plan = preload("res://game/campaign/hall_plan.gd")
+const Finish = preload("res://game/campaign/paper_finish.gd")
+# A view of the live, furnished campaign only. No change to the saved
+# height recipe, ID order, landing queue, or standalone field benchmarks.
+var finishes: Finish
 const MIN_X := -Plan.HALF_X
 const MIN_Z := -Plan.HALF_Z
 # Classic constants above remain the old save contract. New hall grids stay
@@ -42,6 +46,7 @@ var sight_crown := AABB()
 var furnished := false
 var lost_key := false
 var layout := VERSION
+var gold_foil := false
 var towers := false
 const BOOTH_FRINGE := 1
 const FRINGE := 2
@@ -178,6 +183,7 @@ func _relief_weight(p: Vector2, h: float, phase: float, scale: float, edge: floa
 # and protection together. A saved field still chooses its original recipe.
 # Bare benchmarks and the isolated train demo use setup() directly.
 func setup_hall(stage: int, lap: int, saved: Dictionary, use_towers: bool, collection: bool) -> bool:
+	gold_foil = collection
 	if stage<0 or stage>=Plan.Identity.HALL_TOTALS.size() or lap<0:
 		return false
 	var amount: int = Plan.Identity.HALL_TOTALS[stage]
@@ -391,12 +397,14 @@ func _weigh_band(band: int, key_site: Vector2) -> void:
 				weights[c-from] = _relief_weight(p,h,phase,scale,edge) if towers else h
 	_bands[band] = [spots,weights]
 
+# Optional source of pristine columns after recipe selection, before any
+# saved counts or access adjustments. Each field owns its arrays and queue.
+static var basis_store: RefCounted
+
 func setup(amount: int, recipe_seed: int, saved: Dictionary = {}, furnish := false, use_towers := false,
 		use_fringe := false, new_map := false) -> bool:
 	if not _configure(amount, recipe_seed, saved, furnish, use_towers, use_fringe, new_map):
 		return false
-	first.resize(cell_count + 1)
-	remaining.resize(cell_count)
 	_candidates.resize(cell_count)
 	var mapped := fringe_recipe==MAP_FRINGE
 	var key_site: Vector2 = Plan.GUEST_KEYS[floor_area.hall] if mapped else Vector2.ZERO
@@ -409,6 +417,19 @@ func setup(amount: int, recipe_seed: int, saved: Dictionary = {}, furnish := fal
 		# A recipe may keep a table. A point far outside only makes it, here on
 		# one thread; afterwards each thread writes nothing but its own cells.
 		_shaper.relief(Vector2(9999,9999),0.0)
+	if basis_store and basis_store.restore(self):
+		_prepare_order()
+	else:
+		if not _generate_basis(key_site):
+			return false
+		if basis_store:
+			basis_store.publish(self)
+	live_count = total
+	return saved.is_empty() or _restore_columns(saved,mapped)
+
+func _generate_basis(key_site: Vector2) -> bool:
+	first.resize(cell_count + 1)
+	remaining.resize(cell_count)
 	_weigh_floor(key_site)
 	# In the order of the cells: every save relies on the exact float sum.
 	var sum := 0.0
@@ -435,10 +456,10 @@ func setup(amount: int, recipe_seed: int, saved: Dictionary = {}, furnish := fal
 	if _shaper and _shaper.has_method("crest"):
 		crest = _shaper.crest()
 	rise = (_crest(total)*tall if towers and not (_shaper and _shaper.has_method("crest")) else crest) / peak
-	live_count = total
 	_hold_back(key_site)
-	if saved.is_empty():
-		return true
+	return true
+
+func _restore_columns(saved: Dictionary, mapped: bool) -> bool:
 	var raw := _saved_columns(saved)
 	if raw.is_empty():
 		return false
@@ -668,10 +689,13 @@ func land(t: float) -> PackedInt32Array:
 	if from >= _landing.size():
 		return PackedInt32Array()
 	var part := _held[released-1]
+	var coat := finishes!=null and finishes.renews
 	while _landing_at < _landing.size() and (_landing_front[_landing_at] <= t or t >= 1.0):
 		var c := _landing[_landing_at]
 		var n := ceili(float(part[c])/_landing_parts[_landing_at])
 		remaining[c] += n
+		if coat and n:
+			finishes.tags[c] = finishes.sample(centers[c],released)
 		held_count -= n
 		part[c] -= n
 		_landing_at += 1
@@ -804,6 +828,17 @@ func _fit_grid() -> bool:
 
 func cell_center(index: int) -> Vector2:
 	return Vector2(min_x+(index%cols+0.5)*PITCH,min_z+(index/cols+0.5)*PITCH)
+
+func paint_finishes(venue: int) -> void:
+	finishes = Finish.new(venue,seed_value)
+	var key: Vector2 = Plan.GUEST_KEYS[floor_area.hall] if waves else Vector2.INF
+	finishes.paint(centers,first,_hands() if parallel else 1,released,recipe,key)
+
+func finish_at(hit: Vector3) -> int:
+	if finishes == null or not hit.is_finite():
+		return Finish.PLAIN
+	var c := column_at(hit.x,hit.z)
+	return finishes.tags[c] if c>=0 and remaining[c]>0 else Finish.PLAIN
 
 func grid_at(x: float, z: float) -> int:
 	var col := floori((x-min_x)/PITCH)
@@ -962,7 +997,7 @@ func pressure_depth(eye: Vector3, target: Vector2, radius: float, guard_roller :
 					depth[c] = 0
 	return depth
 
-func aim(eye: Vector3, direction: Vector3, reach: float = 4.0) -> Vector3:
+func aim(eye: Vector3, direction: Vector3, reach: float = 4.0, catch_air := false) -> Vector3:
 	if live_count <= 0 or direction.is_zero_approx() or reach <= 0:
 		return Vector3.INF
 	var ray := direction.normalized()
@@ -970,6 +1005,7 @@ func aim(eye: Vector3, direction: Vector3, reach: float = 4.0) -> Vector3:
 	# so a single sheet thinner than the step is still addressable from above.
 	var end := minf(reach, -eye.y/ray.y) if ray.y < 0.0 else reach
 	var n := maxi(1, ceili(end / 0.033))
+	var loft := catch_air and finishes!=null and finishes.loft_time>0.0
 	for k in n+1:
 		var p := eye + ray * (end * k / n)
 		if open_min_z > min_z and p.z < open_min_z:
@@ -977,10 +1013,18 @@ func aim(eye: Vector3, direction: Vector3, reach: float = 4.0) -> Vector3:
 		var c := physical_cell(p.x,p.z)
 		if c>=0 and access and links[c]!=0:
 			c=visible_column(c)
-		if c >= 0 and remaining[c] > 0 and p.y <= remaining[c]*rise + 0.003:
-			if (floor_area or sight_box.has_area()) and (obstructed(eye,p) or _behind(eye,c)):
-				return Vector3.INF
-			return Vector3(p.x, maxf(0.0, p.y), p.z)
+		if c<0 or remaining[c]<=0:
+			continue
+		var above := p.y-remaining[c]*rise
+		if above>0.003:
+			if not loft or above>0.58 or not Finish.airborne(finishes.tags[c]):
+				continue
+			var lift := finishes.lift(finishes.tags[c],first[c]+remaining[c]-1,seed_value,centers[c])
+			if lift<=0.0 or absf(above-lift)>0.052:
+				continue
+		if (floor_area or sight_box.has_area()) and (obstructed(eye,p) or _behind(eye,c)):
+			return Vector3.INF
+		return Vector3(p.x, maxf(0.0, p.y), p.z)
 	return Vector3.INF
 
 # A missed primary may still straddle paper. Keep the original ray and floor

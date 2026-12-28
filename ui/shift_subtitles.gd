@@ -64,6 +64,7 @@ var _report := false
 var _indent := 0
 var _width := SIDE_WIDTH
 var _activity := false
+var _guide: Control
 var _aside := false
 var _clearance := HUD_CLEARANCE
 
@@ -82,6 +83,7 @@ var _given := ""
 func _init() -> void:
 	name = "ShiftSubtitles"
 	add_to_group(Controls.PROMPTS)
+	add_to_group(&"shift_subtitles")
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_lane.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -90,12 +92,11 @@ func _init() -> void:
 	_lane.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_lane.offset_bottom = -HUD_CLEARANCE
 	_side()
-	var ink := StyleBoxFlat.new()
-	ink.bg_color = Color(Metal.SHADE,0.72)
-	ink.set_corner_radius_all(5)
-	ink.set_content_margin_all(4)
-	ink.content_margin_left = 11
-	ink.content_margin_right = 11
+	var ink := Metal.A.glass("tool_plate",[11,4,11,4])
+	ink.top.a = 0.76
+	ink.bottom.a = 0.76
+	ink.line_top.a = 0.3
+	ink.line_bottom.a = 0.2
 	plate.name = "SubtitlePlate"
 	plate.add_theme_stylebox_override("panel",ink)
 	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -176,6 +177,37 @@ func set_activity(enabled: bool, top := 96, indent := 0, width := SIDE_WIDTH) ->
 	_lane.offset_bottom = 0 if enabled else -_clearance
 	_side()
 
+## Above the playfield the whole left half is free. Rewrap any sentence
+## still playing when the scope opens, keeping its font size and timing.
+func fit_above_playfield(viewport: Viewport, top: int) -> void:
+	if not _activity or get_viewport() != viewport:
+		return
+	_lane.offset_top = top
+	_width = BODY_WIDTH
+	controls_changed()
+
+## Only the plate changes canvas. The original lane keeps the exact placement
+## for this game and the audio player keeps ownership of the current sentence.
+func set_guide(guide: Control = null) -> void:
+	if _guide == guide:
+		return
+	if _guide:
+		_guide.tree_exiting.disconnect(set_guide)
+		visibility_changed.disconnect(_sync_guide)
+	_guide = guide
+	if _guide:
+		_guide.tree_exiting.connect(set_guide)
+		visibility_changed.connect(_sync_guide)
+		_sync_guide()
+		plate.reparent(_guide.captions, false)
+	else:
+		plate.reparent(_lane, false)
+	_side()
+	controls_changed()
+
+func _sync_guide() -> void:
+	_guide.captions.visible = is_visible_in_tree()
+
 ## Something on the floor straight ahead wants to be seen: captions go left.
 func set_aside(enabled: bool) -> void:
 	if enabled==_aside:
@@ -186,7 +218,7 @@ func set_aside(enabled: bool) -> void:
 
 func _side() -> void:
 	var left := _activity or _aside
-	plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if _report else Control.SIZE_SHRINK_BEGIN if left else Control.SIZE_SHRINK_END
+	plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if _report or _guide else Control.SIZE_SHRINK_BEGIN if left else Control.SIZE_SHRINK_END
 	_lane.anchor_right = 1.0 if _report else 0.5
 	_lane.offset_left = 0 if _report else EDGE+_indent+_beside()
 	_lane.offset_right = 0 if _report else -TOOL_GAP
@@ -200,6 +232,8 @@ func _beside() -> float:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
 		_side()
+		if _guide or (_activity and _width == BODY_WIDTH):
+			controls_changed()
 
 # On a room report, use the clear strip below the live travel buttons.
 # Keep the current sentence on one line when the extra width allows it.
@@ -264,11 +298,14 @@ func _show_line(who: String, words: String, clip: AudioStream = null, painting_i
 	for label: Label in [speaker,line]:
 		label.add_theme_font_size_override("font_size",px)
 	var width := line.get_theme_font("font").get_string_size(words,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x
-	var most := 1040.0 if _report else _width if _activity or _aside else BODY_WIDTH*Options.text
+	var most := 1040.0 if _report or _guide else _width if _activity or _aside else BODY_WIDTH*Options.text
 	if not _report:
 		# Name, margins and picture share the lane with the words.
 		var beside := speaker.get_minimum_size().x+9+22+(PICTURE+13 if picture.visible else 0)
-		most = minf(most,maxf(160.0,size.x*0.5-EDGE-TOOL_GAP-beside))
+		var available := size.x*0.5-EDGE-TOOL_GAP
+		if _guide:
+			available = size.x-2.0*maxf(EDGE,_guide.caption_inset)
+		most = minf(most,maxf(160.0,available-beside))
 	if width+3>most:
 		# Even lines read better than one last word on its own.
 		most = minf(most,maxf(width/ceilf(width/most)*1.14,most*0.6))

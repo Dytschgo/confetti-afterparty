@@ -66,6 +66,10 @@ func refresh() -> void:
 	if g.press:
 		g.press.refresh(g.field)
 	g.doors.refresh(j.tour.removed,j.tour.total(),g.hunt!=null and g.hunt.placed==7, g.hunt.hung_count() if g.hunt else 0)
+	if j.collection and g.playing and g.notice_time<=0 and not g.ride.mounted and j.kit.count<j.kit.capacity():
+		var hint: String = j.fitting_notice()
+		if hint:
+			g._message(hint)
 
 const ANSWERS := [["Look round: the curtains open",Vector2(-13,0)],["Look round: the chandeliers light up",Vector2.ZERO],
 	["Look round: the organ wakes",Vector2(-3.7,-10.8)]]
@@ -163,13 +167,16 @@ func action(id: String, value: Variant = null) -> void:
 		"buy":
 			if g.pages.mode=="shop":
 				_buy(value)
+		"kit_changed":
+			g._refresh_kit()
+			refresh()
 		"equip_skill":
 			g.sound.play_ui(&"ui_focus")
 			checkpoint()
 			refresh()
-		"lobby":
-			if g.pages.mode=="pause":
-				travel(0)
+		"return_away":
+			if g.pages.mode=="pause" and j.can_teleport(int(value)):
+				travel(int(value))
 		"travel":
 			if g.pages.mode=="door" and value==g.pages.target:
 				travel(int(value))
@@ -186,9 +193,10 @@ func action(id: String, value: Variant = null) -> void:
 				changing = true
 				g.ready_to_save = false
 				g.sound.stop_all()
+				var fight: bool = value == Journey.FIGHT and j.can_reach(Journey.FIGHT)
 				var settings: Dictionary = j.hotel.settings
 				get_tree().set_meta("factory_launch", {
-					"mode": "valley",
+					"mode": "boss" if fight else "valley",
 					# Changed in this hall's settings, it counts from the next place on.
 					"low": bool(settings.get("low_graphics", g.low)),
 					"reduced": bool(settings.get("reduce_motion", false)),
@@ -203,10 +211,10 @@ func action(id: String, value: Variant = null) -> void:
 					"jets": g._riptide_powered(),
 					"campaign_return": true,
 				})
-				Card.go(get_tree(),Card.FACTORY,Card.WORKS,j.travel_saved,_stay_here)
-		"sell","donate":
+				Card.go(get_tree(),Card.FACTORY,Card.FIGHT if fight else Card.WORKS,j.travel_saved,_stay_here)
+		"donate":
 			if g.pages.mode=="freight" and g.ship and g.port_dispatch.endpoint(g.eye.position)==1:
-				_send(id,int(value) if id=="donate" else 0)
+				_send(int(value))
 		"title","quit":
 			var acknowledged: bool = g.pages.warned_exit(id)
 			if g.pages.warned_retired() or checkpoint() or acknowledged:
@@ -279,6 +287,8 @@ func _buy(id: String) -> void:
 		g._refresh_kit()
 		if not equipped and j.kit.level("vacuum"):
 			g.sound.play_ui(&"shop_vac_buy")
+		elif id=="motor" and (not j.kit.level(id) or j.kit.half(id)):
+			g.sound.play_upgrade(4 if j.kit.half(id) else mini(j.kit.motor_steps,4))
 		elif id=="motor":
 			g.sound.machine_cue(&"motor",j.kit.level(id))
 		else:
@@ -291,11 +301,7 @@ func _buy(id: String) -> void:
 		g.sound.play_ui(&"shop_denied")
 	g.pages.shop.refresh()
 
-func _send(id: String, requested: int) -> void:
-	if id=="sell":
-		g._resume()
-		g._unload(false,true)
-		return
+func _send(requested: int) -> void:
 	# The achievement survives a new run. Each ship starts empty.
 	var already_earned := j.ship_award
 	var accepted := j.contribute(g.ship,requested)
@@ -306,14 +312,11 @@ func _send(id: String, requested: int) -> void:
 	if not checkpoint():
 		g.pages.port.open_counter(j)
 		return
-	g._resume()
+	# The counter shows the paper go aboard and then resumes by itself.
+	g.pages.port.loaded(accepted)
 	if j.ship_award and not already_earned:
 		g.encore.hit(1)
 		g._message("Achievement   ·   "+Journey.Ship.ACHIEVEMENT)
-	elif j.donated==Journey.Ship.GOAL:
-		g._message("Shipment complete   ·   Ship departing")
-	else:
-		g._message("Loaded %s of 500,000   ·   No sale" % g.num(j.donated))
 
 func use_exit(door: Door) -> void:
 	var target: int = g.doors.target(door)
@@ -328,7 +331,7 @@ func use_exit(door: Door) -> void:
 		page("door",target)
 
 # Once Ember is bare there is no paper left to charge or spend a Q on.
-# Let players take an impression at the last seal with the same tier IV tool.
+# Let players take an impression at the last seal with a mastered Shockwave.
 # This is an optional recipe, never a cast, a payment or a door requirement.
 func _cold_forge() -> bool:
 	return not g.arcade and g.forge != null and not g.field.live_count and g.forge.mask == 7 \
@@ -427,10 +430,10 @@ func key(code: int) -> bool:
 				page("shop")
 		KEY_F:
 			if not j.kit.level("find"):
-				g._message("Find Paper   ·   Available in Supplies")
+				g._message(g.Cleaning.FIND_LOCKED if j.collection else "Find Paper   ·   Available in Supplies")
 			elif g._inside_service() or g._on_ice() or g._in_gallery():
 				g._message("Use Find on the main floor")
-			elif g.scan.scan_field(g.field,g.low)==0:
+			elif not g._scan_paper():
 				g._message("No paper left")
 			else:
 				_last_paper.dismiss()
@@ -438,6 +441,9 @@ func key(code: int) -> bool:
 		KEY_Q,KEY_C,KEY_X:
 			var slot_idx := 0 if code == KEY_Q else (1 if code == KEY_C else 2)
 			var id := j.kit.belt.equipped_id(slot_idx)
+			if id.is_empty() and j.kit.belt.ring:
+				g._message(g.Cleaning.EMPTY)
+				return true
 			if id.is_empty():
 				id = "shock" if code == KEY_Q else ("overdrive" if code == KEY_C else "magnet")
 			if SkillRegistry.is_plugin(id):
@@ -552,7 +558,9 @@ func _context_prompt() -> String:
 		if not action.is_empty():
 			return action
 	if _at_die():
-		return "E  Stamp Sunfire   ·   Gold %s rings"%j.kit.belt.key_label("shock","Shockwave") if j.kit.level("shock")>=Tour.MAX_LEVEL else "B  Optional gold rings need Shockwave IV"
+		if j.tour.shock_mastered():
+			return "E  Stamp Sunfire   ·   Gold %s rings"%j.kit.belt.key_label("shock","Shockwave")
+		return "B  Optional gold rings need Shockwave III" if j.kit.belt.ring else "B  Optional gold rings need Shockwave IV"
 	if g.press:
 		var text: String = g.press.prompt(p,-g.eye.global_basis.z)
 		if text:
@@ -586,6 +594,8 @@ func _context_prompt() -> String:
 # Catch the player's glance at the enamel sign. A short look lights the
 # original arch once. The player still walks there and decides whether to ride.
 func _has_first_ride() -> bool:
+	if j.kit.belt.ring:
+		return not g.garden_pass.discovered and not j.kit.belt.garden_claimed and not j.kit.belt.ready("shock")
 	return not g.garden_pass.discovered and not j.kit.belt.garden_claimed and (
 			not j.kit.level("shock") or j.kit.belt.charge < j.kit.belt.max_charge())
 
@@ -639,7 +649,7 @@ func _arch_goal() -> String:
 		return ""
 	if _has_first_ride() and (near!=1 or j.kit.count<j.kit.capacity()):
 		if j.kit.level("shock"):
-			return "First ride charges "+j.kit.belt.key_label("shock","Shockwave")
+			return "First ride recharges Shockwave" if j.kit.belt.ring else "First ride charges "+j.kit.belt.key_label("shock","Shockwave")
 		return "Ride the arch: a shortcut home"
 	return ""
 
@@ -752,7 +762,7 @@ func _job() -> Array:
 		# the compass, even when the player turns away from the door.
 		return [g.hunt.objective(g.eye),g.doors.guidance.bind(g.eye) if bare else Callable(),true]
 	if bare:
-		if _cold_forge() and j.kit.level("shock")>=Tour.MAX_LEVEL and not g.doors.facing(g.eye):
+		if _cold_forge() and j.tour.shock_mastered() and not g.doors.facing(g.eye):
 			return ["Stamp Shockwave at III: gold rings",
 				Callable() if _at_die() else Door.bearing.bind(g.eye,Forge.SITES[2]),true]
 		if _ember_first():

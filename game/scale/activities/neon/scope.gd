@@ -57,6 +57,7 @@ var _map_box := Rect2()
 func setup(model: Trials, again: bool) -> void:
 	_game = model
 	_replay = again
+	_deco_still = model._slow
 	set_process(model.site == Trials.Site.KART and not model._slow)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -137,7 +138,7 @@ func refresh() -> void:
 	elif g.won:
 		_accent = MINT
 		reading = _result if not _result.is_empty() else (("Replay complete   ·   " + WIN_LINES[g.site]) if _replay else WIN_LINES[g.site])
-		_action = "E / Enter  Return to Neon Arena"
+		_action = "E / Enter  Return"
 	if _status != reading:
 		_status = reading
 		var mode := "Replay. " if _replay else ""
@@ -153,12 +154,45 @@ func _draw() -> void:
 		_draw_kart()
 		return
 	var badge := deco_badge(idx, Trials.NAMES[idx].to_upper(), CYAN, _replay, MAGENTA)
-	var exits := deco_exits("Esc  Leave" if _game.won else "R  Retry   ·   Esc  Leave", _accent)
-	var bar := MINT if _game.won else (GOLD if idx == Trials.Site.PINBALL and _fill >= 5.0 / 6.0 else CYAN)
-	deco_header(badge.end.x, exits.position.x, OBJECTIVES[idx], _segments, _fill, bar,
-		_detail, GOLD if _game.won else WHITE, Color(MINT if _game.won else CYAN, 0.8), SLOT_BG)
+	var g := _game
+	var exits := deco_exits("Esc  Leave" if g.won else "H  How to   ·   R  Retry   ·   Esc  Leave", CYAN)
+	var bar := MINT if g.won else (GOLD if idx == Trials.Site.PINBALL and _fill >= 5.0 / 6.0 else CYAN)
+	var extras := [["pips", g.balls_left, 3, WHITE, "ball"]] if idx == Trials.Site.PINBALL else []
+	var done := _segments if g.won else (g.score if idx == Trials.Site.DRUMS else g.pinball_stars_count())
+	deco_progress(badge.end.x, exits.position.x, ["drum", "flag", "star"][idx], done, _segments, _fill, bar,
+		Color(MINT if g.won else CYAN, 0.8), DECO_OPEN, extras)
 	var strip := deco_controls(_action, _accent)
-	deco_status(_status, _accent, strip.position.y)
+	if g.won:
+		deco_won(_result, strip.position.y)
+	elif g.failed:
+		deco_cue([["icon", "again", AMBER, 26.0], ["key", "Space", true]], AMBER, strip.position.y)
+	elif idx == Trials.Site.DRUMS:
+		_cue_drums(strip.position.y)
+	else:
+		_cue_pinball(strip.position.y)
+
+
+## An eye while the lights play, a hand when it is the player's turn.
+func _cue_drums(above: float) -> void:
+	var g := _game
+	var verdict := 0
+	if g.feedback_left > 0.0:
+		verdict = -1 if g.feedback.begins_with("Wrong") else (1 if "locked" in g.feedback else 0)
+	var mine: bool = g.drum_phase == Trials.DrumPhase.PLAY
+	deco_cue([["icon", "hand" if mine else "eye", CYAN if mine else GOLD, 28.0],
+		["pips", g.drum_step if mine else 0, g.current_pattern().size(), MINT]], CYAN if mine else GOLD, above, 260.0, verdict)
+
+
+## The plunger, the stars still dark, and the way to the open cup.
+func _cue_pinball(above: float) -> void:
+	var g := _game
+	if g.ball_in_shooter:
+		deco_cue([["key", "Space", true], ["bar", g.plunger_charge, GOLD, 120.0]], GOLD, above, 260.0)
+	elif g.pinball_cup_open():
+		deco_cue([["icon", "ball", WHITE, 18.0], ["icon", "arrow", GOLD, 24.0], ["icon", "trophy", GOLD, 28.0]], GOLD, above, 260.0)
+	else:
+		deco_cue([["icon", "ball", WHITE, 18.0], ["icon", "arrow", Color(WHITE, 0.6), 20.0],
+			["pips", g.pinball_stars_count(), 5, GOLD, "star"]], CYAN, above, 260.0)
 
 
 # -- Rooftop Circuit ------------------------------------------------------------
@@ -194,16 +228,16 @@ func _draw_kart() -> void:
 
 	# Leave room for the shared plates' outer strokes and side studs.
 	draw_set_transform(Vector2(-6, 0))
-	var exits := deco_exits("Esc  Leave" if _game.won else "R  Retry   ·   Esc  Leave", _accent)
+	var exits := deco_exits("Esc  Leave" if _game.won else "H  How to   ·   R  Retry   ·   Esc  Leave", CYAN)
 	draw_set_transform(Vector2(0, -2))
 	var strip := deco_controls(_action, _accent)
 	draw_set_transform(Vector2.ZERO)
-	_draw_place(Vector2(safe.end.x - inset - 82.0, exits.end.y + 75.0))
-	_draw_map(Rect2(safe.position.x + inset + 34.0, strip.position.y - 178.0, 190.0, 150.0))
+	_draw_place(Vector2(safe.end.x - inset - 82.0, exits.end.y + 88.0))
+	_draw_map(Rect2(safe.position.x + inset + 34.0, strip.position.y - 194.0, 190.0, 150.0))
 	_draw_call()
-	var above := strip.position.y - 2.0
+	var above := strip.position.y - 18.0
 	if _game.won:
-		deco_status(_status, _accent, above)
+		deco_won(_result, above)
 	else:
 		_draw_dash(above, kmh, charge, nitro)
 
@@ -320,26 +354,24 @@ func _draw_kart_header(safe: Rect2, inset: float) -> void:
 	var race := _game.race
 	var per_lap: int = race.track.SECTORS
 	var done := race.sector() - (race.lap() - 1) * per_lap
-	var hint := "LAP %d OF %d" % [race.lap(), race.LAPS] if race.lap() < race.LAPS else "LAST LAP"
-	if not _game.started:
-		hint = "W AT THE GREEN LIGHT"
-	elif _game.won:
-		hint = "FINISH"
-	hint = Controls.say(hint)
+	# Before the start the key and the light it waits for, then the parts of the lap.
+	var panel := Rect2(mid - 122.0, top + 1.0, 244.0, 38.0)
+	draw_style_box(_deco_box(BACKDROP, Color(CYAN, 0.60), 19), panel)
+	var y := panel.get_center().y
 	if _replay:
-		hint = "REPLAY   ·   " + hint
-	# A long button name gets a longer plate.
-	var words := _title_font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-	var width := maxf(326.0 if _replay else 244.0, words + 144.0)
-	var panel := Rect2(mid - width * 0.5, top + 3.0, width, 34.0)
-	draw_style_box(_deco_box(BACKDROP, Color(CYAN, 0.60), 17), panel)
-	deco_text(panel.position.x + (width - 112.0) * 0.5, top + 25.0, hint, _title_font, 13, _accent, width - 136.0)
+		Glyph.paint(self, "again", Rect2(panel.end.x + 10.0, y - 11.0, 22.0, 22.0), MAGENTA)
+	if not _game.started:
+		var parts := [["key", "W", true]]
+		for i in 3:
+			parts.append(["icon", "ball", MINT, 18.0])
+		deco_parts(parts, Vector2(mid - deco_parts_w(parts) * 0.5, y))
+		return
+	Glyph.paint(self, "flag" if race.lap() >= race.LAPS else "again", Rect2(panel.position.x + 20.0, y - 10.0, 20.0, 20.0), _accent)
+	var step := (panel.size.x - 74.0) / per_lap
 	for i in per_lap:
-		var pip := Vector2(panel.end.x - 92.0 + 14.0 * i, top + 20.0)
-		var next := i == done and not _game.won
-		_deco_diamond(pip, 5.5, GOLD if next else CYAN)
-		if i >= done and not _game.won:
-			_deco_diamond(pip, 2.0 if next else 4.0, INK)
+		var passed: bool = i < done or _game.won
+		draw_style_box(_deco_box(CYAN if passed else (GOLD if i == done else SLOT_BG), Color(0, 0, 0, 0), 4),
+			Rect2(panel.position.x + 54.0 + step * i, y - 4.0, step - 4.0, 8.0))
 
 
 func _draw_place(at: Vector2) -> void:

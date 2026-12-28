@@ -2,11 +2,14 @@ extends SceneTree
 ## Simulated deposits to exercise the real linked saves and price book.
 ## No movement or timing claims. The independent Windows input route supplies those.
 const Fixture = preload("res://verify/focused/fixture.gd")
+const Facts = preload("res://verify/fixtures/old_save_facts.gd")
 const Journey = preload("res://game/campaign/journey.gd")
 const Identity = preload("res://game/campaign/venue_identity.gd")
 const Feats = preload("res://game/scale/feats.gd")
 const Campaign = Journey.Campaign
 const Hall = Journey.Field
+# Exercise a mid-room Luck purchase and an entire untrained route.
+# Luck I pays once around the middle of each hundred, after purchase.
 var t := Fixture.new("collection-route")
 
 func _initialize() -> void:
@@ -21,7 +24,60 @@ func _run() -> void:
 	_recovery(t.work_dir("recovery"))
 	_mixed(t.work_dir("mixed"))
 	_mixed_versions(t.work_dir("two-formats"))
+	await _key_service(t.work_dir("paid-vac"),true)
+	await _key_service(t.work_dir("by-hand"),false)
+	await Fixture.drain_audio(self, 0.3)
 	t.finish(self)
+
+# Stage the two hotel clears and the column over the Sunrise key. Let the
+# hall roll and equip the prize, then reopen the actual save before service.
+func _key_service(path: String, paid_vac: bool) -> void:
+	var j := _open(path)
+	if not t.check(j!=null and j.begin() and Facts.clean(j,0,1.0) and j.hotel.reward_clear()==150,"earn the Lobby bonus"):
+		return
+	var paid := 108 if paid_vac else 0
+	if paid_vac and not t.check(j.buy("vacuum") and j.kit.cash==42,"pay for the vacuum"):
+		return
+	if not t.check(j.travel(1) and Facts.clean(j,1,1.0) and j.travel(2) and j.kit.service_ready(j.hotel_clean())
+			and j.kit.service_refund()==paid,"enter Sunrise with unclaimed service"):
+		return
+	set_meta("journey_session",j)
+	var g := preload("res://game/scale/grand_tour.gd").new()
+	root.add_child(g)
+	current_scene = g
+	await process_frame
+	g.set_physics_process(false)
+	var cell := g.lost_key.cell
+	j.kit.unload()
+	while g.field.remaining[cell]:
+		var count := mini(g.field.remaining[cell],j.kit.capacity())
+		if not t.check(j.tour.collect(count) and j.kit.unload()==count,"clear one load from the key column"):
+			g.free()
+			return
+		g.field.remaining[cell] -= count
+		g.field.live_count -= count
+	var cash := j.kit.cash
+	var id := "motor" if paid_vac else "vacuum"
+	g.eye.position = Vector3(g.lost_key.site.x,1.64,g.lost_key.site.y)
+	seed(11 if paid_vac else 3)
+	g._check_key(0.0)
+	if not t.check(g.finds.current and g._pending_key_upgrade.get("id")==id,"Sunrise key offers "+id):
+		g.free()
+		return
+	g.finds.current.dismiss()
+	t.check(g._checkpoint() and j.kit.level(id)==1 and j.kit.cash==cash and j.kit.price("motor")==(340 if paid_vac else 20),
+			"fit the free "+id+" and save with the normal next price")
+	g.free()
+	j = _open(path)
+	if not t.check(j!=null and j.kit.level(id)==1 and j.kit.items.has("key101") and j.kit.service_refund()==paid,
+			"after reload the key leaves the $%d invoice unchanged"%paid):
+		return
+	t.check(j.kit.claim_service(j.hotel_clean()) and j.kit.cash==cash+paid and j.kit.level("motor")==3
+			and j.checkpoint(),"fit Motor III and refund only the $%d paid"%paid)
+	j = _open(path)
+	t.check(j!=null and not j.kit.claim_service(true) and j.kit.cash==cash+paid
+			and j.drive_gate().get("target")==50000 and j.kit.price("motor")==787 and not j.kit.grant_free_upgrade("motor"),
+			"no second refund on reload and Motor IV still needs the Sunrise target")
 
 func _open(path: String) -> Journey:
 	if path.is_empty():
@@ -89,9 +145,11 @@ func _take(j: Journey,f: Hall,n: int) -> bool:
 func _opening(path: String, service: bool) -> void:
 	var j := _open(path)
 	if not t.check(j!=null and j.begin() and not j.drives_paced and j.kit.capacity()==18,
-			"new 18-slot campaign without any automatic motor gate"):
+			"new 18-slot campaign uses the Collection schedule, independent of classic gates"):
 		return
 	t.check(not j.buy("bag") and not j.buy("motor") and j.kit.cash==0,"empty wallet buys nothing")
+	t.check(not j.kit.level("find") and j.skill_points()==2 and j.train_skill("find") and j.skill_points()==1,
+		"train Find from the starting points before any money")
 	for n in [18,18]:
 		t.check(_gather(j,n) and j.kit.pending()==18 and _sell(j),"earn and unload a hand bag")
 	if not _buy(j,"bag",30,100):
@@ -99,17 +157,22 @@ func _opening(path: String, service: bool) -> void:
 	for n in [100,100]:
 		t.check(_gather(j,n) and _sell(j),"hand bag I can actually hold and sell 100")
 	_buy(j,"vacuum",108,100)
+	if service:
+		_buy(j,"luck",35,100)
+	var lobby_extra := 3*8-35 if service else 0
+	var hotel_extra := lobby_extra+14*12 if service else 0
+	var ballroom_extra := 10000*10 if service else 0
 	t.check(_gather(j,100) and _sell(j),"earn another 100 by vacuum")
 	_buy(j,"bag",120,500)
 	t.check(_gather(j,183) and not j.can_travel(1) and _sell(j),"1 left cannot open a door")
 	j = _open(path) if j.checkpoint() else null
-	if not t.check(j!=null and j.removed()==519 and j.kit.cash==261,"cold resume at the last Lobby scrap"):
+	if not t.check(j!=null and j.removed()==519 and j.kit.cash==261+lobby_extra and j.kit.level("luck")==int(service),"cold resume preserves the Luck purchase and only the earned foil"):
 		return
 	t.check(_gather(j,1) and j.hotel.reward_clear()==150 and not j.hotel.reward_clear() and _sell(j),"last ID earns exactly one clear bonus and $1")
 	_buy(j,"wide",85,500)
 	_buy(j,"sprint",65,500)
-	_buy(j,"find",45,500)
-	if not t.check(j.travel(1) and j.kit.cash==217 and j.kit.capacity()==500 and not j.kit.serviced,"travel gives no free storage"):
+	t.check(j.kit.level("find")==1 and not j.buy("find"),"Find is already equipped after a cold resume")
+	if not t.check(j.travel(1) and j.kit.cash==262+lobby_extra and j.kit.capacity()==500 and not j.kit.serviced,"travel gives no free storage"):
 		return
 	t.check(_gather(j,500) and _sell(j),"club earns $500 on first 500")
 	t.check(j.kit.price("bag")==400,"the bag for the great halls costs less than the one after it")
@@ -119,14 +182,14 @@ func _opening(path: String, service: bool) -> void:
 	_buy(j,"bag",400,50015)
 	_buy(j,"bag",500,150015)
 	_buy(j,"bag",600,250015)
-	if not t.check(j.travel(2) and j.kit.cash==447 and j.kit.capacity()==250015 and j.kit.level("motor")==0,
+	if not t.check(j.travel(2) and j.kit.cash==492+hotel_extra and j.kit.capacity()==250015 and j.kit.level("motor")==0,
 			"enter Ballroom with five purchased ranks before free service"):
 		return
 	var f := Hall.new()
 	if not t.check(f.setup(1000000,4819,{},true,true,true),"new Sunrise spill"):
 		return
 	if service:
-		t.check(j.kit.claim_service(j.hotel_clean()) and j.kit.cash==555 and not j.kit.claim_service(true),
+		t.check(j.kit.claim_service(j.hotel_clean()) and j.kit.cash==600+hotel_extra and not j.kit.claim_service(true),
 			"the sole refund is the $108 actually paid")
 	t.check(_take(j,f,1800) and j.kit.capacity()==250015 and j.kit.pending()==1800 and j.tour.pending_cash()==1800,
 		"$1,800 for 1,800 through both preview paths, service=%s"%service)
@@ -150,18 +213,27 @@ func _opening(path: String, service: bool) -> void:
 	t.check(_sell(j) and not j.tour.unload() and j.kit.cash==before+1800 and j.pace().cash_paid==1800,
 			"restart the timer for exactly one sale")
 	if not service:
-		for cost in [160,340,620]:
+		for cost in [20,25,30,35,50,160,340,620]:
 			_buy(j,"motor",cost,250015)
+	t.check(j.drive_gate().get("target")==50000 and not j.buy("motor"),"cash alone cannot rush Motor IV")
 	t.check(_take(j,f,48215) and _sell(j),"the first big load of the Ballroom")
 	_buy(j,"bag",40000,350015)
-	_buy(j,"motor",1750,350015)
-	_buy(j,"shock",150,350015)
+	_buy(j,"motor",787,350015)
+	t.check(j.kit.half("motor") and j.kit.power()==1115 and j.kit.machine()==1 and not j.kit.grant_free_upgrade("motor"),"first fitting adds pull and installs the Twin Turbine head")
+	t.check(j.checkpoint(f.snapshot()),"write a half-fitted motor")
+	j = _open(path)
+	t.check(j!=null and j.kit.half("motor") and j.kit.power()==1115 and j.drive_gate().get("target")==450000,"cold resume preserves fitted parts and the next target")
+	var money := j.kit.cash
+	t.check(not j.buy("shock") and j.train_skill("annihilator") and j.kit.cash==money
+		and j.kit.capacity()==350015,"only SP funds skills on a cold resume")
 	for pair in [[100015,90000,800015],[250015,200000,1000015],[500015,400000,2500015]]:
 		t.check(_take(j,f,pair[0]) and j.kit.pending()==pair[0] and _sell(j),"a load that pays for the next bag")
 		_buy(j,"bag",pair[1],pair[2])
+	_buy(j,"motor",963,2500015)
+	t.check(j.drive_gate().get("label")=="Winter 15%" and j.kit.machine()==1,"full Motor IV keeps its head and points to Winter")
 	var last := f.live_count
 	t.check(last==99940 and _take(j,f,last) and j.kit.pending()==last and _sell(j),"sell only the actual remainder")
-	var end_cash := 268655 if service else 267427
+	var end_cash := (268850 if service else 267462)+hotel_extra+ballroom_extra
 	var state := f.snapshot()
 	state.gallery_found = 7
 	state.gallery_mask = 3
@@ -183,6 +255,7 @@ func _opening(path: String, service: bool) -> void:
 		return
 	t.check(j.travel(2) and j.tour.removed==1000000 and j.can_travel(3) and not j.tour.unload() and j.kit.cash==end_cash,
 			"revisit restores portraits and no duplicate income")
+	t.check(j.kit.power()==1450 and not j.buy("motor"),"return trip keeps earned power without unlocking later parts")
 	var saved := j._snapshot()
 	t.check(Identity.valid_manifest(saved) and saved.venues.route==Identity.ROUTE,"storage remains addressable by venue during the first comparison")
 	if not t.check(j.tour.medals==1 and not j.tour.feats and saved.venues.medals==["sunrise"],"opening earned only the Sunrise medal"):
@@ -192,7 +265,8 @@ func _opening(path: String, service: bool) -> void:
 		return
 	var restarted := _open(path)
 	t.check(restarted!=null and restarted.current==0 and restarted.kit.level("bag")==0 and restarted.kit.capacity()==33 \
-		and restarted.kit.cash==0 and not restarted.kit.serviced,"new game resets purchases and keeps exactly one Skate")
+		and restarted.kit.cash==0 and not restarted.kit.level("find") and restarted.skill_points()==2 and not restarted.kit.serviced,
+		"new game restores starting SP, resets purchases and keeps exactly one Skate")
 	if not t.check(restarted!=null and restarted.tour.medals==1 and not restarted.tour.feats \
 			and restarted.milestone.lifetime==1001900 \
 			and restarted.visited==1 and not restarted.can_travel(2),"New Game keeps Sunrise without reopening its door"):

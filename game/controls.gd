@@ -27,13 +27,15 @@ const ACTIONS := {
 	"lock": ["Lock on", KEY_TAB, "fight"], "roll": ["Roll", KEY_CTRL, "fight"],
 	"heavy": ["Rift Tear", KEY_Q, "fight"], "riposte": ["Riposte", KEY_E, "fight"],
 	"tonic": ["Sun Tonic", KEY_F, "fight"], "weapon": ["Gun or blade", KEY_V, "fight"],
-	"reload": ["Reload", KEY_R, "fight"], "ultra": ["GIGA ULTRA", KEY_X, "fight"],
+	"reload": ["Reload", KEY_R, "fight"], "ultra": ["Cast Ultra", KEY_X, "fight"],
 	"next_ultra": ["Next ULTRA", KEY_C, "fight"],
 }
 const GROUPS := [["all", "Everywhere"], ["rooms", "Rooms and games"], ["fight", "Boss fight"]]
 ## A menu keeps these, whatever the player bound them to in play.
 const MENU_KEYS := [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE,
-	KEY_TAB, KEY_PAGEUP, KEY_PAGEDOWN, KEY_1, KEY_2, KEY_3, KEY_N]
+	KEY_TAB, KEY_PAGEUP, KEY_PAGEDOWN, KEY_1, KEY_2, KEY_3, KEY_N, KEY_V]
+const ROOM_SHORTCUT := &"room_shortcut"
+const SYNTHETIC_POINTER := &"synthetic_pointer"
 const NEVER := [KEY_NONE, KEY_ESCAPE, KEY_META, KEY_PRINT, KEY_MENU, KEY_UNKNOWN]
 const MICE := {-1: "LMB", -2: "RMB", -3: "MMB", -8: "Mouse 4", -9: "Mouse 5"}
 const SHORT := {KEY_CTRL: "Ctrl", KEY_ESCAPE: "Esc", KEY_PAGEUP: "PgUp", KEY_PAGEDOWN: "PgDn", KEY_BACKSPACE: "Back",
@@ -49,14 +51,14 @@ const PAD := {
 		JOY_BUTTON_DPAD_LEFT: KEY_I, JOY_BUTTON_DPAD_RIGHT: KEY_G, JOY_BUTTON_BACK: KEY_TAB, JOY_BUTTON_START: KEY_ESCAPE},
 	"arcade": {JOY_BUTTON_A: KEY_SPACE, JOY_BUTTON_B: KEY_Z, JOY_BUTTON_X: KEY_R, JOY_BUTTON_Y: KEY_F,
 		JOY_BUTTON_LEFT_SHOULDER: KEY_Q, JOY_BUTTON_RIGHT_SHOULDER: KEY_E, JOY_BUTTON_RIGHT_STICK: MMB,
-		LT: RMB, RT: LMB, JOY_BUTTON_LEFT_STICK: KEY_X, JOY_BUTTON_DPAD_UP: KEY_UP, JOY_BUTTON_DPAD_DOWN: KEY_DOWN,
+		LT: RMB, RT: LMB, JOY_BUTTON_LEFT_STICK: KEY_H, JOY_BUTTON_DPAD_UP: KEY_UP, JOY_BUTTON_DPAD_DOWN: KEY_DOWN,
 		JOY_BUTTON_DPAD_LEFT: KEY_LEFT, JOY_BUTTON_DPAD_RIGHT: KEY_RIGHT, JOY_BUTTON_BACK: KEY_TAB, JOY_BUTTON_START: KEY_ESCAPE},
 	# The Souls layout: B taps to roll and holds to sprint, X drinks, the right stick locks on.
 	"fight": {JOY_BUTTON_A: KEY_SPACE, JOY_BUTTON_B: KEY_SHIFT, JOY_BUTTON_X: KEY_F, JOY_BUTTON_Y: KEY_V,
 		JOY_BUTTON_LEFT_SHOULDER: KEY_E, JOY_BUTTON_RIGHT_SHOULDER: KEY_Q, JOY_BUTTON_RIGHT_STICK: KEY_TAB,
 		LT: RMB, RT: LMB, JOY_BUTTON_LEFT_STICK: KEY_R, JOY_BUTTON_DPAD_UP: KEY_X, JOY_BUTTON_DPAD_RIGHT: KEY_C,
 		JOY_BUTTON_DPAD_DOWN: KEY_R, JOY_BUTTON_START: KEY_ESCAPE},
-	"menu": {JOY_BUTTON_A: KEY_ENTER, JOY_BUTTON_B: KEY_ESCAPE, JOY_BUTTON_START: KEY_ESCAPE, JOY_BUTTON_X: KEY_N,
+	"menu": {JOY_BUTTON_A: KEY_ENTER, JOY_BUTTON_B: KEY_ESCAPE, JOY_BUTTON_START: KEY_ESCAPE, JOY_BUTTON_X: KEY_N, JOY_BUTTON_Y: KEY_V,
 		JOY_BUTTON_LEFT_SHOULDER: KEY_PAGEUP, JOY_BUTTON_RIGHT_SHOULDER: KEY_PAGEDOWN,
 		JOY_BUTTON_DPAD_UP: KEY_UP, JOY_BUTTON_DPAD_DOWN: KEY_DOWN, JOY_BUTTON_DPAD_LEFT: KEY_LEFT, JOY_BUTTON_DPAD_RIGHT: KEY_RIGHT},
 }
@@ -83,6 +85,12 @@ static var scope := "rooms":
 			scope = value
 			_mark()
 static var pad_active := false
+## The mouse was used last. A focus frame is for the keyboard and the controller.
+static var by_mouse := false
+## Tab, the arrow keys or the controller chose the last button. Only then does a
+## page open with a frame: the key that opened it says nothing about the menu.
+static var by_steps := false
+const STEPS := [KEY_TAB, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]
 static var stick_speed := 1.0
 static var mouse_scale := 1.0
 
@@ -260,7 +268,24 @@ static func code_of(event: InputEvent) -> int:
 	return event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
 
 
+## Focus for a page that opens or returns. The frame stays away from the mouse.
+## A list has one lit row instead of a frame, so it may show at once.
+static func focus(control: Control) -> void:
+	var row := control.theme_type_variation == &"QuietRow"
+	control.grab_focus(by_mouse or not (row or by_steps))
+
+
 static func _event(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		by_mouse = by_mouse or (Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and event.screen_relative.length() > 3.0)
+		by_steps = by_steps and not by_mouse
+	elif event is InputEventMouseButton:
+		by_mouse = true
+		by_steps = false
+	elif event is InputEventKey or event is InputEventJoypadButton \
+			or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.4):
+		by_mouse = false
+		by_steps = by_steps or not event is InputEventKey or event.keycode in STEPS
 	if event is InputEventJoypadButton:
 		_use_pad(true, event.device)
 		_source(event.button_index, event.pressed)
@@ -285,10 +310,16 @@ static func _event(event: InputEvent) -> void:
 			_turn_into(event, code, _held_as[code])
 			_held_as.erase(code)
 		return
-	if _menu_open() and (code < 0 or code in MENU_KEYS):
+	var menu := _menu_open()
+	if menu and (code < 0 or code in MENU_KEYS):
+		# Menus keep their numbers. Give the workshop the room binding too,
+		# before a displaced key (e.g. Q) can also arrive as that number.
+		if code in [KEY_1, KEY_2, KEY_3]:
+			event.set_meta(ROOM_SHORTCUT, _to_canon.rooms.get(code, code))
 		_held_as.erase(code)
 		return
-	var canon: int = _to_canon[_map()].get(code, code)
+	# The skill slots in a menu always show room keys, even between fights.
+	var canon: int = _to_canon["rooms" if menu else _map()].get(code, code)
 	_held_as[code] = canon
 	_turn_into(event, code, canon)
 
@@ -322,14 +353,21 @@ static func _silence(event: InputEvent) -> void:
 		event.button_index = MOUSE_BUTTON_XBUTTON2
 
 
+## Keys and sticks supply no absolute aim. Mark their placeholder position
+## so games can distinguish it from a real tap at the centre.
+static func _centre_pointer(event: InputEventMouse) -> void:
+	event.position = _tree.root.size * 0.5
+	event.global_position = event.position
+	event.set_meta(SYNTHETIC_POINTER, true)
+
+
 static func make(code: int, pressed: bool, echo := false) -> InputEvent:
 	if code < 0:
 		var click := InputEventMouseButton.new()
 		click.button_index = -code as MouseButton
 		click.pressed = pressed
 		click.button_mask = (1 << (-code - 1)) if pressed else 0
-		click.position = _tree.root.size * 0.5
-		click.global_position = click.position
+		_centre_pointer(click)
 		return click
 	var key := InputEventKey.new()
 	key.keycode = code as Key
@@ -466,8 +504,7 @@ static func _tick() -> void:
 		# A soft middle for aiming, full speed at the rim.
 		motion.relative = turn * turn.length() * LOOK_SPEED * stick_speed * delta / maxf(0.05, mouse_scale)
 		motion.screen_relative = motion.relative
-		motion.position = _tree.root.size * 0.5
-		motion.global_position = motion.position
+		_centre_pointer(motion)
 		_tree.root.push_input(motion)
 	var lean: Vector2 = _sticks[0]
 	if lean.length() < 0.2 and _pad_down.get(JOY_BUTTON_LEFT_STICK) == KEY_SHIFT:
@@ -531,12 +568,14 @@ static func pad_name(code: int, where := "") -> String:
 
 
 ## What the player presses for a canonical key: their key, or their button.
-static func label(code: int) -> String:
+## The Works and pause menus show room sockets and fight actions together.
+## Looking up either binding must not switch the active input map.
+static func label(code: int, where := "") -> String:
 	if pad_active:
-		var button := pad_name(code)
+		var button := pad_name(code, where)
 		if not button.is_empty():
 			return button
-	return key_name(_to_phys[_map()].get(code, code))
+	return key_name(_to_phys[_map() if where.is_empty() else where].get(code, code))
 
 
 ## A sign in a room with a key on it: `words` has one %s for the player's own
@@ -560,6 +599,10 @@ static func _paint(sign: Label3D) -> void:
 
 ## One key word of a prompt ("LMB", "WASD", "Q E") as the player's own.
 static func token(word: String) -> String:
+	# A room binding can displace a numeric arcade shortcut (e.g. Find on 3).
+	# Only explicit key tokens are numbers here, never the scores in say().
+	if not pad_active and word.length() == 1 and word.is_valid_int():
+		return label(word.unicode_at(0))
 	match word:
 		"WASD", "W/S", "A/D", "W / S", "A / D", "W S", "A D":
 			if pad_active:
@@ -604,6 +647,7 @@ static func say(text: String) -> String:
 	if _words == null:
 		_words = RegEx.create_from_string(
 			"\\b(WASD|LMB|RMB|MMB|A S D F|[Ll]eft click|[Rr]ight click|[Ll]eft mouse|[Rr]ight mouse)\\b"
+			+ "|(?<=Space or )click\\b"
 			+ "|\\b(W ?/ ?S|A ?/ ?D)(?=\\s|$)"
 			# After a word that asks for a key.
 			+ "|(?<=[Pp]ress |[Hh]old |[Rr]elease | or |[Tt]ap |[Ww]ith |[Uu]se |[Gg]old |[Gg]ild |[Gg]ilded |, then |harges |needs )(Space|Shift|Tab|Ctrl|Esc|[A-Z])\\b(?! [a-z]+ing\\b)"

@@ -33,9 +33,9 @@ var calm := false
 var waiting: Array[int] = []
 var active := -1
 var _wait := 0.0
-var _left := 0.0
-var _removed := 0
+var _legacy_left := 0.0
 var _counted := 0
+var _solo_cents := 0
 var _paid := 0
 var _taken := 0
 var _path := PackedVector2Array()
@@ -55,6 +55,7 @@ var _voice := AudioStreamPlayer3D.new()
 
 func setup(hall: Node3D, still: bool) -> void:
 	host = hall
+	host.tour.paper_collected.connect(_pay_pickup)
 	calm = still
 	name = "GamePrize"
 	_voice.bus = &"World"
@@ -95,13 +96,14 @@ func _start(site: int) -> void:
 	_taken = 0
 	match site:
 		0:
-			_left = SOLO
 			_counted = 0
-			_removed = host.tour.removed
+			_solo_cents = 0
 			_light()
 			if host.journey:
 				host.journey.boosts.grant(SOLO_BOOST,SOLO,{"label":"Double Pay","short":"Double",
 					"icon":"res://assets/art/boosts/boost_all.png","color":Color("ffe177")})
+			else:
+				_legacy_left = SOLO
 			host._message("In the spotlight   ·   Double pay for 30 s, up to 1.5M pieces")
 			_sound(SURGE,0.6)
 		1:
@@ -196,8 +198,33 @@ func _shine() -> void:
 	var side := axis.cross(Vector3.RIGHT).normalized()
 	_beam.global_transform = Transform3D(Basis(side.cross(-axis).normalized(),-axis*to.length(),side),RIG+to*0.5)
 
+## The badge ticks in physics before a sweep. Rendering can be a frame
+## ahead or behind, so only the standalone Tour needs a separate clock.
+func _solo_over() -> bool:
+	if _counted >= SOLO_LIMIT:
+		return true
+	return not host.journey.boosts.has(SOLO_BOOST) if host.journey else _legacy_left <= 0.0
+
+## The shop can open between a pickup and the next frame. Price only the
+## new pieces now and keep any change until the end of this solo.
+func _pay_pickup(amount: int) -> void:
+	if active != 0 or _solo_over():
+		return
+	var fresh := mini(amount,SOLO_LIMIT-_counted)
+	_counted += fresh
+	var before := _paid
+	if host.journey:
+		_solo_cents += fresh*host.journey.kit.cents_per_piece()
+		_paid = _solo_cents/100
+		host.journey.boosts.relabel(SOLO_BOOST,"Double  "+ThemeKit.short_count(SOLO_LIMIT-_counted))
+	else:
+		_paid = _counted/1000
+	host.tour.cash += _paid-before
+	host.dirty = true
+
 func _solo(delta: float) -> void:
-	_left -= delta
+	if not host.journey:
+		_legacy_left -= delta
 	# The light stays a step ahead, so the player sees it on the paper.
 	var ahead: Vector3 = -host.eye.global_basis.z
 	ahead.y = 0.0
@@ -205,17 +232,7 @@ func _solo(delta: float) -> void:
 	want.y = host.field.height(Vector2(want.x,want.z))
 	_mark = _mark.lerp(want,1.0-exp(-(12.0 if calm else 5.0)*delta))
 	_shine()
-	var fresh := mini(host.tour.removed-_removed,SOLO_LIMIT-_counted)
-	_removed = host.tour.removed
-	if fresh > 0:
-		_counted += fresh
-		var before := _paid
-		_paid = _counted*host.journey.kit.cents_per_piece()/100 if host.journey else _counted/1000
-		host.tour.cash += _paid-before
-		host.dirty = true
-		if host.journey:
-			host.journey.boosts.relabel(SOLO_BOOST,"Double  "+ThemeKit.short_count(SOLO_LIMIT-_counted))
-	if _left <= 0.0 or _counted >= SOLO_LIMIT:
+	if _solo_over():
 		if host.journey:
 			host.journey.boosts.end(SOLO_BOOST)
 		_end(("1.5M pieces at double pay" if _counted >= SOLO_LIMIT else "Drum solo over")+"   ·   It paid $"+ThemeKit.short_count(_paid))

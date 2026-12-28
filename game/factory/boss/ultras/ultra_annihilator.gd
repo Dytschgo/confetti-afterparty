@@ -299,6 +299,8 @@ void fragment() {
 	var _peak: float
 	var _stream: MultiMeshInstance3D
 	var _sparks: ShaderMaterial
+	var _hot: Color
+	var _edge: Color
 
 	# The camera follows the player around the whole arena. A solid tower on
 	# the ring can otherwise grow through the lens or hide the next attack.
@@ -331,6 +333,8 @@ void fragment() {
 	func _init(root: Node3D, calm: bool, radius: float, hot: Color, edge: Color,
 			peak: float, count: int, profile: Vector3) -> void:
 		calm_mode = calm
+		_hot = hot
+		_edge = edge
 		root.add_child(self)
 		_burst = Impact.new(self, 6, radius, hot, edge, calm, true)
 		_peak = peak
@@ -370,6 +374,17 @@ void fragment() {
 		_stream.material_override = _sparks
 		_stream.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_stream)
+
+	## Shared by all six effects. Keep the silhouettes and cue times intact.
+	func fit(tier: int, mastered: bool) -> void:
+		_burst.detail = tier
+		if not _stream:
+			return
+		var count := _stream.multimesh.instance_count
+		var share := 0.35 if tier <= 2 else 0.7 if tier <= 4 else 1.0
+		_stream.multimesh.visible_instance_count = roundi(count * share)
+		_sparks.set_shader_parameter(&"hot", Color("fff1b9") if mastered else _hot)
+		_sparks.set_shader_parameter(&"edge", Color("f5aa31") if mastered else _edge)
 
 	func step(t: float, hit: float, end: float, origin: Vector3, calm: bool) -> void:
 		_burst.step(t, hit, end, origin, calm)

@@ -129,5 +129,5 @@ func _ocean_route() -> void:
 				and g.tour.upgrades==gear and gear.values().min()==2 and g.tour.cash==cash and g.tour.bin==0
 				and g.field.snapshot()==field and g.tour.removed==1200000,"restore both promotions, mail, columns and six second-tier fittings")
 			g.free()
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)

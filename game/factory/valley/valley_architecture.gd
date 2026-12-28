@@ -37,6 +37,8 @@ const PYLON = preload("res://game/factory/valley/assets/valley_pylon.glb")
 const TRAIN = preload("res://game/factory/valley/assets/valley_train.glb")
 const LAMP = preload("res://game/factory/valley/assets/valley_lamp.glb")
 const STAND = preload("res://game/factory/valley/assets/valley_tonic_stand.glb")
+const REGISTER = preload("res://game/factory/valley/assets/valley_fight_register.glb")
+const Skills = preload("res://game/campaign/skill_registry.gd")
 ## Towards the sun: low over the left shoulder on arrival, so every front is
 ## warm and every shadow runs long across the paving.
 const SUN := Vector3(-0.7587, 0.3794, 0.5296)
@@ -63,6 +65,8 @@ var circuits: Array[StandardMaterial3D] = []
 var _piers: Array[Vector3] = []
 ## What still stands on the tonic stand.
 var offers: Dictionary = {}
+var _register: Node3D
+var _badges: Array[Sprite3D] = []
 var _low: bool
 var _calm: bool
 var _env := Environment.new()
@@ -177,6 +181,25 @@ func _tonic_stand(square: Shop) -> void:
 		offer.position = Vector3(item[1], 1.32, 0.22)
 		offers[item[0]] = offer
 	_board(square, "BEFORE THE FIGHT", Layout.STAND + Vector3(0, 3.17, 1.22), 2.6, 0.0037, false)
+	_register = _place(square, REGISTER, Layout.STAND + Vector3(0, 1.305, 0.45))
+	for i in 3:
+		var badge := Sprite3D.new()
+		badge.position = Vector3((i - 1) * 0.219, 0.221 if i == 1 else 0.192, 0.145)
+		badge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_register.add_child(badge)
+		_badges.append(badge)
+
+
+func show_kit(belt: RefCounted) -> void:
+	_register.visible = belt != null
+	if not belt:
+		return
+	for i in _badges.size():
+		var id: String = belt.equipped_id(i)
+		var badge := _badges[i]
+		badge.texture = Skills.icon_texture(id) if belt.skill_level(id) > 0 else null
+		if badge.texture:
+			badge.pixel_size = 0.206 / badge.texture.get_width()
 
 
 ## Gold letters on ink in a brass frame, like the signs of the halls.

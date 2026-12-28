@@ -32,6 +32,9 @@ func _run() -> void:
 			if not t.check(Card.live == null and j.current == target and whole,"room %d stands, %.1f s" % [target,(Time.get_ticks_msec()-from)/1000.0]):
 				t.finish(self)
 				return
+			if current_scene.scene_file_path == VENUE:
+				t.check(ResourceLoader.has_cached(VENUE) and Card._reading != VENUE,
+						"the shared hall template is ready for another trip without a background reload")
 		if lap == 0:
 			await _frames(40)
 			orphans = Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)

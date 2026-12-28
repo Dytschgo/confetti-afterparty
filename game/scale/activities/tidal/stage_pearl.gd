@@ -61,7 +61,7 @@ var _halo: MeshInstance3D
 var _carriage := Node3D.new()
 var _nozzle := Node3D.new()
 var _stream: MeshInstance3D
-var _stream_mat: StandardMaterial3D
+var _stream_mat := ShaderMaterial.new()
 var _water := ShaderMaterial.new()
 var _jet_phase := 0.0
 var _meshes: Dictionary = {}
@@ -205,8 +205,7 @@ func _build_tank() -> void:
 	box(self, pane, Vector3(Model.LEFT - 0.015, mid.y, 0.0), glass(GLASS, 0.1))
 	box(self, pane, Vector3(Model.RIGHT + 0.015, mid.y, 0.0), glass(GLASS, 0.1))
 	# Brass rail the jet carriage rides on.
-	var rail := cyl(self, 0.03, 0.03, w - 0.18, Vector3(0.0, TANK_Y + 0.033, RAIL_Z + 0.156), brass(), 10)
-	rail.rotation = Vector3(0.0, 0.0, PI * 0.5)
+	_part(self, &"RollerTrack", Vector3(0.0, TANK_Y + 0.033, RAIL_Z + 0.156))
 
 
 func _backdrop(w: float, h: float) -> void:
@@ -259,8 +258,27 @@ func _build_carriage() -> void:
 	_nozzle.position = Vector3.UP * 0.12
 	_carriage.add_child(_nozzle)
 	_part(_nozzle, &"JetNozzle", Vector3.ZERO)
-	_stream_mat = glow(Color("bdf3ff"), 0.0)
-	_stream = cyl(_nozzle, 1.0, 0.12, 1.0, Vector3.ZERO, _stream_mat, 16)
+	_stream_mat.shader = Shader.new()
+	_stream_mat.shader.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never;
+uniform float pressure;
+uniform float phase;
+void fragment() {
+	float t = 1.0-UV.y;
+	float x = (UV.x*2.0-1.0)/(0.13+0.87*t);
+	float roll = t*18.0-phase*TAU;
+	float strand = abs(x-0.13*sin(roll)*t);
+	float jet = (1.0-smoothstep(0.0,0.62,strand))*(1.0-0.68*t);
+	float lobe = abs(strand-0.63-0.08*sin(roll+3.0*x));
+	float curl = (1.0-smoothstep(0.0,0.15,lobe))*(0.5+0.3*cos(roll*2.0));
+	ALBEDO = mix(vec3(0.14,0.68,0.92),vec3(0.77,1.0,0.98),jet);
+	ALPHA = pressure*(jet*0.54+curl*0.35)*(1.0-smoothstep(0.63,1.0,t));
+}
+"""
+	var plume := QuadMesh.new()
+	plume.size = Vector2(2.0,1.0)
+	_stream = solid(_nozzle, plume, Vector3.ZERO, _stream_mat)
 	var guide_mat := glow(Color("ffe7a8"), 0.63)
 	for i in (6 if low else 12):
 		_guide.append(ball(_nozzle, 0.032, Vector3.ZERO, guide_mat, 8))
@@ -284,7 +302,7 @@ func _rebuild_layout() -> void:
 				var x: float = centre.x + side * (r.size.x * 0.5 - 0.09)
 				var length := Model.CEILING - r.end.y
 				var at := _w(Vector2(x, r.end.y + length * 0.5), -0.49)
-				cyl(_layout, 0.018, 0.018, length, at, brass(), 8)
+				_part(_layout, &"SuspensionStay", at, Vector3(1.0,length,1.0))
 	for item in plan["rocks"]:
 		var rock: Vector3 = item
 		var at := _w(Vector2(rock.x, rock.y), 0.04)
@@ -326,7 +344,8 @@ func _animate_jet() -> void:
 	_stream.visible = p > 0.01 and not game.in_shell
 	_stream.scale = Vector3(radius, length, 0.055)
 	_stream.position.y = TIP + length * 0.5
-	_stream_mat.albedo_color.a = 0.14 * p
+	_stream_mat.set_shader_parameter("pressure",p)
+	_stream_mat.set_shader_parameter("phase",_jet_phase)
 	for i in _guide.size():
 		var bead := _guide[i]
 		var phase := fposmod(float(i) / _guide.size() + _jet_phase, 1.0)

@@ -1,13 +1,21 @@
 extends Control
-## One shop for the eleven connected rooms. The host dispatches, checks the
-## price, saves and calls refresh() on either outcome. No gameplay writes here.
-## The list on the right picks one item; the left side shows it moving, what
-## the next level changes, its key and one button to buy it.
+## One shop for the eleven connected rooms, the Works and the fight. Upgrades
+## cost cash: the host dispatches, checks the price, saves and calls refresh()
+## on either outcome. The list on the right picks one item; the left side shows
+## it moving, what the next level changes and one button to buy it.
+## Skills cost skill points: the ring and the loadout ask the journey, which
+## saves before it answers. Older campaigns keep their list of skills for cash.
 signal purchase(id: String)
-# Socket binding is not a purchase: the kit rebinds at once, the host saves.
+# Older campaigns only: the kit rebinds at once, the host saves.
 signal skill_swapped(slot_index: int, id: String)
 signal focused(id: String)
 signal closed
+# A sound by its name, for the hosts' play_ui.
+signal cue(id: StringName)
+# Skill points were spent and saved; the belt may hold a new skill.
+signal skill_trained(id: String)
+# After every saved change of the skills or their slots.
+signal kit_changed
 
 const Journey = preload("res://game/campaign/journey.gd")
 const Kit = Journey.Kit
@@ -23,14 +31,20 @@ const Art = preload("res://ui/ui_art.gd")
 const Boost = preload("res://game/scale/boost_art.gd")
 const Turntable = preload("res://ui/vacuum_preview_3d.gd")
 const SkillStage = preload("res://ui/skill_preview_3d.gd")
+const SkillTree = preload("res://ui/skill_tree.gd")
+const Loadout = preload("res://ui/loadout_page.gd")
+const SkillCards = preload("res://ui/skill_cards.gd")
+const Glow = preload("res://ui/afterglow.gd")
+const Ring = Glow.Ring
+const RESET_PRICE: int = preload("res://game/campaign/skill_training.gd").RESET_PRICE
 const ICON := {"wide":"width", "bag":"capacity", "speed":"speed", "tips":"value", "empty":"unload",
 		"temper":"crown"}
-const FRAME := Vector2(1140,652)
+const FRAME := Vector2(1200,676)
 const SUPPLY_ROWS := ["motor","wide","speed","bag","tips","empty","walk","sprint"]
 # Collection 06 (k.collection==true): storage is its own line and the machine
 # lines read top to bottom as power, pull, rhythm, width and reach. Pull and
 # reach exist only in this mode.
-const COLLECTION_ROWS := ["motor","pull","speed","wide","reach","bag","walk","sprint","empty","tips"]
+const COLLECTION_ROWS := ["motor","pull","speed","wide","reach","bag","walk","sprint","empty","tips","luck"]
 # Rows whose upgrade is fitted to the machine, so the turntable shows it.
 ## The Lobby's answer to "how much more until the first vacuum?".
 var first_tool_help := Callable()
@@ -42,12 +56,12 @@ const ROMAN := Journey.DRIVE_NUMERALS
 const FIND_SECONDS := preload("res://game/campaign/paper_scan.gd").DURATION
 const SOCKETS := Kit.Belt.SOCKET_LABELS
 const Controls = preload("res://game/controls.gd")
-# The plate's cream strip between its two teal corners. The fit check measures
-# it on the artwork, and everything in the header must stay inside it.
-const PLATE_SCALE := 0.8
-const STRIP := Rect2(122,20,896,25)
-const STAGE := Rect2(36,72,520,296)
-const LIST := Rect2(580,72,524,540)
+# Everything in the title bar stays inside this strip, above the line at BAR.
+const BAR := 54.0
+const STRIP := Rect2(22,7,1156,47)
+const STAGE := Rect2(24,72,580,324)
+const LIST := Rect2(628,72,548,584)
+const TREE := Rect2(0,55,1200,621)
 const ROW_STEP := 54.0
 const ROW_GAP := 5.0
 var _receipt: Label
@@ -58,10 +72,22 @@ var _journey: Journey
 var _shot_context := {}
 var _shell := Panel.new()
 var _cash: Label
-var _pending: Label
 var build_in_steps := false
 var _back: CloseButton
 var _tabs: Array[Button] = []
+# Upgrades, skill tree and loadout. Older campaigns have a list of skills instead.
+var _tree_tab: Button
+var _loadout_tab: Button
+var _classic_tab: Button
+var _points: Button
+var _tree: SkillTree
+var _tree_open: bool:
+	get: return _tree!=null and _tree.visible
+var _loadout: Loadout
+var _dialog: SkillCards
+var _fight_mode := false
+var _next_attempt := false
+var _covered: Array[Control] = []
 var _rows := {}
 var _facts := {}
 var _abilities := false
@@ -71,7 +97,7 @@ var _picked := ""
 var _other_pick := ""
 # True while the stage shows the level the next purchase buys.
 var _next := false
-# Opened from the "B · Find $45" hint.
+# Opened from the "B, Find $45" hint.
 var _suggest := false
 # A mouse press on a row only selects it; the keyboard buys straight away.
 var _pointer := false
@@ -89,11 +115,11 @@ var _note: Label
 var _buy: Button
 var _equip: Array[Button] = []
 var _bind_note: Label
-# Plug-in rows built so far; a skill unregistered later hides its row.
-var _plugin_rows: Array[String] = []
 var _preparing: Array[Skills.CastPreparation] = []
 var _required := {}
 var _closing := false
+var _rehearsing := false
+var _rehearsal_tint: Color
 var last_purchase_save_usec := 0
 
 
@@ -106,29 +132,33 @@ func _ready() -> void:
 	if not theme:
 		theme = P.build()
 	_shell.name = "SupplyShell"
-	_shell.add_theme_stylebox_override("panel",Plates.plate("shop_shell",[0.17,0.2,0.17,0.07],[0,0,0,0],Color.WHITE,[0.0,0.0,0.0,0.0],PLATE_SCALE))
+	_shell.add_theme_stylebox_override("panel",Plates.glass("shop_shell",[0,0,0,0]))
+	_shell.draw.connect(_draw_bar)
 	add_child(_shell)
 	_shell.set_anchors_preset(Control.PRESET_CENTER)
 	_shell.size = FRAME
 	_shell.position = (size-FRAME)*0.5
-	_tab("SuppliesTab","Upgrades",130,100)
-	_tab("AbilitiesTab","Skills",240,70)
-	_cash = _label(_shell,"ShopCash","InkHeading",STRIP,20,HORIZONTAL_ALIGNMENT_RIGHT)
-	_pending = _label(_shell,"Pending","InkDetail",STRIP,14,HORIZONTAL_ALIGNMENT_RIGHT)
+	_tree_tab = _tab("SkillTreeTab","Skill tree",174,96,open_tree)
+	_tree_tab.tooltip_text = "Train skills and choose your slots"
+	_loadout_tab = _tab("LoadoutTab","Loadout",280,88,open_loadout)
+	_tabs = [_tab("SuppliesTab","Upgrades",68,96,_switch.bind(false)),_tree_tab,_loadout_tab]
+	_tree_tab.hide()
+	_loadout_tab.hide()
+	_points = _button(_shell,"SkillPoints","GhostButton",Rect2(0,11,76,34))
+	_points.focus_mode = FOCUS_NONE
+	_points.add_theme_font_size_override("font_size",16)
+	_points.add_theme_color_override("font_shadow_color",Color.TRANSPARENT)
+	_points.draw.connect(func(): Glow.diamond(_points,Vector2(21,17),6.5,_points.get_theme_color("font_color"),true,false))
+	_points.pressed.connect(func(): _card().rewards())
+	_cash = _label(_shell,"ShopCash","HudValue",STRIP,20,HORIZONTAL_ALIGNMENT_RIGHT)
 	_build_stage()
 	if not build_in_steps:
 		finish_page()
 
 
-## The equipment and skill rows load different sets of icons.
+## The pages are built in steps behind the loading card.
 func equipment_rows() -> void:
 	if _rows.is_empty():
-		if DisplayServer.get_name() != "headless":
-			var frame := _shell.get_node("Stage") as Control
-			_stage = SkillStage.new()
-			_place(frame,_stage,"SkillPreview",Rect2(Vector2.ONE*2,STAGE.size-Vector2.ONE*4))
-			frame.move_child(_stage,1 if _turntable else 0)
-			_stage.hide()
 		for id: String in ["service","vacuum"]+COLLECTION_ROWS:
 			_row(id)
 
@@ -138,19 +168,25 @@ func finish_page() -> void:
 	if _back:
 		return
 	_back = CloseButton.new()
+	_back.on_metal()
 	_pips = Control.new()
 	equipment_rows()
-	for id: String in Array(Skills.plugin_ids())+["shock","overdrive","magnet","find","temper","riptide"]:
+	for id: String in ["temper","riptide"]:
 		_row(id)
 	_build_details()
-	_place(_shell,_back,"ShopBack",Rect2(STRIP.end.x-34,STRIP.get_center().y-17,42,34))
+	_place(_shell,_back,"ShopBack",Rect2(STRIP.end.x-36,11,34,34))
 	_back.pressed.connect(request_close)
 	_back.focus_entered.connect(func(): focused.emit("ShopBack"))
 
 
+## The line under the title bar.
+func _draw_bar() -> void:
+	_shell.draw_line(Vector2(1,BAR),Vector2(FRAME.x-1,BAR),Color(P.LINE,0.45),1.0)
+
+
 func _build_stage() -> void:
 	var frame := Panel.new()
-	frame.add_theme_stylebox_override("panel",Quiet.chip_box(Color("0b1418"),Color(P.STEEL,0.5)))
+	frame.add_theme_stylebox_override("panel",Plates.glass("well",[0,0,0,0]))
 	_place(_shell,frame,"Stage",STAGE)
 	if DisplayServer.get_name() != "headless":
 		var inside := Rect2(Vector2.ONE*2,STAGE.size-Vector2.ONE*4)
@@ -164,13 +200,13 @@ func _build_stage() -> void:
 			machine.free()
 	_badge = _label(frame,"Badge","HudValue",Rect2(12,12,120,28),15)
 	_badge.add_theme_stylebox_override("normal",Quiet.chip_box(Color(P.GRAPHITE_DEEP,0.86),Color(P.STEEL,0.5)))
-	_peek = _chip(frame,"NextStage",Rect2(330,STAGE.size.y-46,178,34))
+	_peek = _chip(frame,"NextStage",Rect2(STAGE.size.x-190,STAGE.size.y-46,178,34))
 	_peek.pressed.connect(_toggle_next)
 
 
 func _build_details() -> void:
-	_name = _label(_shell,"ItemName","Heading",Rect2(36,374,320,40),28,HORIZONTAL_ALIGNMENT_LEFT)
-	_place(_shell,_pips,"Levels",Rect2(366,390,190,10))
+	_name = _label(_shell,"ItemName","Heading",Rect2(26,406,372,42),28,HORIZONTAL_ALIGNMENT_LEFT)
+	_place(_shell,_pips,"Levels",Rect2(404,424,200,10))
 	_pips.draw.connect(_draw_levels)
 	for i in 3:
 		var value := RichTextLabel.new()
@@ -178,20 +214,20 @@ func _build_details() -> void:
 		value.scroll_active = false
 		value.autowrap_mode = TextServer.AUTOWRAP_OFF
 		value.add_theme_font_override("normal_font",P.font(650,true))
-		_place(_shell,value,"Stat%d"%i,Rect2(36+i*175,418,172,34))
+		_place(_shell,value,"Stat%d"%i,Rect2(26+i*194,456,190,34))
 		_stats.append(value)
-		_captions.append(_label(_shell,"Caption%d"%i,"Muted",Rect2(36+i*175,450,172,22),15,HORIZONTAL_ALIGNMENT_LEFT))
-	_note = _label(_shell,"Note","MutedDark",Rect2(36,482,520,24),15,HORIZONTAL_ALIGNMENT_LEFT)
-	_receipt = _label(_shell,"Receipt","HudBody",Rect2(36,522,520,26),16,HORIZONTAL_ALIGNMENT_RIGHT)
+		_captions.append(_label(_shell,"Caption%d"%i,"Muted",Rect2(26+i*194,489,190,22),15,HORIZONTAL_ALIGNMENT_LEFT))
+	_note = _label(_shell,"Note","Muted",Rect2(26,522,578,24),15,HORIZONTAL_ALIGNMENT_LEFT)
+	_receipt = _label(_shell,"Receipt","HudBody",Rect2(26,562,578,26),16,HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in 3:
-		var key := _chip(_shell,"Equip"+SOCKETS[i],Rect2(36+i*65,554,60,50))
+		var key := _chip(_shell,"Equip"+SOCKETS[i],Rect2(26+i*65,602,60,50))
 		key.size = Vector2(60,50)
 		key.pressed.connect(func(): _bind(i,_picked))
 		_equip.append(key)
-	_bind_note = _label(_shell,"BindNote","MutedDark",Rect2(36,528,170,22),14,HORIZONTAL_ALIGNMENT_LEFT)
+	_bind_note = _label(_shell,"BindNote","Muted",Rect2(26,572,196,22),14,HORIZONTAL_ALIGNMENT_LEFT)
 	_name_keys()
 	add_to_group(Controls.PROMPTS)
-	_buy = _button(_shell,"BuyButton","Button",Rect2(236,552,320,54))
+	_buy = _button(_shell,"BuyButton","Button",Rect2(264,600,340,54))
 	# Nothing left to buy: plain words, not a dead button.
 	_buy.add_theme_stylebox_override("disabled",StyleBoxEmpty.new())
 	_buy.add_theme_color_override("font_disabled_color",P.TEAL_LIGHT)
@@ -202,7 +238,7 @@ func _build_details() -> void:
 func _name_keys() -> void:
 	_bind_note.text = "Put on a button" if Controls.pad_active else "Put on a key"
 	for i in _equip.size():
-		_equip[i].text = Controls.label(Kit.Belt.SOCKET_KEYS[i])
+		_equip[i].text = Controls.label(Belt.SOCKET_KEYS[i], "rooms")
 		var long: int = _equip[i].text.length()
 		_equip[i].add_theme_font_size_override("font_size",20 if long<3 else 13 if long<6 else 11)
 		_equip[i].size = Vector2(60,50)
@@ -265,10 +301,20 @@ func _draw_symbol(canvas: Control, id: String) -> void:
 			icon.draw_circle(c,4,accent)
 		return
 	match shown:
+		"luck":
+			# Four folded foil leaves and a sparkle on the top edge.
+			var hub := Vector2(14,14)
+			icon.draw_polyline(PackedVector2Array([hub,Vector2(15,23),Vector2(11,29)]),P.AMBER,2.4,true)
+			for i in 4:
+				var leaf := PackedVector2Array()
+				for p: Vector2 in [Vector2(0,-1),Vector2(-5,-6),Vector2(-5,-10),Vector2(-2,-12),Vector2(0,-10),Vector2(2,-12),Vector2(5,-10),Vector2(5,-6)]:
+					leaf.append(hub+p.rotated(PI*(0.25+0.5*i)))
+				canvas.draw_colored_polygon(icon._points(leaf),P.AMBER)
+				icon.draw_line(leaf[0],leaf[4],Color(ink,0.7),1.2,true)
+			icon.draw_line(Vector2(27,1),Vector2(27,9),ink,1.8,true)
+			icon.draw_line(Vector2(23,5),Vector2(31,5),ink,1.8,true)
 		"find":
-			icon.draw_circle(Vector2(13,13),7.5,P.TEAL_LIGHT,false,2,true)
-			icon.draw_line(Vector2(19,19),Vector2(27,27),P.TEAL_LIGHT,2,true)
-			icon.draw_polyline(PackedVector2Array([Vector2(13,10),Vector2(16,13),Vector2(13,16),Vector2(10,13),Vector2(13,10)]),P.TEAL_LIGHT,2,true)
+			draw_find(canvas)
 		"shock":
 			for r in [3,8,13]:
 				icon.draw_circle(c,r,Color(ink,1.1-r*0.035),false,2,true)
@@ -307,6 +353,12 @@ func _draw_symbol(canvas: Control, id: String) -> void:
 			icon.draw_polyline(PackedVector2Array([Vector2(20,12),Vector2(24,16),Vector2(20,20)]),ink,2,true)
 			icon.draw_rect(Rect2(26,13,4,6),ink,true)
 			icon.draw_line(Vector2(12,25),Vector2(30,25),Color(ink,0.6),1.5,true)
+
+
+## The magnifier of Find in a square of any size.
+static func draw_find(on: Control) -> void:
+	var side := minf(on.size.x,on.size.y)
+	Glow.find(on,on.size*0.5+Vector2(side,-side)*0.08,side*0.3,true)
 
 
 func _place(parent: Control, control: Control, id: String, bounds: Rect2) -> void:
@@ -349,7 +401,7 @@ func _chip(parent: Control, id: String, bounds: Rect2) -> Button:
 func _chip_look(b: Button, on: bool) -> void:
 	var fill := P.TEAL if on else Color(P.GRAPHITE_DEEP,0.9)
 	b.add_theme_stylebox_override("normal",Quiet.chip_box(fill,P.TEAL_LIGHT if on else P.STEEL))
-	b.add_theme_stylebox_override("hover",Quiet.chip_box(P.TEAL if on else Color("243d3f"),P.TEAL_LIGHT))
+	b.add_theme_stylebox_override("hover",Quiet.chip_box(P.TEAL if on else Color("124c57"),P.TEAL_LIGHT))
 	for style in ["pressed","hover_pressed"]:
 		b.add_theme_stylebox_override(style,Quiet.chip_box(P.TEAL,P.IVORY))
 	var ring := Quiet.chip_box(Color.TRANSPARENT,P.IVORY,2)
@@ -357,31 +409,19 @@ func _chip_look(b: Button, on: bool) -> void:
 	b.add_theme_stylebox_override("focus",ring)
 
 
-func _tab(id: String, title: String, x: int, w: int) -> void:
+func _tab(id: String, title: String, x: int, w: int, go: Callable) -> Button:
 	var b := _button(_shell,id,"Button",Rect2(x,STRIP.position.y,w,STRIP.size.y))
 	b.text = title
-	for style in ["normal","pressed","hover","hover_pressed"]:
-		b.add_theme_stylebox_override(style,StyleBoxEmpty.new())
-	# Keyboard focus is a teal wash inside the tab, behind dark ink.
-	var focus := StyleBoxFlat.new()
-	focus.bg_color = Color(P.TEAL,0.18)
-	focus.set_corner_radius_all(4)
-	b.add_theme_stylebox_override("focus",focus)
 	b.add_theme_font_size_override("font_size",18)
-	for state in ["font_hover_color","font_pressed_color"]:
-		b.add_theme_color_override(state,P.TEAL)
-	b.add_theme_color_override("font_focus_color",P.INK)
-	var line := ColorRect.new()
-	line.color = P.TEAL
-	_place(b,line,"Active",Rect2(7,STRIP.size.y-3,w-14,2))
-	b.pressed.connect(_switch.bind(not _tabs.is_empty()))
-	_tabs.append(b)
+	b.add_theme_color_override("font_shadow_color",Color.TRANSPARENT)
+	b.pressed.connect(go)
+	return b
 
 
 func _ask(id: String, from: Button) -> void:
 	if _closing or not is_visible_in_tree() or not from.is_visible_in_tree():
 		return
-	from.grab_focus()
+	Controls.focus(from)
 	if id=="motor" and _included():
 		id = "service"
 	_requested = id
@@ -396,18 +436,12 @@ func _included() -> bool:
 	return k.service_ready(_journey.hotel_clean()) and k.level("motor")<3
 
 
-static func _skill_row(id: String) -> bool:
-	return id in Kit.ABILITIES or id in ["temper","riptide"] or Skills.is_plugin(id)
-
-
 static func _swappable(id: String) -> bool:
 	return id in Belt.IDS or Skills.is_plugin(id)
 
 
 func _row(id: String) -> void:
 	var b := _button(_shell,"Buy_"+id,"QuietRow",Rect2(LIST.position,Vector2(LIST.size.x,ROW_STEP-ROW_GAP)))
-	if Skills.is_plugin(id):
-		_plugin_rows.append(id)
 	for style in ["normal","hover","pressed","hover_pressed","focus"]:
 		b.add_theme_stylebox_override(style,StyleBoxEmpty.new())
 	b.draw.connect(_draw_row.bind(b,id))
@@ -428,11 +462,336 @@ func _row(id: String) -> void:
 
 ## The shoulder buttons turn the pages here as they do in Settings.
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or _closing or not _journey or not event.is_pressed() or event.is_echo():
+	if _rehearsing or not is_visible_in_tree() or _closing or not _journey or not event.is_pressed() or event.is_echo():
 		return
 	if event.keycode in [KEY_PAGEUP,KEY_PAGEDOWN]:
-		_switch(not _abilities)
 		get_viewport().set_input_as_handled()
+		if _asking():
+			return
+		var heads := _heads()
+		var next := heads[posmod(heads.find(_open_tab())+(1 if event.keycode==KEY_PAGEDOWN else -1),heads.size())]
+		next.pressed.emit()
+
+
+## The tree and the loadout read their keys before the room does. Escape goes
+## back one page, and from the first page out of the shop.
+func _input(event: InputEvent) -> void:
+	if _rehearsing or not (_tree_open or _loadout_open()) or _closing or not is_visible_in_tree():
+		return
+	var key := event as InputEventKey
+	if not key or not key.pressed or key.echo:
+		return
+	if KEY_ESCAPE in [key.keycode,key.physical_keycode]:
+		get_viewport().set_input_as_handled()
+		if _asking():
+			_dialog.back()
+			cue.emit(&"ui_back")
+		else:
+			_leave_page()
+	elif not _asking() and _shortcut(key):
+		get_viewport().set_input_as_handled()
+
+
+func _shortcut(key: InputEventKey) -> bool:
+	var id := _held_id()
+	var slot := Belt.SOCKET_KEYS.find(key.get_meta(Controls.ROOM_SHORTCUT, key.keycode))
+	if slot>=0:
+		if id in Ring.ACTIVES and _journey.kit.level(id)>0:
+			equip(slot,id)
+		return true
+	match key.keycode:
+		KEY_N:
+			var focus := get_viewport().gui_get_focus_owner()
+			if focus is Loadout.Slot:
+				focus.pressed.emit()
+			elif id!="find" and _journey.kit.level(id)>0:
+				_card().choose_slot(id)
+		KEY_L:
+			if _tree_open and _before_the_fight():
+				open_loadout()
+			else:
+				open_tree()
+		KEY_F:
+			open_tree()
+			_tree.select("find",true)
+		KEY_R:
+			_card().confirm_reset(RESET_PRICE)
+		KEY_V:
+			if _tree_open:
+				_tree.detail.set_mode(not _tree.detail.boss)
+		_:
+			return false
+	return true
+
+
+## The skill that a key would equip: the one in focus.
+func _held_id() -> String:
+	if _tree_open:
+		return _tree.selected
+	var focus := get_viewport().gui_get_focus_owner()
+	return str(focus.get("id")) if focus and focus.get("id")!=null else ""
+
+
+func _has_tree() -> bool:
+	return _journey!=null and _journey.collection
+
+
+func _loadout_open() -> bool:
+	return _loadout!=null and _loadout.visible
+
+
+func _asking() -> bool:
+	return _dialog!=null and _dialog.visible
+
+
+func _heads() -> Array[Button]:
+	var heads: Array[Button] = []
+	for tab: Button in _tabs:
+		if tab.visible:
+			heads.append(tab)
+	return heads
+
+
+func _open_tab() -> Button:
+	return _tree_tab if _tree_open else (_loadout_tab if _loadout_open() else (_classic_tab if _abilities else _tabs[0]))
+
+
+## Five places as they read now: the player's keys in the rooms, then I and II.
+static func slot_keys() -> Array:
+	return Belt.SOCKET_KEYS.map(func(code: int) -> String: return Controls.label(code,"rooms"))+["I","II"]
+
+
+## The small cards over the skill pages.
+func _card() -> SkillCards:
+	if not _dialog:
+		_dialog = SkillCards.new()
+		_dialog.equip = equip
+		_dialog.reset = _reset
+		_shell.add_child(_dialog)
+		_dialog.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_dialog.journey = _journey
+	_dialog.keys = slot_keys()
+	return _dialog
+
+
+func open_tree(skill := "") -> void:
+	if _closing or not _has_tree() or not is_visible_in_tree():
+		return
+	if not _tree:
+		_tree = SkillTree.new()
+		_place(_shell,_tree,"SkillTree",TREE)
+		_tree.hide()
+		_tree.picked.connect(focused.emit)
+		_tree.train.connect(train)
+		_tree.equip.connect(equip)
+		_tree.choose_slot.connect(func(id: String): _card().choose_slot(id))
+		_tree.edit_slot.connect(func(slot: int): _card().edit_slot(slot))
+		_tree.reset.connect(func(): _card().confirm_reset(RESET_PRICE))
+		_tree.rewards.connect(func(): _card().rewards())
+		_tree.help.connect(func(): _card().help())
+	if _tree_open:
+		if skill:
+			_tree.select(skill,true)
+		return
+	_cover(_tree)
+	if skill:
+		_tree.selected = skill
+	prefetch_skills(_journey.kit,true)
+	refresh()
+	_tree.arrive()
+	_tree.select(_tree.selected,true)
+
+
+## The loadout belongs to the fight: it opens in the Confetti Works and between attempts only.
+func _before_the_fight() -> bool:
+	return _has_tree() and (_fight_mode or int(_shot_context.get("foil_room",-1))==Journey.WORKS)
+
+
+func open_loadout(slot := 0) -> void:
+	if _closing or not _before_the_fight() or not is_visible_in_tree():
+		return
+	if not _loadout:
+		_loadout = Loadout.new()
+		_place(_shell,_loadout,"Loadout",TREE)
+		_loadout.hide()
+		_loadout.picked.connect(focused.emit)
+		_loadout.equip.connect(equip)
+		_loadout.choose_slot.connect(func(id: String): _card().choose_slot(id))
+		_loadout.edit_slot.connect(func(at: int): _card().edit_slot(at))
+		_loadout.leave.connect(request_close)
+	if not _loadout_open():
+		_cover(_loadout)
+		refresh()
+	_loadout.focus_slot(slot)
+
+
+func _cover(page: Control) -> void:
+	_uncover()
+	_requested = ""
+	if _stage:
+		_stage.clear()
+	for child: Control in _shell.get_children():
+		if child.visible and child not in _tabs+[_cash,_points,_back,page]:
+			child.hide()
+			_covered.append(child)
+	page.show()
+
+
+func _uncover() -> void:
+	if _dialog:
+		_dialog.dismiss(false)
+	for page: Control in [_tree,_loadout]:
+		if page:
+			page.quiet()
+			page.hide()
+	for child in _covered:
+		child.show()
+	_covered.clear()
+
+
+## Escape and the way back: from the tree to the first page, from there out.
+func _leave_page() -> void:
+	if _fight_mode and _tree_open:
+		open_loadout()
+	elif _fight_mode:
+		request_close()
+		return
+	else:
+		_switch(false)
+		Controls.focus(_rows[_picked])
+	cue.emit(&"ui_back")
+
+
+## The same shop runs in the Works and between attempts. It opens on the
+## loadout, and cash upgrades stay in the rooms.
+func open_fight_kit(journey: Journey, retry := false) -> void:
+	if not journey.collection:
+		return
+	_end_rehearsal()
+	_uncover()
+	_journey = journey
+	_fight_mode = true
+	_next_attempt = retry
+	_abilities = false
+	_picked = ""
+	_other_pick = ""
+	_shot_context = {}
+	_suggest = false
+	show()
+	open_loadout()
+
+
+func _fill_skills() -> void:
+	var belt := _journey.kit.belt
+	var keys := slot_keys()
+	if _tree_open:
+		_tree.reduced = _reduced()
+		_tree.fill(_journey.skill_tree(),_journey.skill_points(),belt.equipped_ids()+belt.boss_passives(),keys)
+		_tree.link(_heads(),_back)
+	else:
+		_loadout.reduced = _reduced()
+		_loadout.fill(belt,"rooms" if not _fight_mode else ("retry" if _next_attempt else "works"),keys)
+		_loadout.link(_heads(),_back)
+
+
+## Spends skill points on one level. The journey saves before it says yes.
+func train(id: String) -> void:
+	if _closing or not _tree_open or not is_visible_in_tree():
+		return
+	var node := _tree.node(id)
+	var before := _owned_passives()
+	var places: Array = _journey.kit.belt.equipped_ids()+_journey.kit.belt.boss_passives()
+	if not _journey.train_skill(id):
+		cue.emit(&"shop_denied")
+		# Everything was in order, so only the save can have failed.
+		if node.get("available",false):
+			_tree.say("Could not save. No points were spent.",P.CORAL)
+		elif node.rank>=node.max_rank:
+			_tree.say("%s is at its highest level."%node.name,P.STEEL_LIGHT)
+		elif node.requirement:
+			_tree.say(str(node.requirement)+".",P.CORAL)
+		else:
+			_tree.say("You need %d more SP."%(node.cost-_journey.skill_points()),P.CORAL)
+		return
+	if id in Ring.ACTIVES:
+		_prepare_cast(id)
+	cue.emit(&"shop_upgrade")
+	refresh()
+	var opened := _owned_passives().filter(func(p: String) -> bool: return p not in before)
+	_tree.celebrate([id]+opened)
+	var now: Array = _journey.kit.belt.equipped_ids()+_journey.kit.belt.boss_passives()
+	for slot in now.size():
+		if now[slot]!=places[slot]:
+			_tree.pop(slot)
+	if opened:
+		_tree.say("Unlocked "+" + ".join(opened.map(Glow.skill_name)),P.GOLD)
+	elif id=="find":
+		_tree.say("Find unlocked. Now train an active skill.",P.TEAL_LIGHT)
+	else:
+		_tree.say("%s, level %d   %s%d SP"%[node.name,int(node.rank)+1,MINUS,node.cost],P.TEAL_LIGHT)
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus==null or not focus.is_visible_in_tree() or (focus==_tree.train_button and _tree.train_button.disabled):
+		Controls.focus(_tree.nodes[id])
+	skill_trained.emit(id)
+	kit_changed.emit()
+
+
+func _owned_passives() -> Array:
+	return Ring.PASSIVES.filter(func(id: String) -> bool: return _journey.kit.level(id)>0)
+
+
+## Slots 0 to 2 are the keys, 3 and 4 the boss passives. "" clears one.
+func equip(slot: int, id: String) -> bool:
+	if _closing or not _journey or not is_visible_in_tree():
+		return false
+	var before: Array = _journey.kit.belt.equipped_ids()+_journey.kit.belt.boss_passives()
+	if before[slot]==id:
+		return true
+	if not _journey.fit_skill(id,slot):
+		cue.emit(&"shop_denied")
+		_tell("Could not save. Your slots are unchanged.",P.CORAL)
+		return false
+	if id in Ring.ACTIVES:
+		_prepare_cast(id)
+	cue.emit(&"ui_click")
+	refresh()
+	var page: Control = _tree if _tree_open else _loadout
+	var from := before.find(id)
+	if id:
+		page.pop(slot)
+		if from>=0 and before[slot]:
+			page.pop(from)
+	if id.is_empty():
+		_tell(Glow.skill_name(before[slot])+" unequipped",P.STEEL_LIGHT)
+	elif from>=0 and before[slot]:
+		_tell("%s and %s swapped"%[Glow.skill_name(id),Glow.skill_name(before[slot])],P.TEAL_LIGHT)
+	else:
+		_tell("%s is on %s"%[Glow.skill_name(id),slot_keys()[slot]],P.TEAL_LIGHT)
+	kit_changed.emit()
+	return true
+
+
+func _reset() -> void:
+	var points := _journey.skill_points()
+	if not _journey.reset_skills():
+		cue.emit(&"shop_denied")
+		_tell("Could not save. Nothing was reset.",P.CORAL)
+		return
+	cue.emit(&"shop_upgrade")
+	refresh()
+	_tell("Returned %d SP"%(_journey.skill_points()-points),P.GOLD)
+	kit_changed.emit()
+
+
+func _tell(words: String, tint: Color) -> void:
+	if _tree_open:
+		_tree.say(words,tint)
+	elif _loadout_open():
+		_loadout.say(words,tint)
+
+
+func _reduced() -> bool:
+	return bool(_journey.hotel.settings.get("reduce_motion",false)) if _journey and _journey.hotel else false
 
 
 static func _key_box() -> StyleBoxFlat:
@@ -442,15 +801,10 @@ static func _key_box() -> StyleBoxFlat:
 
 
 func _draw_row(b: Button, id: String) -> void:
-	var on := id==_picked
 	var bounds := Rect2(Vector2.ZERO,b.size)
-	b.draw_style_box(Quiet.row_box(on,b.is_hovered()),bounds)
-	if on:
-		b.draw_style_box(Quiet.chip_box(P.INK,Color.TRANSPARENT,0),(b.get_node("Icon") as Control).get_rect().grow(2))
-	if b.has_focus():
-		var ring := Quiet.chip_box(Color.TRANSPARENT,P.TEAL_LIGHT,2)
-		ring.draw_center = false
-		b.draw_style_box(ring,bounds)
+	b.draw_style_box(Quiet.row_box(id==_picked,b.is_hovered()),bounds)
+	if b.has_focus(true):
+		b.draw_style_box(Plates.glass("button_focus_overlay"),bounds.grow(-3.0))
 
 
 func _row_input(event: InputEvent, b: Button, id: String) -> void:
@@ -488,12 +842,19 @@ func _draw_levels() -> void:
 	var top: int = _pips.get_meta("top",0)
 	if top<2:
 		return
-	var gap := 4.0
-	var w := minf(22.0,(_pips.size.x-gap*(top-1))/top)
+	var gap := 3.0
+	var w := minf(20.0,(_pips.size.x-gap*(top-1))/top)
 	var x := _pips.size.x-top*(w+gap)+gap
 	for i in top:
 		var ink := P.TEAL_LIGHT if i<level else (P.AMBER if i==level else Color(P.IVORY,0.18))
-		_pips.draw_rect(Rect2(x+i*(w+gap),2,w,5),ink)
+		_pips.draw_colored_polygon(_pip(x+i*(w+gap),w),ink)
+		if i==level and _pips.get_meta("half",false):
+			_pips.draw_colored_polygon(_pip(x+i*(w+gap),w*0.5),P.TEAL_LIGHT)
+
+
+static func _pip(x: float, w: float) -> PackedVector2Array:
+	var lean := minf(3.0,w*0.3)
+	return PackedVector2Array([Vector2(x+lean,1),Vector2(x+w,1),Vector2(x+w-lean,8),Vector2(x,8)])
 
 
 func _width(l: Label) -> float:
@@ -515,32 +876,58 @@ func warm_machine(journey: Journey) -> void:
 		_turntable.warm()
 
 
-## Fills the page once and puts it away, before anybody asks for it.
-func rehearse(journey: Journey, covered := false) -> void:
+## Let callers await the draw without keeping the journey on a suspended
+## call stack. An already open page needs no rehearsal or wait.
+func rehearse(journey: Journey, covered := false) -> Variant:
 	if visible:
-		return
-	var focus := get_viewport().gui_get_focus_owner()
+		return null
+	_rehearsing = true
+	_rehearsal_tint = modulate
 	set_block_signals(true)
-	var tint := modulate
+	mouse_behavior_recursive = MOUSE_BEHAVIOR_DISABLED
+	focus_behavior_recursive = FOCUS_BEHAVIOR_DISABLED
 	if not covered:
 		modulate.a = 0.0
-	open_shop(journey)
-	# Let the labels draw and the preview fill its viewport once.
-	await RenderingServer.frame_post_draw
-	close_shop()
-	modulate = tint
+	_show_shop(journey,{},false,false)
+	# Connect first so the page is put away before either host resumes.
+	RenderingServer.frame_post_draw.connect(_finish_rehearsal, CONNECT_ONE_SHOT)
+	return RenderingServer.frame_post_draw
+
+
+func _finish_rehearsal() -> void:
+	# An earlier listener may have opened the real shop during this draw.
+	if _rehearsing:
+		close_shop()
+
+
+## A real visit can start before this draw. The hosts still await the
+## picture, but the preview must no longer close the player's page.
+func _end_rehearsal() -> void:
+	if not _rehearsing:
+		return
+	if RenderingServer.frame_post_draw.is_connected(_finish_rehearsal):
+		RenderingServer.frame_post_draw.disconnect(_finish_rehearsal)
+	_rehearsing = false
+	modulate = _rehearsal_tint
+	mouse_behavior_recursive = MOUSE_BEHAVIOR_INHERITED
+	focus_behavior_recursive = FOCUS_BEHAVIOR_INHERITED
 	set_block_signals(false)
-	if focus and focus.is_inside_tree():
-		focus.grab_focus()
 
 
 func open_shop(journey: Journey, shot_context: Dictionary = {}, suggest_find := false, focus_bag := false) -> void:
+	_end_rehearsal()
+	_show_shop(journey,shot_context,suggest_find,focus_bag)
+
+
+func _show_shop(journey: Journey, shot_context: Dictionary, suggest_find: bool, focus_bag: bool) -> void:
+	_uncover()
+	_fight_mode = false
 	_shot_context = shot_context
 	_journey = journey
 	_requested = ""
 	_next = false
 	_show_service = _journey.kit.service_ready(_journey.hotel_clean())
-	_abilities = suggest_find and journey.kit.affordable("find")
+	_abilities = not _has_tree() and suggest_find and journey.kit.affordable("find")
 	_suggest = _abilities
 	_other_pick = ""
 	_picked = ""
@@ -560,12 +947,17 @@ func open_shop(journey: Journey, shot_context: Dictionary = {}, suggest_find := 
 	prefetch_skills(journey.kit)
 	show()
 	refresh()
-	if _abilities:
+	if _tree:
+		_tree.selected = "find"
+	if suggest_find and _has_tree():
+		open_tree("find")
+	elif _abilities:
 		# Opening the hint is never a purchase. Keyboard confirmation
 		# on the tab itself is safe even if Enter is still down.
-		_tabs[1].grab_focus()
-	else:
-		_rows[_picked].grab_focus()
+		Controls.focus(_classic_tab)
+	elif not _rehearsing:
+		# A hidden rehearsal must leave the title's current focus alone.
+		Controls.focus(_rows[_picked])
 
 
 func request_close() -> void:
@@ -575,16 +967,26 @@ func request_close() -> void:
 		# A cold same-frame buy and Back still yields to rendering and input.
 		# Resume only when the purchased or newly bound casts are published.
 		_closing = true
-		_say("Preparing skills…",P.STEEL_LIGHT)
+		if _tree_open:
+			_tree.say("Preparing skills…",P.STEEL_LIGHT)
+		elif _loadout_open():
+			_loadout.say("Preparing skills…",P.STEEL_LIGHT)
+		else:
+			_say("Preparing skills…",P.STEEL_LIGHT)
 
 
 func close_shop() -> void:
 	hide()
+	_end_rehearsal()
+	_uncover()
+	_fight_mode = false
 	if _stage:
 		_stage.clear()
 	_journey = null
 	_closing = false
 	_required.clear()
+	if not is_inside_tree():
+		return
 	# Synchronous callers can supply a resident model without starting a
 	# threaded request. Finish those local steps only, never wait on IO.
 	for job in _preparing.duplicate():
@@ -598,7 +1000,7 @@ func prefetch_skills(k: Kit, browsing := false) -> void:
 	if not k.collection or DisplayServer.get_name() == "headless":
 		return
 	for id: String in Skills.CAST_MODELS:
-		if Skills.is_plugin(id) and (browsing or k.level(id) or k.affordable(id)):
+		if Skills.is_plugin(id) and (browsing or k.level(id)):
 			_prepare_cast(id,false)
 
 
@@ -626,7 +1028,7 @@ func _process(_delta: float) -> void:
 		var done: Skills.CastPreparation = _preparing.pop_front()
 		_required.erase(done.id)
 		# The stage waited for this model; start it without another selection.
-		if _journey and _picked==done.id:
+		if _journey and _picked==done.id and not _tree_open and not _loadout_open():
 			_show_stage()
 	if _preparing.is_empty():
 		set_process(false)
@@ -635,7 +1037,11 @@ func _process(_delta: float) -> void:
 		closed.emit()
 
 
+## The first page, or the list of skills of an older campaign.
 func _switch(abilities: bool) -> void:
+	if _fight_mode or (abilities and _has_tree()):
+		return
+	_uncover()
 	if abilities!=_abilities:
 		var back_to := _other_pick
 		_other_pick = _picked
@@ -647,7 +1053,7 @@ func _switch(abilities: bool) -> void:
 	refresh()
 	if not abilities:
 		_journey.seen_drive = maxi(_journey.seen_drive,_journey.unseen_drive())
-	_tabs[int(abilities)].grab_focus()
+	Controls.focus(_open_tab())
 
 
 func _color(l: Label, text: String, color: Color) -> void:
@@ -660,8 +1066,8 @@ func _say(text: String, color: Color) -> void:
 	_receipt.accessibility_name = text
 	_receipt.visible = not text.is_empty()
 	# The first vacuum's line needs the whole width; a skill leaves room for its keys.
-	_receipt.position.x = 236 if _equip[0].visible else 36
-	_receipt.size.x = 556-_receipt.position.x
+	_receipt.position.x = 236 if _equip[0].visible else 26
+	_receipt.size.x = 604-_receipt.position.x
 	_fit(_receipt,16)
 
 
@@ -670,10 +1076,10 @@ func refresh() -> void:
 		return
 	var k := _journey.kit
 	_header(k)
-	if _abilities:
-		prefetch_skills(k,true)
-	# A plug-in registered after the shop was built still gets its row.
-	for id: String in Skills.plugin_ids():
+	if _tree_open or _loadout_open():
+		_fill_skills()
+		return
+	for id: String in _order():
 		if not _rows.has(id):
 			_row(id)
 	var ids: Array[String] = []
@@ -701,25 +1107,51 @@ func refresh() -> void:
 	_answer(k)
 	_links(ids)
 	var focus := get_viewport().gui_get_focus_owner()
-	if focus==null or (is_ancestor_of(focus) and not focus.is_visible_in_tree()):
-		_rows[_picked].grab_focus()
+	if not _rehearsing and (focus==null or (is_ancestor_of(focus) and not focus.is_visible_in_tree())):
+		Controls.focus(_rows[_picked])
 
 
 func _header(k: Kit) -> void:
 	_cash.text = P.money(k.cash)
 	_cash.size.x = _width(_cash)+1
-	_cash.position.x = _back.position.x-8-_cash.size.x
+	_cash.position.x = _back.position.x-18-_cash.size.x
 	_cash.accessibility_name = "Cash on hand "+_cash.text
-	var due := k.pending()
-	_pending.text = "+%s in the bag"%P.money(due) if due else ""
-	_pending.size.x = _width(_pending)+1
-	_pending.position.x = _cash.position.x-16-_pending.size.x
-	for i in 2:
-		var on := i==int(_abilities)
-		_tabs[i].get_node("Active").visible = on
-		_tabs[i].add_theme_color_override("font_color",P.INK if on else P.INK_MUTED)
-	_tabs[1].accessibility_description = "Suggested: Find, %s once, marks every scrap left for %d s"%[P.money(k.price("find")),FIND_SECONDS] \
-			if _suggest and not k.level("find") else ""
+	var tree := _has_tree()
+	if not tree and not _classic_tab:
+		_classic_tab = _tab("AbilitiesTab","Skills",174,70,_switch.bind(true))
+		_tabs.append(_classic_tab)
+	if _classic_tab:
+		_classic_tab.visible = not tree
+	_tabs[0].visible = not _fight_mode
+	_tree_tab.visible = tree
+	_loadout_tab.visible = _before_the_fight()
+	var x := 28.0
+	for tab: Button in _heads():
+		Quiet.tab_look(tab,tab==_open_tab())
+		tab.position.x = x
+		tab.size = Vector2(tab.get_minimum_size().x,STRIP.size.y)
+		x += tab.size.x+24.0
+	_points.visible = tree
+	var left := _cash.position.x
+	if tree:
+		# Points to spend are lit; none is a quiet outline.
+		var points: int = _journey.skill_points()
+		_points.text = "%d SP"%points
+		var lit := points>0
+		for style in ["normal","hover","pressed","hover_pressed"]:
+			var box := Plates.glass(("button_primary" if style=="normal" else "button_primary_hover") if lit else ("button_secondary" if style=="normal" else "button_secondary_hover"),[34,3,14,4])
+			_points.add_theme_stylebox_override(style,box)
+		for state in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color"]:
+			_points.add_theme_color_override(state,P.INK if lit else P.STEEL_LIGHT)
+		_points.queue_redraw()
+		_points.size = Vector2(maxf(68.0,_points.get_minimum_size().x),34)
+		_points.position.x = left-18-_points.size.x
+		_points.accessibility_name = "%d skill point%s to spend"%[points,"" if points==1 else "s"]
+		_points.tooltip_text = "How to earn skill points"
+		_tree_tab.accessibility_name = "Skill tree, "+_points.accessibility_name
+	if _classic_tab and not tree:
+		_classic_tab.accessibility_description = "Suggested: Find, %s once, marks every scrap left for %d s"%[P.money(k.price("find")),FIND_SECONDS] \
+				if _suggest and not k.level("find") else ""
 
 
 # One line above the buy button: what was just paid, or what is missing.
@@ -747,21 +1179,19 @@ func _say_status() -> void:
 	elif status.begins_with("Short "):
 		status = status.trim_prefix("Short ")+(" short" if _picked=="vacuum" and first_tool_help.is_valid() else " short after selling your bag")
 	if _picked=="vacuum" and first_tool_help.is_valid() and item.status.get_slice(" ",0) in ["Need","Short"]:
-		status += "  ·  "+first_tool_help.call(item.cost-_journey.kit.cash-_journey.kit.pending())
+		status += ", "+first_tool_help.call(item.cost-_journey.kit.cash-_journey.kit.pending())
 	_say(status,_tone(item.status))
 
 
 # Order on screen. The free service and the first vacuum lead the upgrades.
 func _order() -> Array:
 	if not _abilities:
-		return ["service","vacuum"]+(COLLECTION_ROWS if _collection(_journey.kit) else SUPPLY_ROWS)
-	# The first four are what a new cleaner can pay for. Then by price.
-	var great := Array(Skills.plugin_ids())
-	great.sort_custom(func(a: String, b: String) -> bool: return Skills.spec(a).costs[0]<Skills.spec(b).costs[0])
-	return ["find","shock","overdrive","magnet"]+great+["temper","riptide"]
+		var ids := ["service","vacuum"]+(COLLECTION_ROWS if _collection(_journey.kit) else SUPPLY_ROWS)
+		# These room upgrades aren't belt skills and have no training ranks.
+		return ids+["temper","riptide"] if _has_tree() else ids
+	return ["find","shock","overdrive","magnet","temper","riptide"]
 
 
-# Plug-in skills are a Collection feature: the classic shop keeps its rows.
 func _shows(id: String) -> bool:
 	match id:
 		"service":
@@ -772,7 +1202,7 @@ func _shows(id: String) -> bool:
 			return _journey.tour.temper!=Tour.Temper.NONE
 		"riptide":
 			return _journey.tour.riptide or _riptide_ready()
-	return _collection(_journey.kit) if Skills.is_plugin(id) else true
+	return true
 
 
 func _place_row(b: Button, y: float, h: float) -> void:
@@ -805,29 +1235,23 @@ func _fill(id: String) -> void:
 	b.get_node("Name").size.x = minf(250.0,key.position.x-74.0) if key.visible else 250.0
 	_fit(b.get_node("Name"),20)
 	b.accessibility_name = item.spoken
-	b.accessibility_description = ("Bound to %s. "%item.key if item.key else "Not bound. ")+"Press 1, 2 or 3 to bind to %s, %s or %s." % [Controls.label(KEY_Q),Controls.label(KEY_C),Controls.label(KEY_X)] \
+	b.accessibility_description = ("Bound to %s. "%item.key if item.key else "Not bound. ")+"Press 1, 2 or 3 to bind to %s, %s or %s." % [Controls.label(KEY_Q,"rooms"),Controls.label(KEY_C,"rooms"),Controls.label(KEY_X,"rooms")] \
 			if _swappable(id) and item.level>0 else ""
 	_ink(id)
 
 
-# Light text on dark metal, dark text on the ivory selection.
+# The amber price is one the wallet covers; steel ones wait.
 func _ink(id: String) -> void:
 	var b: Button = _rows[id]
 	var item: Dictionary = fact(id)
 	var on := id==_picked
-	var name_ink := P.INK if on else P.IVORY
-	var price_ink := name_ink
-	if item.cost<0:
-		price_ink = P.TEAL if on else P.TEAL_LIGHT
-	elif not on:
-		price_ink = P.AMBER if item.status=="Ready" else P.STEEL
+	var name_ink := Color.WHITE if on else P.IVORY
+	var price_ink := P.TEAL_LIGHT if item.cost<0 else (P.AMBER if item.status=="Ready" else P.STEEL)
 	# Out of reach until another machine is bought.
 	if (item.gated or item.locked) and not on:
 		name_ink = P.STEEL
 	for pair: Array in [["Name",name_ink],["Price",price_ink]]:
-		var label := b.get_node(pair[0]) as Label
-		label.add_theme_color_override("font_color",pair[1])
-		label.add_theme_color_override("font_shadow_color",Color.TRANSPARENT if on else Color(0,0,0,0.6))
+		(b.get_node(pair[0]) as Label).add_theme_color_override("font_color",pair[1])
 	b.queue_redraw()
 
 
@@ -870,8 +1294,11 @@ func _show_item() -> void:
 	var item := fact(id)
 	_name.text = item.title
 	_fit(_name,28)
-	_pips.set_meta("level",item.level)
-	_pips.set_meta("top",item.top)
+	var show_tunes := id=="motor" and _collection(_journey.kit)
+	var extra := Kit.Trial.TUNE_COST.size() if show_tunes else 0
+	_pips.set_meta("level",_journey.kit.motor_steps if show_tunes and not item.level else int(item.level)+extra)
+	_pips.set_meta("top",int(item.top)+extra)
+	_pips.set_meta("half",item.half)
 	_pips.queue_redraw()
 	for i in 3:
 		var shown: bool = i<item.stats.size()
@@ -893,10 +1320,12 @@ func _show_item() -> void:
 	var ready: bool = item.status=="Ready"
 	if cost<0:
 		_buy.text = item.price
+	elif show_tunes and item.gated:
+		_buy.text = "Opens at "+item.status
 	elif id=="service":
 		_buy.text = "Claim "+item.price.trim_prefix("+") if item.title=="Motor refund" else "Fit for free"
 	else:
-		_buy.text = ("Upgrade   " if item.level else "Buy   ")+item.price
+		_buy.text = ("Upgrade   " if item.level or (show_tunes and _journey.kit.motor_steps) else "Buy   ")+item.price
 	_buy.disabled = cost<0
 	_buy.alignment = HORIZONTAL_ALIGNMENT_RIGHT if cost<0 else HORIZONTAL_ALIGNMENT_CENTER
 	_buy.focus_mode = FOCUS_NONE if _buy.disabled else FOCUS_ALL
@@ -933,11 +1362,18 @@ func _show_stage() -> void:
 	var level: int = item.level
 	var steps := Skills.has_skill(id) or id=="motor"
 	var can_peek: bool = steps and level>0 and item.cost>=0
+	if id=="motor" and (k.half(id) or _included()):
+		can_peek = false # The installed head already is the next model.
 	if not can_peek:
 		_next = false
 	var shown := level+1 if _next else maxi(1,level)
-	var reduced := bool(_journey.hotel.settings.get("reduce_motion",false)) if _journey.hotel else false
+	var reduced := _reduced()
 	var live := false
+	if not _stage and Skills.has_skill(id) and DisplayServer.get_name() != "headless":
+		_stage = SkillStage.new()
+		var frame := _shell.get_node("Stage") as Control
+		_place(frame,_stage,"SkillPreview",Rect2(Vector2.ONE*2,STAGE.size-Vector2.ONE*4))
+		frame.move_child(_stage,0)
 	if _stage:
 		if Skills.has_skill(id):
 			_stage.reduced_motion = reduced
@@ -961,6 +1397,8 @@ func _show_stage() -> void:
 	var number := func(n: int) -> String: return ROMAN[clampi(n,0,ROMAN.size()-1)] if id=="motor" else str(n)
 	_badge.visible = steps and (level>0 or id!="motor")
 	_badge.text = "%s %s"%[word,number.call(shown)]
+	if id=="motor" and (k.half(id) or (_next and k.half_next(id))):
+		_badge.text = "Motor %s ½"%number.call(level+1)
 	_badge.add_theme_color_override("font_color",P.AMBER if _next else P.IVORY)
 	_badge.size.x = _width(_badge)+26
 	_badge.move_to_front()
@@ -988,10 +1426,11 @@ func _footprint(k: Kit, id: String, stage: int) -> String:
 	return Skills.footprint(id,stage,1.0 if k.items.has("lens") else 0.0,_shot_context.get("cast_radius_bonus",0.0))
 
 
-func _read(id: String, k: Kit) -> Dictionary:
+## A gift fits a whole tier, so its card asks for the whole step.
+func _read(id: String, k: Kit, whole := false) -> Dictionary:
 	var level := k.level(id) if id not in ["service","temper","riptide"] else 0
 	var item := {"title":_label_of(id), "level":level, "top":0, "cost":-1, "price":"", "status":"", "key":"",
-			"detail":"", "loads":"", "note":"", "stats":[], "gated":false, "locked":false, "spoken":""}
+			"detail":"", "loads":"", "note":"", "stats":[], "gated":false, "half":false, "locked":false, "spoken":""}
 	var requires := false
 	var v := k
 	match id:
@@ -1013,12 +1452,12 @@ func _read(id: String, k: Kit) -> Dictionary:
 		"temper":
 			item.title = "Sunfire"
 			item.cost = -1 if _journey.tour.tempered() else Tour.TEMPER_PRICE
-			item.detail = "Gold Shockwave rings  ·  Cosmetic finish"
+			item.detail = "Gold Shockwave rings, Cosmetic finish"
 			item.note = "Turns your Shockwave rings gold"
 		"riptide":
 			item.title = "Riptide"
 			item.cost = -1 if _journey.tour.riptide else Tour.RIPTIDE_PRICE
-			item.detail = "Tidal RMB  ·  %.1f m with two pumps" % _journey.tour.riptide_reach()
+			item.detail = "Tidal RMB, %.1f m with two pumps" % _journey.tour.riptide_reach()
 			item.stats = [_stat("","%.1f"%_journey.tour.riptide_reach()," m","Reach")]
 			item.note = "Right mouse button in Tidal Observatory"
 		"vacuum":
@@ -1040,7 +1479,10 @@ func _read(id: String, k: Kit) -> Dictionary:
 			else:
 				# Before the Lobby Vac, compare with that machine, not bare hands.
 				var base := _preview(k,"vacuum") if requires else k
-				v = _preview(k,id)
+				v = _preview(k,id,whole)
+				if id=="motor" and v!=k and _included() and not whole:
+					# Fit the same free service the button actually claims.
+					v.claim_service(true)
 				if id=="find":
 					item.title = "Find"
 				item.detail = _detail(id,base,v)
@@ -1049,16 +1491,20 @@ func _read(id: String, k: Kit) -> Dictionary:
 					item.loads = _bag_loads(k,v)
 				if id=="motor" and v.title()!=base.title():
 					item.note = "Becomes the "+v.title()
+				elif id=="motor" and _collection(k) and not level:
+					item.note = "Lobby Vac tuning, step %d of %d" % [v.motor_steps,Kit.Trial.TUNE_COST.size()] if not v.level("motor") else "Next drive: Motor I"
+				elif id=="luck":
+					item.note = "Gold foil pays immediately. Only new pickups count."
 	if id=="find":
 		item.key = Controls.label(KEY_F) if level else ""
 		item.note = "Press %s to mark every scrap that is left"%Controls.label(KEY_F)
 	elif _swappable(id) and level:
 		var slot := k.belt.slot_for(id)
-		item.key = Controls.label(Kit.Belt.SOCKET_KEYS[slot]) if slot>=0 else ""
+		item.key = Controls.label(Belt.SOCKET_KEYS[slot], "rooms") if slot>=0 else ""
 	if id=="bag":
-		item.note = item.loads.get_slice("  ·  ",1) if item.loads.contains("  ·  ") else ""
-		if item.loads.count("  ·  ")>1:
-			item.note = item.loads.substr(item.loads.find("  ·  ")+5)
+		item.note = item.loads.get_slice(", ",1) if item.loads.contains(", ") else ""
+		if item.loads.count(", ")>1:
+			item.note = item.loads.substr(item.loads.find(", ")+2)
 	elif id=="shock":
 		item.note = _shot_note(k,v)
 		if item.note and level and _collection(k):
@@ -1078,18 +1524,30 @@ func _read(id: String, k: Kit) -> Dictionary:
 	item.price = "Free" if free else P.money(item.cost) if item.cost>=0 else ("Max" if item.top>1 else "Owned")
 	var tier := ""
 	if item.top>1:
-		tier = "Tier %d › %d of %d"%[level,maxi(level+1,v.level(id)),item.top] if item.cost>=0 else "Tier %d of %d"%[level,item.top]
+		tier = "Tier %s › %s of %d"%[_tier_name(k,id),_tier_name(v,id) if v!=k else str(level+1),item.top] if item.cost>=0 else "Tier %d of %d"%[level,item.top]
+	if id=="motor" and not level and _collection(k) and not free:
+		tier = item.note
 	item.tier = tier
+	item.half = _collection(k) and k.half(id)
+	if _collection(k) and item.cost>=0 and not whole and (item.half or k.half_next(id)):
+		item.note = "Half of tier %d. The other half costs %s"%[level+1,P.money(Kit.Trial.half_price(id,level,true))] \
+				if not item.half else "Completes tier %d"%(level+1)
+		if id=="motor":
+			item.note = v.title()+", "+("Part 2/2, full power" if item.half else "Part 1/2, "+P.money(Kit.Trial.half_price(id,level,true))+" to finish")
+	if id=="wide" and _collection(k) and not requires:
+		item.note = "Sweeps widen from %d%% to %d%% clean in each room."%[Kit.Trial.WIDE_START,Kit.Trial.WIDE_FULL]
 	item.spoken = "%s %s, %s, %s %s"%[item.title,tier,item.detail+(", "+item.loads if item.loads else ""),item.price,_spoken(item.status)]
 	if Skills.is_plugin(id):
 		item.spoken = item.spoken.replace(" › "," to ").replace(" s cd"," seconds cooldown").replace(" s cooldown"," seconds cooldown")
 		item.spoken += ", "+_footprint(k,id,mini(level+1,k.max_level(id)))
-	if id in ["motor","bag"] and item.cost>=0 and not requires:
+	if id in ["motor","bag"] and item.cost>=0 and not requires and not free:
 		var gate := _drive_gate() if id=="motor" else _journey.bag_gate()
 		if not gate.is_empty():
 			item.gated = true
 			item.status = str(gate.get("label","Not yet"))
 			var key := _key_name(str(gate.get("key","")))
+			if id=="motor" and _collection(k):
+				item.note = "Clean %s more in %s to fit this upgrade."%[P.count(gate.target-gate.cleaned),_journey.place_title(gate.room)]
 			if key:
 				item.note = "Or bring the "+key
 			var money := _funds(item.cost)
@@ -1157,6 +1615,9 @@ func _figures(id: String, k: Kit, v: Kit) -> Array:
 		"speed":
 			return [_stat(str(roundi(k.cadence()*1000)),str(roundi(v.cadence()*1000))," ms","Time per pulse")]
 		"wide":
+			if draft:
+				return [_stat("%.2f"%k.sweep_radius(),"%.2f"%v.sweep_radius()," m","Base radius"),
+						_stat("%.2f"%k.floor_radius(100,100),"%.2f"%v.floor_radius(100,100)," m","At %d%% clean"%Kit.Trial.WIDE_FULL)]
 			return [_stat("%.2f"%k.sweep_radius(),"%.2f"%v.sweep_radius()," m","Radius")]
 		"reach":
 			return [_stat("+%.2f"%k.direct_bonus(),"+%.2f"%v.direct_bonus()," m","Direct reach")]
@@ -1182,11 +1643,14 @@ func _figures(id: String, k: Kit, v: Kit) -> Array:
 					_stat(_secs(bonus[0]),_secs(bonus[1])," s","+50% pull after")]
 		"tips":
 			return [_stat("$%.2f"%(k.cents_per_piece()*0.01),"$%.2f"%(v.cents_per_piece()*0.01),"","Per piece")]
+		"luck":
+			var room := int(_shot_context.get("foil_room",_journey.current))
+			return [_stat(str(a),str(b),"","Gold foil per 100 scraps"),_stat("",P.money(Tour.Foil.VALUE[room]),"","Cash per find")]
 		"shock":
 			var seals := float(_shot_context.get("seals",0.0))
 			return [_stat(_big(k.shock_power(_shot_context)) if a else "",_big(v.shock_power(_shot_context)),"","Pieces"),
 					_stat("%.2f"%k.shock_reach(seals) if a else "","%.2f"%v.shock_reach(seals)," m","Radius"),
-					_stat(_secs(_period(k,id,a)) if a else "",_secs(_period(v,id,b))," s","Rest  ·  "+("%d › "%k.belt.charge_cost() if a and k.belt.charge_cost()!=v.belt.charge_cost() else "")+"%d pulls"%v.belt.charge_cost()) if draft else
+					_stat(_secs(_period(k,id,a)) if a else "",_secs(_period(v,id,b))," s","Rest, "+("%d › "%k.belt.charge_cost() if a and k.belt.charge_cost()!=v.belt.charge_cost() else "")+"%d pulls"%v.belt.charge_cost()) if draft else
 					_stat(str(k.belt.charge_cost()) if a else "",str(v.belt.charge_cost()),"","Pulls to charge")]
 		"find":
 			return [_stat("",str(int(FIND_SECONDS))," s","Marks scraps for"),_stat("","Free","","Each use")]
@@ -1212,7 +1676,7 @@ func _period(k: Kit, id: String, stage: int) -> float:
 	return k.belt.active_duration(stage)+k.belt.rest_duration(stage)
 
 
-const LEAST := "  ·  never under %d s"
+const LEAST := ", never under %d s"
 
 func _wait_note(id: String, k: Kit) -> String:
 	if not Skills.is_plugin(id) and not _collection(k):
@@ -1255,7 +1719,7 @@ func _funds(cost: int) -> String:
 
 func _item_name(id: String, k: Kit) -> String:
 	if Skills.is_plugin(id):
-		return "%s · Stage %d" % [Skills.display_name(id), k.level(id)]
+		return "%s, Stage %d" % [Skills.display_name(id), k.level(id)]
 	match id:
 		"service":
 			return "Hotel service"
@@ -1266,11 +1730,20 @@ func _item_name(id: String, k: Kit) -> String:
 		"riptide":
 			return "Riptide"
 		"motor":
+			if not k.level("motor") and k.motor_steps:
+				return "Motor, Tune %d/%d"%[k.motor_steps,Kit.Trial.TUNE_PULL.size()]
+			if k.half("motor"):
+				return "Motor "+ROMAN[k.level("motor")+1]+", Part 1/2"
 			return "Motor "+ROMAN[clampi(k.level("motor"),0,ROMAN.size()-1)]
 	if _collection(k) and _max(k,id)>1:
 		# Ten- and fourteen-step lines: the receipt names the tier just fitted.
-		return "%s %d"%[_label_of(id),k.level(id)]
+		return "%s %s"%[_label_of(id),_tier_name(k,id)]
 	return _label_of(id)
+
+
+## Completed tiers, with ½ while the next one is half paid.
+static func _tier_name(k: Kit, id: String) -> String:
+	return str(k.level(id))+("½" if _collection(k) and k.half(id) else "")
 
 
 func _label_of(id: String) -> String:
@@ -1298,13 +1771,13 @@ func _first_ready() -> String:
 	return "motor"
 
 
-func _preview(k: Kit, id: String) -> Kit:
+func _preview(k: Kit, id: String, whole := false) -> Kit:
 	if k.price(id)<0:
 		return k
 	if Skills.is_plugin(id):
 		return _skill_preview(k,id)
 	if _collection(k):
-		return _restored(k,id)
+		return _restored(k,id,whole)
 	# The preview also has to work when the player cannot afford the next
 	# tier. Restore the perks and legacy floors without buying on the live kit.
 	var copy := Kit.new()
@@ -1312,6 +1785,7 @@ func _preview(k: Kit, id: String) -> Kit:
 	copy.bonuses(_journey.milestone)
 	if not copy.restore(k.snapshot()):
 		return k
+	copy.belt.training = k.belt.training.duplicate()
 	if copy.requires_vacuum(id):
 		copy.levels.vacuum = 1
 	copy.levels[id] += 1
@@ -1333,25 +1807,39 @@ func _skill_preview(k: Kit, id: String) -> Kit:
 	copy.bonuses(_journey.milestone)
 	if not copy.restore(k.snapshot().duplicate(true)):
 		return k
+	copy.belt.training = k.belt.training.duplicate()
 	if not copy.belt.set_skill_level(id,copy.level(id)+1):
 		return k
 	return copy
 
 
-func _restored(k: Kit, id: String) -> Kit:
+func _restored(k: Kit, id: String, whole := false) -> Kit:
 	if Skills.is_plugin(id):
 		return _skill_preview(k,id)
 	var data: Dictionary = k.snapshot().duplicate(true)
 	if k.requires_vacuum(id):
 		data.levels.vacuum = 1
 	var top := k.max_level(id)
+	var tune := k.next_tune() if id=="motor" and not whole else -1
+	if tune>=0:
+		data.motor_steps = tune+1
+	var parts: Dictionary = data.get("halves",{})
+	var first_half := k.half_next(id) and not whole
+	if first_half:
+		parts[id] = true
+	else:
+		parts.erase(id)
+	data.halves = parts
 	while data.levels[id]<top:
-		data.levels[id] += 1
+		if not first_half and tune<0:
+			data.levels[id] += 1
 		var copy := Kit.new(true)
 		copy.items = k.items
 		copy.bonuses(_journey.milestone)
 		if not copy.restore(data):
 			return k
+		# Training lives in the journey, outside the cash upgrade snapshot.
+		copy.belt.training = k.belt.training.duplicate()
 		if id!="bag" or copy.base_slots()>k.base_slots():
 			return copy
 	return k
@@ -1394,7 +1882,7 @@ func _tone(status: String) -> Color:
 	return P.AMBER if status=="Unload first" else P.STEEL_LIGHT
 
 
-# Every row uses the same tight " › " and "  ·  " so long numbers keep room at 720p.
+# Every row uses the same tight " › " and ", " so long numbers keep room at 720p.
 func _change(old: String, new: String, gap := " › ") -> String:
 	return old if old==new else old+gap+new
 
@@ -1407,13 +1895,13 @@ func _detail(id: String, k: Kit, v: Kit) -> String:
 	var speed := _journey.milestone.speed_percent()
 	match id:
 		"motor":
-			return _change(P.count(k.power()),P.count(v.power())," › ")+" per pulse  ·  Bag "+_change(P.count(k.capacity()),P.count(v.capacity())," › ")
+			return _change(P.count(k.power()),P.count(v.power())," › ")+" per pulse, Bag "+_change(P.count(k.capacity()),P.count(v.capacity())," › ")
 		"wide":
 			return _change("%.2f"%k.sweep_radius(),"%.2f"%v.sweep_radius())+" m radius"
 		"speed":
 			var text := _change("%d"%roundi(k.cadence()*1000),"%d"%roundi(v.cadence()*1000))+" ms per pulse"
 			if v.power() > k.power() and k.level("vacuum"):
-				text += "  ·  +%d pieces"%(v.power()-k.power())
+				text += ", +%d pieces"%(v.power()-k.power())
 			return text
 		"bag":
 			return _change(P.count(k.capacity()),P.count(v.capacity()))+" pieces"
@@ -1424,18 +1912,18 @@ func _detail(id: String, k: Kit, v: Kit) -> String:
 			# Legacy campaigns timed only the hotel. Collection uses one timer everywhere.
 			var boost := "+50% pull for "+_change(str(2*a),str(2*b))+" s"
 			if _journey.current<2:
-				return "Unload "+_change("%.2f"%k.unload_seconds(),"%.2f"%v.unload_seconds())+" s  ·  then "+boost
-			return "Instant sale here  ·  then "+boost
+				return "Unload "+_change("%.2f"%k.unload_seconds(),"%.2f"%v.unload_seconds())+" s, then "+boost
+			return "Instant sale here, then "+boost
 		"walk":
 			return _change("%.2f"%Stride.walk_speed(a,speed),"%.2f"%Stride.walk_speed(b,speed))+" m/s walking"
 		"sprint":
 			var walk := k.level("walk")
 			if not a:
-				return "Sprint %.2f m/s  ·  %.0f s stamina"%[Stride.sprint_speed(walk,b,speed),Stride.sprint_duration(b)]
+				return "Sprint %.2f m/s, %.0f s stamina"%[Stride.sprint_speed(walk,b,speed),Stride.sprint_duration(b)]
 			var boost := _change("%.2f"%Stride.sprint_speed(walk,a,speed),"%.2f"%Stride.sprint_speed(walk,b,speed))
-			return boost+" m/s  ·  "+_change("%.0f"%Stride.sprint_duration(a),"%.0f"%Stride.sprint_duration(b))+" s stamina"
+			return boost+" m/s, "+_change("%.0f"%Stride.sprint_duration(a),"%.0f"%Stride.sprint_duration(b))+" s stamina"
 		"find":
-			return "Marks every scrap left for %d s  ·  free each use"%FIND_SECONDS
+			return "Marks every scrap left for %d s, free each use"%FIND_SECONDS
 		"shock":
 			var seals := float(_shot_context.get("seals",0.0))
 			var pieces := _change(P.count(k.shock_power(_shot_context)) if a else "Off",P.count(v.shock_power(_shot_context))," › ")
@@ -1444,7 +1932,7 @@ func _detail(id: String, k: Kit, v: Kit) -> String:
 			if a:
 				reach = _change("%.2f"%k.shock_reach(seals),reach," › ")
 				pulls = _change(str(k.belt.charge_cost()),pulls," › ")
-			return pieces+" pieces  ·  "+reach+" m  ·  "+pulls+" pulls"
+			return pieces+" pieces, "+reach+" m, "+pulls+" pulls"
 		"overdrive", "magnet":
 			# Strength, time on and rest, each current › next, like the Q row.
 			var now := "+%d%%"%((a+1)*25) if id=="overdrive" else "+%.2f"%(0.35+0.25*a)
@@ -1455,7 +1943,7 @@ func _detail(id: String, k: Kit, v: Kit) -> String:
 				on = _change("%d"%Belt.duration(a),on," › ")
 				rest = _change("%d"%Belt.cooldown(a),rest," › ")
 			var power := _change(now if a else "Off",next," › ")+(" pull" if id=="overdrive" else " m radius")
-			return power+"  ·  "+on+" s on  ·  "+rest+" s rest"
+			return power+", "+on+" s on, "+rest+" s rest"
 	return ""
 
 
@@ -1477,7 +1965,7 @@ func _skill_detail(id: String, k: Kit) -> String:
 		_:
 			bonus += float(_shot_context.get("cast_radius_bonus",0.0))
 	if k.price(id)<0 and level:
-		return "%s %s · %d× power · %s s cd"%[_secs(Skills.stage_radius(id,level)+bonus),unit,
+		return "%s %s, %d× power, %s s cd"%[_secs(Skills.stage_radius(id,level)+bonus),unit,
 				Skills.stage_multiplier(id,level),_secs(Skills.stage_cooldown(id,level))]
 	var next := mini(level+1,k.max_level(id))
 	var reach := _secs(Skills.stage_radius(id,next)+bonus)
@@ -1487,7 +1975,7 @@ func _skill_detail(id: String, k: Kit) -> String:
 		reach = _change(_secs(Skills.stage_radius(id,level)+bonus),reach)
 		power = _change(str(Skills.stage_multiplier(id,level)),power)
 		cooldown = _change(_secs(Skills.stage_cooldown(id,level)),cooldown)
-	return "%s %s · %s× power · %s s cooldown" % [reach,unit,power,cooldown]
+	return "%s %s, %s× power, %s s cooldown" % [reach,unit,power,cooldown]
 
 
 static func _secs(seconds: float) -> String:
@@ -1514,21 +2002,24 @@ func _draft_detail(id: String, k: Kit, v: Kit) -> String:
 	var a := k.level(id)
 	var b := v.level(id)
 	match id:
+		"luck":
+			var room := int(_shot_context.get("foil_room",_journey.current))
+			return _change(str(a),str(b))+" gold foil per 100 scraps, "+P.money(Tour.Foil.VALUE[room])+" each, Pays immediately"
 		"motor":
 			# Motor owns base pull and the machine. Storage is the bag line's.
 			var text := _pulse_change(k,v)
-			return text+"  ·  bag unchanged" if v!=k else text
+			return text+", bag unchanged" if v!=k else text
 		"pull":
 			var now := "base" if k.pull_percent()<=100 else "+%d%%"%(k.pull_percent()-100)
-			return _pulse_change(k,v)+"  ·  intake "+_change(now,"+%d%%"%(v.pull_percent()-100))
+			return _pulse_change(k,v)+", intake "+_change(now,"+%d%%"%(v.pull_percent()-100))
 		"speed":
 			# Rhythm only: pulse power belongs to Motor and Pull.
 			var text := _change("%d"%roundi(k.cadence()*1000),"%d"%roundi(v.cadence()*1000))+" ms per pulse"
 			if v!=k and v.cadence()>0.0:
-				text += "  ·  +%d%% pulses"%roundi(100.0*(k.cadence()/v.cadence()-1.0))
+				text += ", +%d%% pulses"%roundi(100.0*(k.cadence()/v.cadence()-1.0))
 			return text
 		"wide":
-			return _change("%.2f"%k.sweep_radius(),"%.2f"%v.sweep_radius())+" m radius"
+			return _change("%.2f"%k.sweep_radius(),"%.2f"%v.sweep_radius())+" m radius, Widens from %d%% to %d%% clean"%[Kit.Trial.WIDE_START,Kit.Trial.WIDE_FULL]
 		"reach":
 			return _change("+%.2f"%k.direct_bonus(),"+%.2f"%v.direct_bonus())+" m direct reach"
 		"bag":
@@ -1543,15 +2034,15 @@ func _draft_detail(id: String, k: Kit, v: Kit) -> String:
 			var fmt := "+%.2f" if bonus else "%.2f"
 			var speed := _change(fmt%k.sprint_mps() if a else "Off",fmt%v.sprint_mps())
 			var time := _change(_secs(k.sprint_seconds()),_secs(v.sprint_seconds())) if a else _secs(v.sprint_seconds())
-			return ("Sprint " if not bonus else "")+speed+" m/s  ·  "+time+" s stamina"
+			return ("Sprint " if not bonus else "")+speed+" m/s, "+time+" s stamina"
 		"empty":
 			var boost := "+50% pull for "+_change(_secs(k.transfer_seconds()),_secs(v.transfer_seconds()))+" s"
 			var now := k.unload_seconds()
 			var next := v.unload_seconds()
 			if now == 0.0:
-				return "Instant unload  ·  then "+boost
+				return "Instant unload, then "+boost
 			var timing := _change("%.2f"%now,"%.2f"%next)+" s" if next>0.0 else "%.2f s › instant"%now
-			return "Unload "+timing+"  ·  then "+boost
+			return "Unload "+timing+", then "+boost
 		"tips":
 			return _change("$%.2f"%(k.cents_per_piece()*0.01),"$%.2f"%(v.cents_per_piece()*0.01))+" per piece"
 		"overdrive", "magnet":
@@ -1566,7 +2057,7 @@ func _draft_detail(id: String, k: Kit, v: Kit) -> String:
 			if a:
 				on = _change(_secs(k.belt.active_duration(a)),on)
 				rest = _change(_secs(k.belt.rest_duration(a)),rest)
-			return _change(power.call(a),power.call(b))+(" pull" if id=="overdrive" else " m radius")+"  ·  "+on+" s on  ·  "+rest+" s rest"
+			return _change(power.call(a),power.call(b))+(" pull" if id=="overdrive" else " m radius")+", "+on+" s on, "+rest+" s rest"
 	return ""
 
 
@@ -1595,7 +2086,7 @@ func _bag_detail(k: Kit, v: Kit, short: bool) -> String:
 	var keys := k.wall_slots()-skate
 	if keys>0:
 		parts.append("+%d key%s"%[keys,"" if keys==1 else "s"])
-	return "  ·  ".join(parts)
+	return ", ".join(parts)
 
 
 # Third bag line: what the bag holds now › after, and the loads this room
@@ -1614,14 +2105,14 @@ func _bag_loads(k: Kit, v: Kit, short := false) -> String:
 		var new_loads := Kit.Bags.loads_left(total,0,v.capacity())
 		if old_loads>new_loads:
 			var where := "After Hours" if room==1 else ("Express" if room==Journey.LAST else str(Journey.DRIVE_STOPS[room-2]))
-			var here := "1 here  ·  " if now else ""
-			return "%s  ·  %s%s %s › %s %s"%[holds,here,where,P.count(old_loads),P.count(new_loads),"load" if new_loads==1 else "loads"]
+			var here := "1 here, " if now else ""
+			return "%s, %s%s %s › %s %s"%[holds,here,where,P.count(old_loads),P.count(new_loads),"load" if new_loads==1 else "loads"]
 	if now==0:
-		return holds+"  ·  room clear"
+		return holds+", room clear"
 	if now<0:
 		return holds
 	var word := "load" if next==1 else "loads"
-	return holds+"  ·  "+_change(_num(now,short),_num(next,short))+" "+word+" left here"
+	return holds+", "+_change(_num(now,short),_num(next,short))+" "+word+" left here"
 
 
 # Tab walks tabs, list, stage switch, keys, buy, close. Arrows move in the
@@ -1630,12 +2121,13 @@ func _links(ids: Array[String]) -> void:
 	var rows: Array[Button] = []
 	for id in ids:
 		rows.append(_rows[id])
-	var active := _tabs[int(_abilities)]
+	var active := _open_tab()
 	var tools: Array[Button] = []
 	for b: Button in [_peek]+_equip+[_buy]:
 		if b.visible and not b.disabled:
 			tools.append(b)
-	var order: Array[Button] = [_tabs[0],_tabs[1]]
+	var heads := _heads()
+	var order: Array[Button] = heads.duplicate()
 	order.append_array(rows)
 	order.append_array(tools)
 	order.append(_back)
@@ -1656,13 +2148,13 @@ func _links(ids: Array[String]) -> void:
 		b.focus_neighbor_bottom = b.get_path_to(tools[-1] if b==_peek else active)
 	rows[0].focus_neighbor_top = rows[0].get_path_to(active)
 	rows[-1].focus_neighbor_bottom = rows[-1].get_path_to(rows[0])
-	for i in 2:
-		var tab := _tabs[i]
+	for i in heads.size():
+		var tab := heads[i]
 		tab.focus_neighbor_top = tab.get_path_to(rows[-1])
 		tab.focus_neighbor_bottom = tab.get_path_to(rows[0])
-		tab.focus_neighbor_left = tab.get_path_to(_tabs[0])
-		tab.focus_neighbor_right = tab.get_path_to(_tabs[1] if i==0 else _back)
-	_back.focus_neighbor_left = _back.get_path_to(_tabs[1])
+		tab.focus_neighbor_left = tab.get_path_to(heads[maxi(0,i-1)])
+		tab.focus_neighbor_right = tab.get_path_to(heads[i+1] if i+1<heads.size() else _back)
+	_back.focus_neighbor_left = _back.get_path_to(heads[-1])
 	_back.focus_neighbor_bottom = _back.get_path_to(rows[0])
 
 

@@ -42,7 +42,7 @@ func _run() -> void:
 	await _route(folder)
 	if current_scene:
 		current_scene.queue_free()
-	await create_timer(0.3).timeout
+	await Fixture.drain_audio(self, 0.3)
 	if not t.failures:
 		print("TOUR ENTRY PASS")
 	t.finish(self)

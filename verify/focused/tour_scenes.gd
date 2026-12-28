@@ -1,11 +1,17 @@
 extends SceneTree
 class_name GrandTourReplay
 const Game = preload("res://game/scale/grand_tour.gd")
+const Fixture = preload("res://verify/focused/fixture.gd")
 var folder := ""
 var native := false
 var low := false
 var game: Game
 var stats := []
+
+static func can_record_in(path: String) -> bool:
+	# The replay owns <absolute --out>/tour, even when --save-dir was supplied.
+	return Fixture.isolated_path(path) and DirAccess.dir_exists_absolute(path) \
+			and not DirAccess.dir_exists_absolute(path.path_join("tour"))
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -17,7 +23,7 @@ func _initialize() -> void:
 	for arg in args:
 		if arg.begins_with("--out="):
 			folder = arg.trim_prefix("--out=")
-	if AudioServer.get_driver_name() != "Dummy" or not DirAccess.dir_exists_absolute(folder) or DirAccess.dir_exists_absolute(folder.path_join("tour")):
+	if AudioServer.get_driver_name() != "Dummy" or not can_record_in(folder):
 		quit(2)
 		return
 	if native:
@@ -235,10 +241,11 @@ func _run() -> void:
 		# Advance the remaining volume in deterministic overhead batches to test actual
 		# save, skill, menu and transfer code. Excluded from the frame sample above.
 		var f := game.field
-		for c in f.CELLS:
+		for c in f.cell_count:
 			if f.remaining[c] == 0:
 				continue
-			var p := f.center(c)
+			# Furniture can displace a stack from its original grid cell.
+			var p := f.centers[c]
 			while f.remaining[c]:
 				if game.tour.bin == game.tour.capacity():
 					game.tour.unload()

@@ -6,6 +6,7 @@ extends "res://game/scale/deliveries/show.gd"
 ## the player's vacuum. An empty last train waits beside the exit until the hall is
 ## clean. No train comes in before the player has turned to its platform.
 const Record = preload("res://game/campaign/activity_record.gd")
+const Carriage = preload("res://game/scale/express_passage.gd")
 const Trains = preload("res://game/scale/deliveries/express_trains.gd")
 const Foley = preload("res://game/scale/deliveries/express_foley.gd")
 const Recipe = preload("res://game/scale/deliveries/express_recipe.gd")
@@ -457,15 +458,20 @@ func _tell() -> void:
 		_board = words
 		_map.station.board.text = words
 
+## Once all three games are won, the arcade owns the prize and its route.
+## A lingering call would send the player back after they put it off.
+func _calling_velvet() -> bool:
+	return _velvet_call > 0.0 and (not host.arcade or host.arcade._mask != Record.ALL)
+
 ## One job at a time for the goal line. Empty leaves the usual text.
 func goal() -> String:
 	if not trains or _clean:
 		return ""
 	if _wave >= 0:
 		return _arrival_goal()
-	if _velvet_call > 0.0:
+	if _calling_velvet():
 		var won: int = Record.count_done(host.arcade._mask) if host.arcade else 0
-		return PRIZE if won == 3 else "Velvet Limited: 3 games, %s   %d/3" % [REWARD,won]
+		return "Velvet Limited: 3 games, %s   %d/3" % [REWARD,won]
 	if _collector_call > 0.0:
 		return COLLECT
 	var left := _left()
@@ -491,7 +497,7 @@ func _arrival_goal() -> String:
 const REWARD := "+50% suction"
 const COLLECT := "Board the Rail Collector: 3x suction"
 ## For the goal line once all three games are won and the prize waits.
-const PRIZE := "Take the Conductor's Cam: "+REWARD
+const PRIZE := "Take the "+Carriage.REWARD_NAME+": "+REWARD
 
 ## The driver of the Rail Collector gets the jobs of an arrival too, except
 ## the one to climb aboard.
@@ -513,8 +519,8 @@ func waypoint() -> Vector2:
 			return Vector2.INF if _at_door() else _door(_opened)
 		if _wave == 1 and _elapsed >= WARNING[1]-1.0 and not host.ride.mounted:
 			return host.ride.pos
-	elif _velvet_call > 0.0:
-		return Plan.EXPRESS_SERVICE
+	elif _calling_velvet():
+		return host.arcade.next_game_waypoint() if host.arcade else Plan.EXPRESS_SERVICE
 	elif _collector_call > 0.0:
 		return host.ride.pos
 	return Vector2.INF

@@ -52,7 +52,7 @@ func show_cast(count: int, pending_gain: int, skill_name := "Shockwave") -> void
 		return
 	number.text = P.count(count)
 	_halo.text = number.text
-	caption.text = ("PIECE" if count==1 else "PIECES")+" · "+skill_name.to_upper()
+	caption.text = "PIECE" if count==1 else "PIECES"
 	for label in [_halo,number,caption]:
 		label.reset_size()
 		label.position = (-label.size*0.5+Vector2(0,36 if label==caption else 0)).round()

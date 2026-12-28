@@ -110,5 +110,5 @@ func _probe() -> void:
 		t.check(stock>0 and full>stock,"upgraded yield improves on "+Tour.NAMES[stage])
 		await process_frame
 	# Drain the final mixer buffers before tearing down the Dummy driver.
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)

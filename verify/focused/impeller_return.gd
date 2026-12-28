@@ -72,7 +72,7 @@ func _exercise() -> bool:
 			"Tidal sweep includes the claimed Impeller exactly once"):
 		return false
 	await _tap(KEY_ESCAPE)
-	if not await _choose(current_scene.pages.menus,"LobbyButton") or not await _arrive(HOTEL_SCENE):
+	if not await _choose(current_scene.pages.menus,"OtherRoomsButton") or not await _choose(current_scene.pages.menus,"Visit0") or not await _arrive(HOTEL_SCENE):
 		return false
 	j = current_scene.journey
 	if not t.check(j.current==0 and j.kit.items.has("impeller")

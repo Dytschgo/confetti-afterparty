@@ -125,7 +125,7 @@ func _whole_ladder() -> void:
 	_key(KEY_RIGHT)
 	_key(KEY_ENTER)
 	t.check(_button("AbilitiesTab").has_focus() and _button("Buy_find").visible and not _button("Buy_wide").visible,"direction keys open Skills")
-	t.check(not _button("Buy_annihilator").visible,"the classic journey has no plug-in skills")
+	t.check(not _button("Buy_annihilator"),"the classic journey has no plug-in skills")
 	_key(KEY_TAB)
 	t.check(_button("Buy_find").has_focus() and shop._name.text=="Find","Tab enters the list and shows what it lands on")
 	_button("Buy_find").grab_focus()
@@ -160,15 +160,15 @@ func _whole_ladder() -> void:
 	t.check(_said()=="Hotel service  +$608" and _price("service")=="Fitted" and not k.claim_service(true),"one service: "+_said())
 	_button("Buy_motor").grab_focus()
 	t.check(k.level("motor")==3 and shop._note.text=="Becomes the Twin Turbine","Motor III › IV names the new machine")
-	t.check(k.deposit(5) and _buy(k,"walk") and _said()=="Quick Step  −$45" and shop._pending.text.begins_with("+$"),"receipt and bag value together: "+shop._pending.text)
+	t.check(k.deposit(5) and _buy(k,"walk") and _said()=="Quick Step  −$45","receipt: "+_said())
 	_layout("pending beside receipt")
 	k.donate(5)
 	_press("AbilitiesTab")
 	_button("Buy_overdrive").grab_focus()
-	t.check(shop.fact("overdrive").detail=="Off › +50% pull  ·  4 s on  ·  18 s rest" and shop._stats[0].get_meta("plain")=="+50%"
+	t.check(shop.fact("overdrive").detail=="Off › +50% pull, 4 s on, 18 s rest" and shop._stats[0].get_meta("plain")=="+50%"
 			and shop._stats[1].get_meta("plain")=="4 s" and shop._stats[2].get_meta("plain")=="18 s","an unowned skill states its first level")
 	var lens := 1.0 if k.items.has("lens") else 0.0
-	t.check(shop.fact("shock").detail=="Off › 7,800 pieces  ·  %.2f m  ·  30 pulls"%(3.95+lens),"Shockwave pieces, reach and charge "+shop.fact("shock").detail)
+	t.check(shop.fact("shock").detail=="Off › 7,800 pieces, %.2f m, 30 pulls"%(3.95+lens),"Shockwave pieces, reach and charge "+shop.fact("shock").detail)
 	k.deposit(k.capacity()-7)
 	_button("Buy_shock").grab_focus()
 	shop.refresh()
@@ -238,9 +238,9 @@ func _service_and_empty() -> void:
 			k.levels.empty = level
 			await _open(j)
 			var boost := "+50%% pull for %d › %d s"%[2*level,2*level+2]
-			var want := "Instant sale here  ·  then "+boost
+			var want := "Instant sale here, then "+boost
 			if room<2:
-				want = "Unload %s s  ·  then %s"%["%.2f › %.2f"%[2.8/(1.0+level*0.65),2.8/(1.0+(level+1)*0.65)],boost]
+				want = "Unload %s s, then %s"%["%.2f › %.2f"%[2.8/(1.0+level*0.65),2.8/(1.0+(level+1)*0.65)],boost]
 			t.check(shop.fact("empty").detail==want,"room %d Easy Empty %d: %s"%[room,level,shop.fact("empty").detail])
 			shop.close_shop()
 
@@ -258,6 +258,34 @@ func _point(at: Vector2, click := false) -> void:
 		event.pressed = down
 		event.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
 		root.push_input(event,true)
+
+
+func _rehearsal_input(host: Control) -> void:
+	var behind := Button.new()
+	behind.toggle_mode = true
+	host.add_child(behind)
+	host.move_child(behind,0)
+	behind.size = host.size
+	for collection: bool in [false,true]:
+		var j := _fresh()
+		j.collection = collection
+		j.kit = Kit.new(collection)
+		j.tour.kit = j.kit
+		j.tour.upgrades = j.kit.levels
+		var tag := "Collection" if collection else "classic"
+		behind.button_pressed = false
+		behind.grab_focus()
+		shop.rehearse(j)
+		_key(KEY_PAGEDOWN)
+		t.check(behind.has_focus() and not shop._abilities and not shop._tree_open,tag+" preview ignores Page Down")
+		behind.grab_focus()
+		_key(KEY_TAB)
+		t.check(behind.has_focus(),tag+" preview rows stay out of the Tab order")
+		_point(_button("Buy_bag").get_global_rect().get_center(),true)
+		t.check(behind.button_pressed,tag+" clicks pass through preview rows")
+		RenderingServer.frame_post_draw.emit()
+		t.check(behind.has_focus() and not shop.visible,tag+" drawing the preview leaves the active button focused")
+	behind.free()
 
 
 # A click on a row only looks. Paying takes the button below the preview.
@@ -352,7 +380,7 @@ func _pending_pay() -> void:
 	t.check(k.deposit(136) and k.pending()==136 and k.price("motor")==160,"bag holds $136 against a $160 Motor")
 	await _open(j)
 	t.check(_status("motor")=="Short $24" and _said()=="$24 short after selling your bag","shortfall names the sale it assumes: "+_said())
-	t.check(shop._pending.text=="+$136 in the bag" and _button("Buy_motor").accessibility_name.ends_with("$160 Short $24 after the $136 pending sale"),"header and spoken text agree")
+	t.check(_button("Buy_motor").accessibility_name.ends_with("$160 Short $24 after the $136 pending sale"),"the spoken text says why")
 	t.check(_status("wide")=="Unload first" and k.cash==0 and k.pending()==136,"rendering spends nothing")
 	t.check(not _buy(k,"motor") and _button("Buy_motor").has_focus() and k.pending()==136,"host refuses Motor at 0/136")
 	k.cash = 24
@@ -364,7 +392,7 @@ func _pending_pay() -> void:
 	k.cash = 0
 	t.check(k.unload()==136,"sell")
 	shop.refresh()
-	t.check(_said()=="Need $24" and shop._pending.text.is_empty(),"after the sale the same gap is Need $24")
+	t.check(_said()=="Need $24","after the sale the same gap is Need $24")
 	_layout("post-sale need")
 	k.levels.vacuum = 0
 	shop.refresh()
@@ -427,6 +455,7 @@ func _run() -> void:
 	host.add_child(shop)
 	shop.purchase.connect(func(id: String): requested = id)
 	shop.closed.connect(func(): exits += 1)
+	_rehearsal_input(host)
 	await _whole_ladder()
 	await _service_and_empty()
 	await _pointer_sales()

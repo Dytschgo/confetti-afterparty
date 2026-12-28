@@ -138,6 +138,7 @@ var _body_yaw := 0.0
 var _roll_yaw := 0.0
 var _roll_back := false
 var _roll_landed := false
+var _roll_entry := {}
 var _was_air := false
 var _land := 0.0
 
@@ -150,6 +151,7 @@ var _release := 0.62
 var _time := 0.0
 var _phase := 0.0
 var _w_move := 0.0
+var _stride_lift := 0.0
 var _w_aim := 0.0
 var _kick := 0.0
 var _gauge_speed := 1.0
@@ -259,6 +261,7 @@ func play(kind: StringName, length: float, dir := Vector2.ZERO, variant := 0, re
 		_roll_back = d.y < -0.2
 		_roll_yaw = atan2(d.x, -d.y) if _roll_back else atan2(-d.x, d.y)
 		_roll_landed = false
+		_roll_entry = _cur.duplicate()
 		_burst_splash()
 	if kind == IDLE:
 		_body_angle = 0.0
@@ -334,7 +337,8 @@ func step(delta: float) -> void:
 	elif airborne > 0.05:
 		target_move *= 0.15
 	_w_move = lerpf(_w_move, target_move, 1.0 - exp(-10.0 * delta))
-	var stride := 3.65 if sprinting else 2.95
+	# Two contacts in one cycle, at the distances used by BossScene._step_sound.
+	var stride := 5.0 if sprinting else 3.8
 	if airborne <= 0.02 and _action != ROLL:
 		_phase = fmod(_phase + delta * TAU * speed / stride, TAU * 64.0)
 	var pose := _base_pose()
@@ -381,6 +385,7 @@ func _base_pose() -> Dictionary:
 	p[&"CoatTailR"] = Vector3(0.0, 0.0, sin(_time * 1.3 + 1.1) * 0.02)
 	p[&"Keyring"] = Vector3(sin(_time * 1.7) * 0.05, 0.0, sin(_time * 1.1) * 0.04)
 	_pelvis_off = Vector3(0.0, breath * 0.004, 0.0)
+	_stride_lift = 0.0
 	_explicit_drop = 0.0
 	_auto_ground = true
 	_body_angle = 0.0
@@ -403,33 +408,25 @@ func _add_locomotion(p: Dictionary) -> void:
 	if dir.length() < 0.05:
 		dir = Vector2(0, 1)
 	dir = dir.normalized()
-	# Swing axis perpendicular to travel; forward travel swings about +X.
-	var travel := Vector3(dir.x, 0.0, -dir.y)
-	var axis := travel.cross(Vector3.UP)
-	var lateral := absf(dir.x)
-	var amp := (0.62 if sprinting else 0.5) * minf(a, 1.15) * (1.0 - 0.3 * lateral)
-	var s := sin(_phase)
-	var c := cos(_phase)
-	var swing_l := amp * s
-	var swing_r := -amp * s
-	p[&"LegL"] += Vector3(axis.x * swing_l, 0.0, axis.z * swing_l - 0.05 * lateral)
-	p[&"LegR"] += Vector3(axis.x * swing_r, 0.0, axis.z * swing_r + 0.05 * lateral)
-	var knee := 1.05 * minf(a, 1.2)
-	p[&"ShinL"] += Vector3(-0.12 * a - knee * pow(maxf(0.0, c), 1.3), 0.0, 0.0)
-	p[&"ShinR"] += Vector3(-0.12 * a - knee * pow(maxf(0.0, -c), 1.3), 0.0, 0.0)
-	p[&"FootL"] += Vector3(0.25 * a * s, 0.0, 0.0)
-	p[&"FootR"] += Vector3(-0.25 * a * s, 0.0, 0.0)
+	# A foot meets the ground just past its forward extreme. Its partner
+	# leaves toe first, folds under the hip, then opens to catch the load.
+	var s := sin(_phase + PI * 0.75)
+	var c := cos(_phase + PI * 0.75)
+	_stride_leg(p, &"LegL", &"ShinL", &"FootL", -1.0, dir, s, c, a)
+	_stride_leg(p, &"LegR", &"ShinR", &"FootR", 1.0, dir, -s, -c, a)
+	_stride_lift = smoothstep(0.62, 1.0, absf(s)) * (0.065 if sprinting else 0.032) * a
 	var forward := dir.y
 	var lean := (-0.3 if sprinting else -0.13) * a * maxf(forward, 0.0) + 0.06 * a * minf(forward, 0.0)
 	var tilt := 0.0 if reduced_motion else bank * (0.27 if sprinting else 0.19)
 	p[&"Torso"] += Vector3(lean, -0.11 * a * s * forward, tilt - 0.07 * dir.x * a)
 	p[&"Head"] += Vector3(0.0, 0.0, -tilt * 0.6)
-	_pelvis_off.x -= 0.13 * tilt
+	_pelvis_off.x += 0.031 * a * c - 0.13 * tilt
 	p[&"Pelvis"] += Vector3(0.0, 0.1 * a * s * forward, 0.04 * dir.x * a)
 	p[&"Head"] += Vector3(-lean * 0.6, 0.09 * a * s * forward, 0.05 * dir.x * a)
-	p[&"ArmL"] += Vector3(-0.55 * a * s, 0.0, -0.06 * a)
-	p[&"ForearmL"] += Vector3(0.45 * a, 0.0, 0.0)
-	p[&"ArmR"] += Vector3(0.18 * a * s, 0.0, 0.0)
+	var swing_arm := (s - 0.12 * c) * a * forward
+	p[&"ArmL"] += Vector3(-0.65 * swing_arm, 0.0, -0.06 * a)
+	p[&"ForearmL"] += Vector3(0.52 * a - 0.17 * swing_arm, 0.0, 0.0)
+	p[&"ArmR"] += Vector3(0.18 * swing_arm, 0.0, 0.0)
 	if sprinting:
 		var carry := minf(a, 1.0) * (1.0 - _w_aim)
 		_mix(p, &"ArmR", Vector3(0.26 + s * 0.12, -0.18, 0.25), carry)
@@ -439,7 +436,22 @@ func _add_locomotion(p: Dictionary) -> void:
 	p[&"CoatTailR"] += Vector3(-0.08 * a * sin(_phase * 2.0 + 1.9), 0.0, 0.05 * a)
 	p[&"Keyring"] += Vector3(-0.35 * a * sin(_phase * 2.0), 0.0, 0.18 * a * c)
 	p[&"BackpackTank"] += Vector3(0.025 * a * absf(s), 0.0, 0.0)
-	_pelvis_off.y += (0.045 * c * c - 0.028) * a * (0.45 if reduced_motion else 1.0)
+
+func _stride_leg(p: Dictionary, hip: StringName, shin: StringName, foot: StringName,
+		side: float, dir: Vector2, reach: float, phase: float, amount: float) -> void:
+	var load := maxf(0.0, -phase)
+	var swing_up := maxf(0.0, phase)
+	var flex := 0.16 + 0.44 * load * load + (1.52 if sprinting else 1.18) * swing_up
+	var stride := (0.58 if sprinting else 0.52) * dir.y * reach
+	var pitch := stride + flex * 0.5 + 0.22 * swing_up * dir.y
+	# The inside foot closes up in a strafe without crossing the planted leg.
+	var out := maxf(-0.065, side * dir.x * reach * 0.38)
+	var splay := side * (0.07 + out)
+	var toe := -0.62 * smoothstep(0.45, 1.0, -reach * dir.y) - 0.32 * swing_up
+	var weight := minf(1.0, amount * 1.4)
+	_mix(p, hip, Vector3(pitch, 0, splay), weight)
+	_mix(p, shin, Vector3(-flex, 0, 0), weight)
+	_mix(p, foot, Vector3(toe - pitch + flex, 0, -splay), weight)
 
 func _add_aim(p: Dictionary) -> void:
 	var w := _w_aim
@@ -611,41 +623,51 @@ func _pose_heavy(p: Dictionary, t: float, length: float) -> void:
 func _pose_roll(p: Dictionary, t: float, length: float) -> void:
 	var move_time := clampf(_release, 0.05, length)
 	var r := clampf(t / move_time, 0.0, 1.0)
-	var tuck := smoothstep(0.0, 0.34, r) * (1.0 - smoothstep(0.7, 1.0, r))
-	var crouch := smoothstep(0.68, 1.0, r) * (1.0 - smoothstep(move_time, length, t))
-	var k := tuck + crouch * 0.47
-	var shoulder := -1.0 if _action_dir.x < -0.1 else 1.0
-	p[&"LegL"] = Vector3(1.8 * k, 0.0, -0.06)
-	p[&"LegR"] = Vector3(1.62 * k, 0.0, 0.06)
-	p[&"ShinL"] = Vector3(-2.35 * k, 0, 0)
-	p[&"ShinR"] = Vector3(-2.2 * k, 0, 0)
-	p[&"FootL"] = Vector3(0.3 * k, 0, 0)
-	p[&"FootR"] = Vector3(0.3 * k, 0, 0)
-	p[&"Torso"] = Vector3(-1.12 * tuck - 0.32 * crouch, 0.24 * shoulder * tuck, -0.28 * shoulder * tuck)
-	p[&"Head"] = Vector3(-0.65 * tuck, 0, 0)
-	p[&"ArmL"] = Vector3(1.0 * k, -0.25 * k, -0.15)
-	p[&"ForearmL"] = Vector3(1.7 * k, 0, 0)
-	# Curtain Call hugged to the chest through the tumble.
-	p[&"ArmR"] = Vector3(0.6 + 0.5 * k, 0.2, 0.1)
-	p[&"ForearmR"] = Vector3(1.4 * k, 0, 0)
-	p[&"CoatTails"] = Vector3(-0.95 * tuck - 0.2 * crouch, 0, 0)
-	p[&"CoatTailL"] = Vector3(-0.25 * tuck, 0, -0.18 * tuck)
-	p[&"CoatTailR"] = Vector3(-0.25 * tuck, 0, 0.18 * tuck)
-	p[&"Keyring"] = Vector3(-0.6 * tuck, 0, 0)
-	p[&"BackpackTank"] = Vector3(0.06 * tuck, 0, 0)
+	# Blend from the actual stance at push-off, including a cancelled swing.
+	if r < 0.20:
+		p.merge(_roll_entry, true)
+	# Always use the free left shoulder, even when turning to roll right.
+	# Landing on the other side would drive Curtain Call into the ground.
+	var weight := smoothstep(0.0, 0.20, r) * (1.0 - smoothstep(move_time, length, t))
+	var tuck := smoothstep(0.05, 0.31, r) * (1.0 - smoothstep(0.62, 0.96, r))
+	var plant := smoothstep(0.65, 0.98, r)
+	var brace := sin(PI * smoothstep(0.0, 0.4, r if not _roll_back else 1.0 - r))
+	# The leading foot catches him before the trailing knee unfolds. Keep
+	# the torso curled until that foot can carry the weight of the tank.
+	var bend := 0.39 + 0.61 * tuck + 0.14 * plant
+	_mix(p, &"Pelvis", Vector3.ZERO, weight)
+	_mix(p, &"LegL", Vector3(1.75 * bend + 0.07 * plant, 0, -0.19), weight)
+	_mix(p, &"LegR", Vector3(1.57 * bend - 0.50 * plant, 0, 0.19), weight)
+	_mix(p, &"ShinL", Vector3(-2.30 * bend - 0.04 * plant, 0, 0), weight)
+	_mix(p, &"ShinR", Vector3(-2.15 * bend - 0.41 * plant, 0, 0), weight)
+	_mix(p, &"FootL", Vector3(0.34 * bend + 0.08 * plant, 0, 0.16), weight)
+	_mix(p, &"FootR", Vector3(0.35 * bend + 0.63 * plant, 0, -0.16), weight)
+	_mix(p, &"Torso", Vector3(-0.42 - 0.67 * tuck, -0.45 * tuck, 0.50 * tuck), weight)
+	_mix(p, &"Head", Vector3(0.22 - 0.99 * tuck, 0.51 * tuck, 0), weight)
+	_mix(p, &"ArmL", Vector3(1.10 + 0.46 * brace, -0.08, -0.30), weight)
+	_mix(p, &"ForearmL", Vector3(1.50 - 1.18 * brace, 0, 0), weight)
+	_mix(p, &"ArmR", Vector3(0.72, -0.25, 0.36), weight)
+	_mix(p, &"ForearmR", Vector3(1.46, 0, 0), weight)
+	var along := 1.0 - r if _roll_back else r
+	var hem := 0.0 if reduced_motion else smoothstep(0.53, 0.69, along) * (1.0 - smoothstep(0.72, 0.87, along))
+	_mix(p, &"CoatTails", Vector3(-0.32 - 0.28 * tuck + 0.78 * hem, 0, 0), weight)
+	_mix(p, &"CoatTailL", Vector3(0, 0, -0.16 * tuck - 0.54 * hem), weight)
+	_mix(p, &"CoatTailR", Vector3(0, 0, 0.16 * tuck + 0.54 * hem), weight)
+	_mix(p, &"Keyring", Vector3(-0.48 * tuck, 0, 0), weight)
+	_mix(p, &"BackpackTank", Vector3(0.06 * tuck, 0, 0), weight)
 	# Turn into the roll fast, then square up to the target during recovery.
-	var turn_in := smoothstep(0.0, 0.05, t)
+	var turn_in := smoothstep(0.0, 0.24, r)
 	var turn_out := 1.0 - smoothstep(move_time - 0.03, length, t)
 	_body_yaw = _roll_yaw * turn_in * turn_out
 	if reduced_motion:
 		_body_angle = 0.0
 	else:
-		_body_angle = (TAU if _roll_back else -TAU) * smoothstep(0.04, 0.96, r)
-		_body_axis = Vector3(1.0, 0.0, 0.22 * shoulder).normalized()
-		_body_pivot = Vector3(0.0, 0.57, 0.0)
-		_body_shift = Vector3(0.08 * shoulder, 0.12, 0.0) * tuck
+		_body_angle = (TAU if _roll_back else -TAU) * smoothstep(0.06, 0.94, r)
+		_body_axis = Vector3(1.0, 0.0, -0.43).normalized()
+		_body_pivot = Vector3(0.0, 0.57, -0.12)
+		_body_shift = Vector3(-0.08, 0.0, 0.0) * tuck
 	_auto_ground = false
-	_explicit_drop = 0.38 * tuck + 0.22 * crouch
+	_explicit_drop = 0.38 * tuck
 
 func _pose_drink(p: Dictionary, t: float) -> void:
 	# Written on a 0.85 s clock; the real drink is slower and heavier.
@@ -797,7 +819,7 @@ func _pose_swing(p: Dictionary) -> void:
 ## Between cuts the long blade stays out of the way: it trails flat behind his
 ## shoulder through a roll, and its point never sinks into the floor.
 func _lay_blade() -> void:
-	if swing != &"" or _blade_size < 0.05 or not is_inside_tree():
+	if swing != &"" or (_blade_size < 0.05 and _action != ROLL) or not is_inside_tree():
 		return
 	var mount := weapon_mount()
 	var hand := mount.global_position
@@ -810,15 +832,22 @@ func _lay_blade() -> void:
 		var course := global_basis.orthonormalized() * Vector3(_action_dir.x, 0, -_action_dir.y)
 		if course.length_squared() > 0.01:
 			course = course.normalized()
-			aim = points.slerp((course.cross(Vector3.UP) * lerpf(0.45, 0.20, late) - course * lerpf(0.60, 1.0, late) + Vector3.UP * lerpf(-0.10, 0.22, sin(PI * late))).normalized(), w)
+			var trail := course.cross(Vector3.UP) * (0.68 if not _roll_back else -0.68) - course * lerpf(0.60, 1.0, late)
+			var carry := Basis.looking_at((trail + Vector3.UP * 0.18).normalized(), Vector3.UP)
+			mount.global_basis = mount.global_basis.orthonormalized().slerp(carry, w)
+			points = -mount.global_basis.z
+			aim = points
 	var length := (blade_tip() - hand).length()
 	var lowest := clampf((global_position.y - airborne + 0.24 - hand.y) / maxf(length, 0.1), -0.95, 0.6)
-	if aim.y < lowest:
+	# Keep the long blade below eye level when the wrist uncoils.
+	var highest := clampf((global_position.y + 1.35 - hand.y) / maxf(length, 0.1), lowest, 1.0) if _action == ROLL else 1.0
+	if aim.y < lowest or aim.y > highest:
+		var pitch := clampf(aim.y, lowest, highest)
 		var flat := Vector2(aim.x, aim.z)
 		if flat.length() < 0.05:
 			flat = Vector2(global_basis.x.x, global_basis.x.z)
-		flat = flat.normalized() * sqrt(1.0 - lowest * lowest)
-		aim = Vector3(flat.x, lowest, flat.y)
+		flat = flat.normalized() * sqrt(1.0 - pitch * pitch)
+		aim = Vector3(flat.x, pitch, flat.y)
 	if aim.dot(points) > 0.9999:
 		return
 	mount.global_basis = Basis(Quaternion(points, aim.normalized())) * mount.global_basis
@@ -972,7 +1001,9 @@ func _apply_pose(p: Dictionary, delta: float) -> void:
 	var rate := 34.0 if snappy else 16.0
 	if swing != &"":
 		rate = 70.0 if swing_progress.y > 0.0 and swing_progress.z < 0.3 else 30.0
-	var k := 1.0 if delta <= 0.0 else 1.0 - exp(-rate * delta)
+	# The roll already blends both ends. Delaying the tuck by another
+	# frame here would bring the head down before the shoulder at low FPS.
+	var k := 1.0 if delta <= 0.0 or _action == ROLL else 1.0 - exp(-rate * delta)
 	for joint: StringName in POSED:
 		if not _nodes.has(joint):
 			continue
@@ -982,8 +1013,9 @@ func _apply_pose(p: Dictionary, delta: float) -> void:
 		var rest: Transform3D = _rest[joint]
 		(_nodes[joint] as Node3D).transform = Transform3D(rest.basis * Basis.from_euler(cur), rest.origin)
 	# Keep the lower foot on the cobbles from the leg angles themselves.
+	var grounded := is_inside_tree() and swing == &"" and (_action == ROLL or (_auto_ground and airborne <= 0.0))
 	var drop := _explicit_drop
-	if _auto_ground:
+	if _auto_ground and not grounded:
 		drop += (THIGH + SHIN) - maxf(_leg_extent(&"LegL", &"ShinL"), _leg_extent(&"LegR", &"ShinR"))
 	var pelvis := _nodes[&"Pelvis"] as Node3D
 	pelvis.position = _pelvis_rest + _pelvis_off + Vector3(0.0, -drop + airborne, 0.0)
@@ -996,6 +1028,36 @@ func _apply_pose(p: Dictionary, delta: float) -> void:
 		_body.transform = Transform3D(b, _body_pivot - b * _body_pivot + _body_shift)
 	else:
 		_body.transform = Transform3D(Basis(), _body_shift)
+	if grounded:
+		_ground_pose()
+
+## Support points in the joint frames of cleaner_avatar.py. Project them
+## after posing, moving only the rendered body, never the gameplay root.
+func _sole(foot: Node3D) -> float:
+	var tr := foot.global_transform
+	var across := absf(tr.basis.x.y) * 0.05
+	var heel := tr.basis.z.y * 0.05
+	var toe := -tr.basis.z.y * 0.18
+	return tr.origin.y - tr.basis.y.y * 0.09 - across + minf(heel, minf(toe, -tr.basis.z.y * 0.218 + 0.012))
+
+func _ground_pose() -> void:
+	var low := minf(_sole(part(&"FootL")), _sole(part(&"FootR")))
+	var lift := _stride_lift
+	if _action == ROLL:
+		lift = 0.0
+		# Keep the brim off the cobbles while the shoulder, the rounded
+		# tank and then the opposite hip pass over the point of support.
+		var head := part(&"Head").global_transform
+		var tank := part(&"BackpackTank").global_transform
+		low = minf(low, (head * Vector3(0, 0.21, -0.012)).y - 0.16)
+		low = minf(low, (tank * Vector3(0, 0.105, 0.126)).y - 0.13)
+		low = minf(low, (tank * Vector3(0, -0.194, 0.126)).y - 0.18)
+		low = minf(low, (tank * Vector3(-0.155, -0.020, 0.16)).y - 0.105)
+		low = minf(low, (part(&"ForearmL").global_transform * Vector3(0, -0.33, 0)).y - 0.088)
+		low = minf(low, weapon_mount().global_position.y - 0.15)
+		low = minf(low, (part(&"CoatTailL").global_transform * Vector3(0.03, -0.515, 0.095)).y - 0.030)
+		low = minf(low, (part(&"CoatTailR").global_transform * Vector3(-0.03, -0.515, 0.095)).y - 0.030)
+	_body.position.y += global_position.y + lift - low
 
 func _leg_extent(leg: StringName, shin: StringName) -> float:
 	var l: Vector3 = _cur[leg]

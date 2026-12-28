@@ -160,6 +160,10 @@ var suitcase_exit_slide := 0.0
 var blocked_bump := 0.0
 var blocked_dir := Vector2.ZERO
 var velvet_idle := 0.0
+# Transient details of the current feedback. The scope supplies the player's
+# controls without parsing a sentence or running the hint search again.
+var feedback_trunk := -1
+var feedback_slide := ""
 
 # -- Site 2 state: Summit Run --------------------------------------------------
 var cart_s := 0.0
@@ -193,8 +197,7 @@ func reset() -> void:
 	started = false
 	score = 0
 	misses = 0
-	feedback = ""
-	feedback_left = 0.0
+	_tell("", 0.0)
 	age = 0.0
 	event_pulse = 0
 	match site:
@@ -212,7 +215,7 @@ func reset() -> void:
 			train_pause = 0.0
 			wrong_depot = -1
 			wrong_glow = 0.0
-			_tell("Route Parcel 1 to %s   ·   Set switches, Space to dispatch" % target_depot_name(), 2.4)
+			_tell("Parcel 1 to %s   ·   Click the levers, then the track" % target_depot_name(), 2.4)
 		Site.VELVET:
 			trunks.clear()
 			for i in TRUNK_DEFS.size():
@@ -255,12 +258,14 @@ func reset() -> void:
 			wall_hit_glow = 0.0
 			bay_progress = 0.0
 			suitcase_unload = 0.0
-			_tell("Hold W up the viaduct, then stop at Mountain Station", 2.4)
+			_tell("Hold left click or W, then stop at Mountain Station", 2.4)
 
 
-func _tell(text: String, duration := 1.6) -> void:
+func _tell(text: String, duration := 1.6, trunk := -1, slide := "") -> void:
 	feedback = text
 	feedback_left = duration
+	feedback_trunk = trunk
+	feedback_slide = slide
 
 
 func _pulse() -> void:
@@ -441,6 +446,10 @@ func select_trunk(index: int) -> void:
 	if next != selected_trunk:
 		selected_trunk = next
 		_pulse()
+		# Cycling to the suggested trunk can take several presses of View.
+		# Keep the direction visible until the board changes or the hint ends.
+		if feedback_left > 0.0 and not feedback_slide.is_empty():
+			return
 		var tr: Dictionary = trunks[selected_trunk]
 		var axis_txt := "Left / Right" if bool(tr["horiz"]) else "Up / Down"
 		_tell("Selected #%s %s (%s)" % [str(tr["tag"]), str(tr["name"]), axis_txt], 1.2)
@@ -576,11 +585,8 @@ func _show_hint() -> void:
 		return
 	var tr: Dictionary = trunks[hint[0]]
 	var key := ("D" if hint[1] > 0 else "A") if bool(tr["horiz"]) else ("S" if hint[1] > 0 else "W")
-	# The choice stays the player's. The hint names the key that picks its trunk.
-	if hint[0] == selected_trunk:
-		_tell("Hint   ·   Press %s to slide the %s" % [key, str(tr["name"])], 6.0)
-	else:
-		_tell("Hint   ·   Press %s, then %s: the %s" % ["Space" if hint[0] == 0 else str(tr["tag"]), key, str(tr["name"])], 6.0)
+	var label := str(tr["name"]) if hint[0] == 0 else "#%s %s" % [tr["tag"], tr["name"]]
+	_tell("Hint   ·   " + label, 6.0, hint[0], key)
 
 
 func velvet_direction(dir: Vector2i) -> bool:
@@ -610,7 +616,7 @@ func velvet_direction(dir: Vector2i) -> bool:
 		blocked_dir = Vector2(float(dir.x), float(dir.y))
 		if occ >= 0:
 			var blocker: Dictionary = trunks[occ]
-			_tell("Blocked by #%s %s   ·   Press %s to move it" % [str(blocker["tag"]), str(blocker["name"]), str(blocker["tag"])], 1.4)
+			_tell("Blocked by #%s %s" % [blocker["tag"], blocker["name"]], 1.4, occ)
 		else:
 			_tell("Brass luggage rack edge", 0.9)
 		return false

@@ -1,17 +1,22 @@
 [CmdletBinding()]
 param(
     [string] $Godot,
-    # Use one silent worker on a playtest host. Zero keeps the suite default.
-    [ValidateRange(0, 64)] [int] $FocusedJobs = 0,
+    [ValidateRange(0, 64)] [int] $FocusedJobs = 1,
     [switch] $Visual,
     [switch] $RealTime,
     # Opt-in 50k packed-paper trial: headless rehearsal, and with -Visual its exported walkthrough.
     [switch] $PackedTrial,
     # Opt-in recipe 4 benchmark entry in the exact candidate: headless Normal and Low rehearsals and six faults.
-    [switch] $ChokepointBenchmark
+    [switch] $ChokepointBenchmark,
+    [ValidateRange(1, 100)] [int] $CpuPercent = 15
 )
 
 if ($RealTime -and -not $Visual) { throw '-RealTime requires -Visual.' }
+if ([Environment]::OSVersion.Platform -eq 'Win32NT' -and $env:CONFETTI_VERIFY_PID -ne "$PID") {
+    & "$PSScriptRoot/verify-budget.ps1" $PSCommandPath $CpuPercent $PSBoundParameters
+    exit $LASTEXITCODE
+}
+
 . "$PSScriptRoot/common.ps1"
 
 $editor = Get-GameTool $Godot
@@ -37,8 +42,47 @@ $null = Run-GameProcess -Exe $editor -ArgsList ($source + @('--script', 'res://v
 & "$PSScriptRoot/verify-focused.ps1" -Godot $editor -SkipImport -Jobs $FocusedJobs
 if ($LASTEXITCODE -ne 0) { throw "Silent focused checks failed ($LASTEXITCODE). See the focused evidence path above." }
 
-# Packed walkthrough phases. The staged after-photo scenario uses its own save.
-$packedPhases = @('packed-fresh', 'packed-reopen', 'packed-ending-reopen', 'packed-after-photo')
+# Rehearsal and export share the route. Only the staged full clear gets a new save.
+$packedPhases = [ordered]@{
+    'packed-fresh' = @{ Save = 'walk-save'; Milestone = 'unload-paid' }
+    'packed-reopen' = @{ Save = 'walk-save'; Milestone = 'ending' }
+    'packed-ending-reopen' = @{ Save = 'walk-save'; Milestone = 'ending-reopen' }
+    'packed-cleared' = @{ Save = 'staged-save'; Milestone = 'staged-full-clear' }
+}
+function Assert-WalkResult([string] $Walk, [string] $Phase) {
+    $path = Join-Path $Walk "$Phase-result.json"
+    $result = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    if ($result.status -ne 'pass') { throw "Walkthrough did not pass: $path" }
+    $state = $result.snapshot
+    $marks = $result.milestones
+    if ($Phase -in @('fresh', 'reopen')) {
+        if ($state.room_cleared[0] -ne $true -or $state.remaining[0] -ne 0 -or
+                ($Phase -eq 'fresh' -and $marks.full_clear -ne $true)) {
+            throw "Missing Lobby full clear: $path"
+        }
+    }
+    if (-not $packedPhases.Contains($Phase)) { return }
+    $last = $packedPhases[$Phase].Milestone
+    if (-not $marks.pacing -or $marks.pacing[-1].milestone -cne $last) {
+        throw "Expected final milestone '$last' in $path"
+    }
+    if ($Phase -in @('packed-reopen', 'packed-ending-reopen') -and
+            ($state.ending -ne $true -or $state.lane_left -ne 0 -or
+            $state.packed_live -le 0 -or $state.room_cleared[1] -ne $false)) {
+        throw "Fan ending must retain packed paper without a dance full clear: $path"
+    }
+    if ($Phase -eq 'packed-cleared') {
+        $kept = $marks.staged.kept_packed_ids
+        if ($marks.staged.staged -ne $true -or $kept -le 0 -or $marks.staged_sweep.taken -ne $kept) {
+            throw "Staged sweep did not collect the remaining packed IDs: $path"
+        }
+        # This fixture starts with zero cash and does not unload the final bag.
+        if ($state.packed_live -ne 0 -or $state.remaining[0] -ne 0 -or $state.remaining[1] -ne 0 -or
+                $state.room_cleared[0] -ne $true -or $state.room_cleared[1] -ne $true -or $state.cash -ne 350) {
+            throw "Missing staged full clear or exact `$350 reward: $path"
+        }
+    }
+}
 function Get-PlayerSaveState {
     # The default player shift lives in user://shift-v2. Engine logs elsewhere in user:// may change.
     $userData = Join-Path $env:APPDATA 'Godot/app_userdata/Confetti Afterparty/shift-v2'
@@ -60,12 +104,12 @@ $packedRehearsal = 'not-run'
 if ($PackedTrial) {
     Write-Host 'Packed trial walkthrough rehearsal on source (headless, Dummy audio, no captures)'
     $rehearsal = (New-Item -ItemType Directory -Path (Join-Path $evidence 'packed-rehearsal')).FullName
-    foreach ($phase in $packedPhases) {
-        $phaseSave = if ($phase -eq 'packed-after-photo') { 'staged-save' } else { 'walk-save' }
-        $argsList = $source + @('--', '--packed-trial', "--walk=$rehearsal/walk", "--save-dir=$rehearsal/$phaseSave", "--phase=$phase", '--rehearsal')
+    $walk = Join-Path $rehearsal 'walk'
+    foreach ($phase in $packedPhases.Keys) {
+        $phaseSave = Join-Path $rehearsal $packedPhases[$phase].Save
+        $argsList = $source + @('--', '--packed-trial', "--walk=$walk", "--save-dir=$phaseSave", "--phase=$phase", '--rehearsal')
         $null = Run-GameProcess -Exe $editor -ArgsList $argsList -Log (Join-Path $rehearsal "$phase.log") -TimeoutSeconds 600
-        $result = Get-Content -LiteralPath (Join-Path $rehearsal "walk/$phase-result.json") -Raw | ConvertFrom-Json
-        if ($result.status -ne 'pass') { throw "Packed rehearsal did not pass: $phase" }
+        Assert-WalkResult $walk $phase
     }
     Assert-PackedSaves $rehearsal
     $packedRehearsal = 'pass'
@@ -114,33 +158,27 @@ if ($Visual -and $PackedTrial) {
         Set-Content -LiteralPath $visualOverride -Value "[display]`n`nwindow/size/no_focus=true`nwindow/size/mode=0" -Encoding ascii
         $walk = Join-Path $visualDir 'walk'
         $processes = [ordered]@{}
-        foreach ($phase in $packedPhases) {
+        foreach ($phase in $packedPhases.Keys) {
             Write-Host "Packed walkthrough phase: $phase"
             $log = Join-Path $visualDir "$phase.log"
-            $phaseSave = Join-Path $visualDir $(if ($phase -eq 'packed-after-photo') { 'staged-save' } else { 'walk-save' })
+            $phaseSave = Join-Path $visualDir $packedPhases[$phase].Save
             $argsList = @('--audio-driver', 'Dummy', '--resolution', '1280x720', '--log-file', $log, '--',
                 '--packed-trial', "--walk=$walk", "--save-dir=$phaseSave", "--phase=$phase")
             if ($RealTime) { $argsList += '--real-time' }
             $limit = if ($RealTime) { 1200 } else { 420 }
             $processes[$phase] = Run-GameProcess -Exe $visualExe -ArgsList $argsList -Log $log -TimeoutSeconds $limit -WorkingDirectory $visualDir -Graphical -CheckForeground
             $processes | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $visualDir 'process-samples.json') -Encoding utf8
-            $resultPath = Join-Path $walk "$phase-result.json"
-            $result = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
-            if ($result.status -ne 'pass') { throw "Packed walkthrough did not pass: $resultPath" }
+            Assert-WalkResult $walk $phase
         }
         $images = @('p00-title', 'p01-shop', 'p02-doorway-wide-before', 'p03-doorway-cut-before', 'p03b-cut-mouth-before', 'p04-bank-face') +
             @(0..11 | ForEach-Object { 'p05-intake-{0:d2}' -f $_ }) +
             @('p06-inside-cut', 'p07-cut-wall', 'p08-doorway-wide-after', 'p09-doorway-cut-after', 'p09b-cut-mouth-after', 'p10-unload-paid',
             'p11-reopened', 'p12-relic', 'p13-fan-before', 'p14-fan-moving', 'p15-fan-lane', 'p16-ending', 'p17-lane-clean',
-            'p18-ending-reopened', 's01-staged-near-clear', 's02-staged-cleared', 's03-staged-photos')
+            'p18-ending-reopened', 's01-staged-near-clear', 's02-staged-cleared')
         foreach ($image in $images) {
             $path = Join-Path $walk "$image.png"
             if (-not (Test-Path -LiteralPath $path) -or (Get-Item -LiteralPath $path).Length -lt 5000) { throw "Missing screenshot evidence: $path" }
         }
-        foreach ($photo in @('walk-save/packed-trial-v1/room-1-before.png', 'staged-save/packed-trial-v1/room-1-before.png', 'staged-save/packed-trial-v1/room-1-after.png')) {
-            if (-not (Test-Path -LiteralPath (Join-Path $visualDir $photo))) { throw "Missing room photo: $photo" }
-        }
-        if (Test-Path -LiteralPath (Join-Path $visualDir 'walk-save/packed-trial-v1/room-1-after.png')) { throw 'The fan ending must not award the packed full-clear photo.' }
         Assert-PackedSaves $visualDir
         $visualStatus = 'packed-trial-pass'
     } finally {
@@ -177,12 +215,10 @@ if ($Visual -and $PackedTrial) {
             $process = Run-GameProcess -Exe $visualExe -ArgsList $argsList -Log $log -TimeoutSeconds $limit -WorkingDirectory $visualDir -Graphical -CheckForeground
             $foreground[$phase] = $process.foreground_samples
             $foreground | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $visualDir 'foreground-samples.json') -Encoding utf8
-            $resultPath = Join-Path $walk "$phase-result.json"
-            $result = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
-            if ($result.status -ne 'pass') { throw "Visual walkthrough did not pass: $resultPath" }
+            Assert-WalkResult $walk $phase
         }
 
-        $images = @('00-title', '01-lobby-before', '02-shop', '03-lobby-photos', '04-dance-before', '05-relic',
+        $images = @('00-title', '01-lobby-before', '02-shop', '03-lobby-clear', '04-dance-before', '05-relic',
             '06-fan-before', '07-fan-moving', '08-fan-lane', '09-ending', '10-lane-clean', '11-reopened',
             '12-unload-interrupted', '13-unload-completed', '14-relic-drift-before', '15-relic-drift-cleared')
         foreach ($image in $images) {

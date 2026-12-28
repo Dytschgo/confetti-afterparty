@@ -3,10 +3,12 @@ extends SceneTree
 ## events, never desktop input. Run with --headless --audio-driver Dummy.
 const Scene = preload("res://game/scale/grand_tour.tscn")
 const Game = preload("res://game/scale/grand_tour.gd")
+const Fixture = preload("res://verify/focused/fixture.gd")
 const DT := 1.0/60.0
 var checks := 0
 var failures := 0
 var game: Game
+var save_dir := ""
 
 func check(ok: bool, label: String) -> void:
 	checks += 1
@@ -19,6 +21,12 @@ func _initialize() -> void:
 	if DisplayServer.get_name() != "headless" or AudioServer.get_driver_name() != "Dummy":
 		quit(2)
 		return
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--save-dir="):
+			save_dir = arg.trim_prefix("--save-dir=")
+			if not Fixture.isolated_path(save_dir):
+				quit(2)
+				return
 	run.call_deferred()
 
 func key(code: Key, down: bool) -> void:
@@ -82,9 +90,8 @@ func exercise(low: bool, towers: bool) -> void:
 	game = Scene.instantiate()
 	game.tower_layout = towers
 	game.origin_path = "user://tour-motion-test-%d-%d" % [OS.get_process_id(),Time.get_ticks_usec()]
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--save-dir="):
-			game.origin_path = arg.trim_prefix("--save-dir=").path_join("motion-%s-%s" % [low,towers])
+	if not save_dir.is_empty():
+		game.origin_path = save_dir.path_join("motion-%s-%s" % [low,towers])
 	game.automated = true
 	root.add_child(game)
 	game.set_physics_process(false)

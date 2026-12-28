@@ -147,7 +147,7 @@ func run() -> void:
 	old_stress_reload()
 	print(JSON.stringify({"seed": SEED, "terrain": terrain_before, "initial_sha256": initial_hash,
 		"scored_mask_sha256": Trace.sha256(trace.sources[Trace.MASK]), "replays": results}))
-	await create_timer(0.2).timeout
+	await Fixture.drain_audio(self, 0.2)
 	finish()
 
 func proof_display() -> bool:

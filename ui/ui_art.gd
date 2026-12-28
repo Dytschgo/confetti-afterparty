@@ -1,22 +1,13 @@
 extends RefCounted
-## Drawn pieces of the modern-metallic interface: backdrops, fixed instrument plates,
-## meters and item sprites. Textures come from ui_assets.gd; every class has a drawn
-## fallback so the UI still works without ui/art/.
+## Drawn pieces of the interface: the title backdrop, instrument plates on dark glass,
+## meters and item sprites. Surfaces and pictures come from ui_assets.gd.
 
 const P := preload("ui_theme.gd")
 const A := preload("ui_assets.gd")
 
 
-## Full-screen backdrop: "night" (title venue) or "sunrise" (end-of-shift ballroom),
-## cover-fitted, with a readability wash on the side that carries text.
+## The title party fills the screen, darker on the side that carries the menu.
 class Backdrop extends Control:
-	var variant := "night":
-		set(v):
-			variant = v
-			queue_redraw()
-	## Kept for the interface contract; the painted backdrops are static.
-	var animate := true
-
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -26,45 +17,32 @@ class Backdrop extends Control:
 			queue_redraw()
 
 	func _draw() -> void:
-		var t := A.tex("sunrise_backdrop" if variant == "sunrise" else "title_backdrop")
+		var t := A.tex("title_party")
 		if t == null:
-			_gradient(Rect2(Vector2.ZERO, size), P.GRAPHITE, P.SHADE)
-		else:
-			var ts := t.get_size()
-			var k := maxf(size.x / ts.x, size.y / ts.y)
-			var draw_size := ts * k
-			draw_texture_rect(t, Rect2((size - draw_size) / 2.0, draw_size), false)
-		if variant == "sunrise":
-			draw_rect(Rect2(Vector2.ZERO, size), Color(P.SHADE, 0.28))
-		else:
-			# Charcoal opening for the title column, as in the approved composition.
-			var w := size.x * 0.62
-			var pts := PackedVector2Array([Vector2.ZERO, Vector2(w, 0), Vector2(w, size.y), Vector2(0, size.y)])
-			draw_polygon(pts, PackedColorArray([Color(P.SHADE, 0.86), Color(P.SHADE, 0.0), Color(P.SHADE, 0.0), Color(P.SHADE, 0.86)]))
-
-	func _gradient(rect: Rect2, top: Color, bottom: Color) -> void:
-		var pts := PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
-		draw_polygon(pts, PackedColorArray([top, top, bottom, bottom]))
+			draw_rect(Rect2(Vector2.ZERO, size), P.GRAPHITE_DEEP)
+			return
+		var ts := t.get_size()
+		var k := maxf(size.x / ts.x, size.y / ts.y)
+		# The menu's side of the picture never leaves the screen.
+		var at := Vector2(minf(0.0, (size.x - ts.x * k) * 0.35), (size.y - ts.y * k) * 0.5)
+		draw_texture_rect(t, Rect2(at, ts * k), false)
+		var w := size.x * 0.5
+		draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(w, 0), Vector2(w, size.y), Vector2(0, size.y)]),
+				PackedColorArray([Color(P.SHADE, 0.55), Color(P.SHADE, 0.0), Color(P.SHADE, 0.0), Color(P.SHADE, 0.55)]))
 
 
-## A fixed-proportion instrument plate (progress, bag, unload, relic shelf, photo frame).
-## Children are placed by fractions of the art with place().
+## A fixed-proportion instrument plate (progress, bag, unload, relic shelf).
+## Children are placed by fractions of the plate with place().
 class Plate extends Control:
-	var texture: Texture2D
-	var fallback := Color(0.13, 0.14, 0.15, 0.94)
-	## False when a child draws the art on top of other children (photo frame).
-	var draw_art := true:
-		set(v):
-			draw_art = v
-			queue_redraw()
+	var box: StyleBox
 
-	func _init(art: String, display_size: Vector2) -> void:
-		texture = A.tex(art)
+	func _init(surface: String, display_size: Vector2) -> void:
+		box = A.glass(surface)
 		custom_minimum_size = display_size
 		size = display_size
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	## Anchors a child to a fractional rect of the art (x0, y0, x1, y1).
+	## Anchors a child to a fractional rect of the plate.
 	func place(child: Control, r: Rect2, parent_index := -1) -> Control:
 		child.anchor_left = r.position.x
 		child.anchor_top = r.position.y
@@ -80,13 +58,7 @@ class Plate extends Control:
 		return child
 
 	func _draw() -> void:
-		if not draw_art:
-			return
-		if texture:
-			draw_texture_rect(texture, Rect2(Vector2.ZERO, size), false)
-		else:
-			draw_rect(Rect2(Vector2.ZERO, size), fallback)
-			draw_rect(Rect2(Vector2.ZERO, size), P.STEEL, false, 2.0)
+		draw_style_box(box, Rect2(Vector2.ZERO, size))
 
 
 ## Horizontal meter that eases toward its target. With `reveal` set, a fixed strip
@@ -100,7 +72,8 @@ class Meter extends Control:
 			marker = v
 			queue_redraw()
 	var fill := P.TEAL
-	var track := Color(0, 0, 0, 0)
+	## The dark bed under the fill, one unit wider all round.
+	var track: StyleBox = A.glass("progress_track")
 	var reveal: Texture2D
 	## Vertical band of the reveal texture to use (fractions), so pieces keep their shape.
 	var reveal_band := Vector2(0.0, 1.0)
@@ -136,8 +109,8 @@ class Meter extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
-		if track.a > 0.0:
-			draw_rect(Rect2(Vector2.ZERO, size), track)
+		if track:
+			draw_style_box(track, Rect2(Vector2.ZERO, size).grow(1.0))
 		if shown > 0.0:
 			var w := size.x * shown
 			if reveal:
@@ -154,9 +127,9 @@ class Meter extends Control:
 			if tick:
 				var ts := tick.get_size() * A.DRAW_SCALE
 				draw_texture_rect(tick, Rect2(Vector2(x - ts.x / 2.0, size.y - 1.0), ts), false)
-				draw_rect(Rect2(x - 1, 0, 2, size.y), Color(P.IVORY, 0.9))
+				draw_rect(Rect2(x - 1, -1, 2, size.y + 2), P.AMBER)
 			else:
-				draw_rect(Rect2(x - 1, -3, 3, size.y + 6), P.IVORY)
+				draw_rect(Rect2(x - 1, -3, 2, size.y + 6), P.AMBER)
 
 
 ## Item sprite (relics, trophy, tools and upgrade icons). owned=false shows a dark
@@ -170,7 +143,7 @@ class ItemIcon extends Control:
 	var kind := "":
 		set(v):
 			kind = v
-			_texture = A.tex(ART.get(v, "")) if ART.has(v) else null
+			_texture = A.tex(ART[v]) if ART.has(v) else null
 			queue_redraw()
 	var owned := true:
 		set(v):

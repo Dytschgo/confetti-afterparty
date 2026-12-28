@@ -64,7 +64,11 @@ func _rim(at: Vector3, r: float) -> void:
 		else:
 			var seed := p-d*0.18+UP*0.12
 			_g.leaves(seed,0.50+0.27*sin(2.3*i),angle)
-			_g.flower(seed+UP*(0.38+scale*0.32),0.138,d+UP*0.54,Nursery.SNOW if i%2 else Nursery.ROSE,angle)
+			# The frozen buds fold in toward their origin. Meet that point
+			# even when the clump underneath is the short frond variant.
+			var bud := seed+UP*(0.38+scale*0.32)
+			_c.stem(seed-UP*0.045,bud,0.016,0.011,Color("49804e"),4)
+			_g.flower(bud,0.138,d+UP*0.54,Nursery.SNOW if i%2 else Nursery.ROSE,angle)
 
 func _pool(at: Vector3, r: float) -> void:
 	var waterline := at+UP*0.485

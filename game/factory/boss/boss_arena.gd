@@ -15,6 +15,8 @@ const RUIN_SCENE := preload("res://game/factory/boss/assets/ruin_facade.glb")
 
 ## Radius the player may walk. The floor and colliders extend well past it.
 const WALK_RADIUS := 25.2
+## Keep an escape lane along the wall, even during a committed lunge.
+const BOSS_RADIUS := 21.0
 const EDGE_RADIUS := 26.0
 const RUIN_RADIUS := 38.0
 ## Direction from the arena centre toward the eclipse (behind the Proprietor
@@ -245,6 +247,7 @@ var low_graphics := false
 var reduced_motion := false
 
 var _built := false
+var _scheduled := false
 var _time := 0.0
 var _rng := RandomNumberGenerator.new()
 var _env: Environment
@@ -270,22 +273,25 @@ var _inlay_bright: StandardMaterial3D
 var _inlay_dark: StandardMaterial3D
 
 func build() -> void:
-	if _built:
-		return
-	_built = true
+	for part in build_steps():
+		part.call()
+
+## Direct previews and the staged fight share the same order and RNG.
+## The host may claim the steps before add_child, then run one per frame.
+func build_steps() -> Array[Callable]:
+	if _scheduled:
+		return []
+	_scheduled = true
 	_rng.seed = 2606
-	_build_environment()
-	_build_floor()
-	_build_inlay()
-	_build_ruins()
-	_build_clockwheel()
-	_build_gears()
-	_build_mountains()
-	_build_sky_objects()
+	return [_build_environment, _build_floor, _build_inlay, _build_ruins,
+			_build_clockwheel, _build_gears, _build_mountains, _build_sky_objects, _finish_build]
+
+func _finish_build() -> void:
+	_built = true
 	_apply_quality()
 
 func _ready() -> void:
-	if not _built:
+	if not _scheduled:
 		build()
 
 func set_quality(low: bool, reduced: bool) -> void:

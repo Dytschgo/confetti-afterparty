@@ -55,6 +55,8 @@ func play(main: Node, checker: Callable, seconds_between_actions: float) -> bool
 	# Enter play the way the Start button does, minus the cursor capture.
 	game.started = true
 	game.mode = "play"
+	# set_mode() does this for a real start.
+	game.room_music.front = false
 	game.sound.set_active(true)
 	game.cleaner_voice.set_active(true)
 	game.room_music.set_active(true)

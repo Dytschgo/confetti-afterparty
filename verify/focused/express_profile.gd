@@ -28,9 +28,9 @@ class Model extends Profile.TimedField:
 
 class View extends Profile.TimedView:
 	var apply_us := 0
-	func apply_pull(burst := false, near_charge := false, vortex := false, harvest := false, aurora := false, bellows := 0.0, tide := -1.0) -> void:
+	func apply_pull(burst := false, near_charge := false, vortex := false, harvest := false, aurora := false, bellows := 0.0, tide := -1.0, finish := Finish.PLAIN) -> void:
 		var start := Time.get_ticks_usec()
-		super.apply_pull(burst,near_charge,vortex,harvest,aurora,bellows,tide)
+		super.apply_pull(burst,near_charge,vortex,harvest,aurora,bellows,tide,finish)
 		apply_us += Time.get_ticks_usec()-start
 
 func _initialize() -> void:

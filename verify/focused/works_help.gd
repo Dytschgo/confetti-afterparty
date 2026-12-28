@@ -4,6 +4,7 @@ extends SceneTree
 ## changes, the sound steps, and that a full bag waits for the station.
 ##   --headless --audio-driver Dummy --script res://verify/focused/works_help.gd -- --save-dir=<new>
 const Tests = preload("res://verify/focused/fixture.gd")
+const Staged = preload("res://verify/fixtures/staged_skills.gd")
 const Host = preload("res://game/factory/factory_host.tscn")
 const Campaign = preload("res://game/campaign.gd")
 const Ledger = preload("res://game/ledger.gd")
@@ -42,9 +43,12 @@ func _aurora_done() -> Journey:
 	field.live_count = 0
 	j.visited |= 1 << 7
 	j._select(7)
-	for id in ["vacuum", "motor", "motor", "bag", "pull"]:
-		j.kit.cash = 100_000_000
-		j.kit.buy(id)
+	# This fixture starts at Aurora, skipping the After Hours gate for Motor II.
+	# Buy through the Lobby Vac tuning steps to the requested equipment levels.
+	j.kit.cash = 100_000_000
+	if not t.check(Staged.equipment(j, {"vacuum": 1, "motor": 2, "bag": 1, "pull": 1}),
+			"fit Motor II, Roomy Bag and Pull Power before entering the Works"):
+		return null
 	j.kit.cash = 60_000_000
 	j.tour.removed = total - 1
 	t.check(j.tour.collect(1) and j.checkpoint(field.snapshot()), "Aurora cleaned and saved")
@@ -75,6 +79,11 @@ func _saved() -> Journey:
 
 func _run() -> void:
 	var j := _aurora_done()
+	if not j:
+		t.finish(self)
+		return
+	var capacity := j.tour.capacity()
+	var power := j.tour.power()
 	set_meta("factory_launch", {"mode": "valley", "save_dir": save, "confetti": 0, "journey": j, "campaign_return": true})
 	host = Host.instantiate()
 	root.add_child(host)
@@ -84,8 +93,10 @@ func _run() -> void:
 	t.check(v._journey == j, "the Works carry on the open campaign")
 	for i in 3:
 		await process_frame
+	if DisplayServer.get_name() == "headless":
+		_rehearse_supplies(j)
 	_shot_lines()
-	_vacuum(j)
+	_vacuum(j, capacity, power)
 	_buying(j)
 	_messages()
 	_bag()
@@ -98,15 +109,47 @@ func _run() -> void:
 	t.finish(self)
 
 
-## The plate under the bag cuts off what does not fit it.
+## The headless renderer never sends the draw that ends rehearsal. Supply
+## that boundary here so the real Works panel has to stay up until then.
+func _rehearse_supplies(j: Journey) -> void:
+	var previous := Button.new()
+	root.add_child(previous)
+	previous.grab_focus()
+	v.hud.rehearse_supplies(v, j)
+	var shop := v.hud._campaign_shop
+	var panel := v.hud._supplies
+	t.check(shop.is_visible_in_tree() and shop.is_blocking_signals() and panel.modulate.a == 0.0,
+		"Works keeps Supplies in the tree and transparent through the preview draw")
+	t.check(previous.has_focus(), "the preview never takes focus from the active control")
+	RenderingServer.frame_post_draw.emit()
+	t.check(not shop.visible and not panel.visible and panel.modulate.a == 1.0
+		and not shop.is_blocking_signals() and previous.has_focus(),
+		"after drawing, the Works panel resets and returns focus")
+	var other := Button.new()
+	root.add_child(other)
+	v.hud.rehearse_supplies(v, j)
+	other.grab_focus()
+	RenderingServer.frame_post_draw.emit()
+	t.check(other.has_focus(), "finishing Supplies leaves a new focus choice alone")
+	other.grab_focus()
+	v.hud.rehearse_supplies(v, j)
+	other.free()
+	RenderingServer.frame_post_draw.emit()
+	t.check(not shop.visible and not shop.is_blocking_signals(), "Supplies closes even when the old focus was freed")
+	previous.free()
+	# The Works opens either page directly, without closing the preview first.
+	for fight_kit: bool in [false, true]:
+		v.hud.rehearse_supplies(v, j)
+		v.hud.open_shop(v, j, "", fight_kit)
+		RenderingServer.frame_post_draw.emit()
+		t.check(shop.is_visible_in_tree() and not shop.is_blocking_signals() and panel.modulate.a == 1.0
+			and shop._fight_mode == fight_kit, "the draw keeps the requested Works page open, fight kit %s" % fight_kit)
+		v.hud.close_shop()
+
+
+## No count of shots hangs under the bag.
 func _shot_lines() -> void:
-	var label: Label = v.hud.panel.tool_label
-	var font := label.get_theme_font("font")
-	var px := label.get_theme_font_size("font_size")
-	for case: Array in [[20, 20, false], [29, 20, false], [199, 80, false], [228, 0, false], [120, 0, false], [228, 0, true], [36, 0, true]]:
-		var line: String = v.hud.load_line(case[0], 200, case[1], case[2])
-		var wide := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-		t.check(label.size.x > 50.0 and wide <= label.size.x, "'%s' fits its plate: %.0f of %.0f" % [line, wide, label.size.x])
+	t.check(not (v.hud.panel.tool_label.get_parent() as CanvasItem).visible, "nothing stands under the bag")
 
 
 ## Quitting before the fight and coming back does not fill up the paper.
@@ -138,9 +181,10 @@ func _saved_again() -> Journey:
 	return j
 
 
-func _vacuum(j: Journey) -> void:
+func _vacuum(j: Journey, capacity: int, power: int) -> void:
 	t.check(v.tour.kit == j.kit and v.tour.kit.level("motor") == 2 and v.tour.kit.level("vacuum") == 1
-		and v.tour.capacity() == j.tour.capacity() and v.tour.power() == j.tour.power(),
+		and v.tour.kit.level("bag") == 1 and v.tour.kit.level("pull") == 1
+		and v.tour.capacity() == capacity and v.tour.power() == power,
 		"the vacuum comes along from the last hall, with its upgrades")
 
 
@@ -149,7 +193,7 @@ func _buying(j: Journey) -> void:
 	t.check(kit.boss_help.is_empty(), "nothing bought yet")
 	v.player_pos = Valley.Layout.STAND + Vector3(0, 0, 2.2)
 	v._update_hud()
-	t.check(v.hud.prompt == "E  Help for the fight", "the stand names itself: " + v.hud.prompt)
+	t.check(v.hud.prompt == "E  Fight supplies    B  Fight kit", "the stand names both actions: " + v.hud.prompt)
 	for other: Vector3 in [Valley.Layout.SQUARE, Valley.Layout.SERVICE]:
 		v.player_pos = other
 		t.check(not v._at_stand(), "the stand keeps clear of the detonator and the Service")

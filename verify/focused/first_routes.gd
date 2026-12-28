@@ -506,7 +506,7 @@ func _run() -> void:
 	set_meta("tour_settings",{"volume":0.0,"sensitivity":1.0,"low_graphics":false})
 	if Fixture.flag("sunrise-purchase"):
 		await _purchase(path.path_join("sunrise"))
-		await create_timer(0.5).timeout
+		await Fixture.drain_audio(self, 0.5)
 		t.finish(self)
 		return
 	print("FIRST_ROUTE_POLICY 240 ticks at 60 Hz with LMB, pitch -1.12 rad, W151 D15 A15 S59, motor 0. Legacy starts with one distant piece in bag.")
@@ -519,5 +519,5 @@ func _run() -> void:
 			if not aisle.is_empty() and not crest.is_empty():
 				t.check(aisle.sim_s == crest.sim_s and aisle.capacity == crest.capacity,"matched contract and simulation time")
 				print("FIRST_DELTA ",JSON.stringify({"stage":stage,"legacy":legacy,"crest_minus_aisle":int(crest.taken)-int(aisle.taken),"empty_delta":int(crest.empty)-int(aisle.empty)}))
-	await create_timer(0.5).timeout
+	await Fixture.drain_audio(self, 0.5)
 	t.finish(self)

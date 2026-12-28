@@ -246,5 +246,5 @@ func _run() -> void:
 	s.pause()
 	playback = null
 	s.free()
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)

@@ -5,7 +5,7 @@ extends "res://ui/collectible_reveal.gd"
 signal chosen(id: String)
 const Quiet = preload("res://ui/quiet_list.gd")
 const Controls = preload("res://game/controls.gd")
-const WIDE := Vector2(1100,540)
+const WIDE := Vector2(1100,564)
 const LEFT := 458.0
 const ROW := Vector2(600,92)
 const FIRST := 158.0
@@ -37,14 +37,13 @@ func offer(model: Node3D, offers: Array[String], shop, journey) -> void:
 	sparks.size = WIDE
 	sparks.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sparks.draw.connect(_draw_burst)
-	_label("PEARLS  OF  THE  LOW  TIDE","Eyebrow",int(LEFT),44,600,26)
-	var heading := _label("Take one of three" if ids.size() == 3 else ("Take one of two" if ids.size() == 2 else "The clam's gift"),"Display",int(LEFT)-2,72,602,62)
+	var heading := _label("Take one of three" if ids.size() == 3 else ("Take one of two" if ids.size() == 2 else "The clam's gift"),"Display",int(LEFT)-2,60,602,62)
 	heading.add_theme_font_size_override("font_size",40)
 	# A shop that was never opened does not know its journey yet.
 	var known = shop._journey
 	shop._journey = journey
 	for i in ids.size():
-		_row(i,shop,shop._read(ids[i],journey.kit))
+		_row(i,shop,shop._read(ids[i],journey.kit,true))
 	shop._journey = known
 	panel.add_child(button)
 	button.position = Vector2(LEFT,FIRST+STEP*3+8)
@@ -73,7 +72,7 @@ func _row(i: int, shop, item: Dictionary) -> void:
 	well.position = Vector2(18,14)
 	well.size = Vector2(64,64)
 	well.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	well.add_theme_stylebox_override("panel",Quiet.chip_box(Metal.INK,Color.TRANSPARENT,0))
+	well.add_theme_stylebox_override("panel",Metal.A.glass("well"))
 	shop._mark(b,ids[i],Rect2(26,22,48,48))
 	_text(b,"Name",item.title,Rect2(100,10,300,34),23,HORIZONTAL_ALIGNMENT_LEFT)
 	_text(b,"Tier",item.get("tier",""),Rect2(400,10,182,34),16,HORIZONTAL_ALIGNMENT_RIGHT)
@@ -107,7 +106,7 @@ func select(i: int) -> void:
 			_rows[k].add_theme_stylebox_override(state,Quiet.row_box(on,state == "hover"))
 		for child in _rows[k].get_children():
 			if child is Label:
-				child.add_theme_color_override("font_color",Metal.INK if on else (Metal.STEEL_LIGHT if child.name == &"Tier" else Metal.IVORY))
+				child.add_theme_color_override("font_color",Color.WHITE if on else (Metal.STEEL_LIGHT if child.name == &"Tier" else Metal.IVORY))
 				child.add_theme_color_override("font_shadow_color",Color.TRANSPARENT)
 	button.text = "Take "+(_rows[picked].get_node("Name") as Label).text
 

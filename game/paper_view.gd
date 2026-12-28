@@ -41,6 +41,7 @@ var _settling := {}
 var _arrivals: Array[Vector2] = []
 var _wind := 0.0
 var field
+var show_static := false
 var low := false:
 	set(enabled):
 		low = enabled
@@ -167,7 +168,8 @@ func set_paper_art(batch: MultiMesh, slot: int, id: int, lifted: float) -> void:
 	var relief := lifted
 	if batch != effects and not in_bank and id < field.pile_begin and field.heights[id] == 0.0 and lifted == 0.0:
 		relief = -fold * 250.0
-	batch.set_instance_custom_data(slot, Color(float(paper_shape(id)), fold, brightness, relief))
+	var charged: bool = show_static and not field.cling.is_empty() and field.cling[id]!=0
+	batch.set_instance_custom_data(slot, Color(float(paper_shape(id))+(6.0 if charged else 0.0), fold, brightness, relief))
 
 func write_resting_piece(batch: MultiMesh, slot: int, id: int) -> void:
 	var elevation: float = _heights.get(id,field.heights[id])
@@ -241,7 +243,7 @@ func hide_piece(id: int) -> void:
 	if chunk_for[id] >= 0:
 		chunks[chunk_for[id]].set_instance_transform(slot_for[id], HIDDEN)
 
-func picked(ids: PackedInt32Array, toward: Vector2, impacts := {}, into_intake := false) -> void:
+func picked(ids: PackedInt32Array, toward: Vector2, impacts := {}, into_intake := false, cluster := PackedInt32Array()) -> void:
 	var limit := EFFECT_LIMIT if into_intake else (18 if low else 48)
 	var nearby := {}
 	for id in ids:
@@ -259,6 +261,12 @@ func picked(ids: PackedInt32Array, toward: Vector2, impacts := {}, into_intake :
 		if into_intake:
 			var origin: Vector3 = impacts.get(id, Vector3(point.x, height + (id % 7) * 0.001, point.y))
 			append_intake(id, origin)
+			if cluster.has(id):
+				var seed: Vector2 = field.points[cluster[0]]
+				var lead := Vector3(seed.x,FLOOR_HEIGHT+field.heights[cluster[0]]+0.19,seed.y)
+				flies.back().cluster = lead.lerp(origin,0.13)
+				flies.back().duration = 0.36+cluster.find(id)*0.008
+				flies.back().lane *= 0.24
 		else:
 			var origin: Vector3 = impacts.get(id, Vector3(point.x, height, point.y))
 			flies.append({"id": id, "origin": Vector2(origin.x, origin.z), "target": toward, "time": 0.0,
@@ -396,6 +404,8 @@ func intake_pose(fly: Dictionary, socket: Transform3D) -> Transform3D:
 	var lane: float = fly.lane
 	var lift := lerpf(0.12, 0.61, smoothstep(0.25, 2.75, origin.distance_to(socket.origin)))
 	var kickoff := origin + Vector3.UP * lift + socket.basis.x * lane * 0.34
+	if fly.has("cluster"):
+		kickoff = fly.cluster+Vector3.UP*lift
 	var mouth := socket * Vector3(lane * 0.13, 0.0, 0.0)
 	var approach := socket * Vector3(lane * 0.51, -0.09, -0.34)
 	var position := origin.bezier_interpolate(kickoff, approach, mouth, ease(t, 1.33))

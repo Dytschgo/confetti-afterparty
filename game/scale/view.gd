@@ -5,6 +5,8 @@ extends RefCounted
 ## A 2×2 of those chunks is one draw. Past where a dropped shoulder is
 ## under a pixel, that draw uses a coarser rim mesh created up front.
 const Field = preload("res://game/scale/field.gd")
+const Finish = Field.Finish
+const MaterialPull = preload("res://game/scale/material_pull.gd")
 const Surface = preload("res://game/campaign/room_surface.gd")
 const Paper = preload("res://game/buried/packed_pile_view.gd")
 const RIDGE = preload("res://game/scale/ridge.gdshader")
@@ -84,6 +86,9 @@ var refreshed := 0
 var audit_uploads := false
 var _audit: Dictionary = {}
 var ground_material: ShaderMaterial
+var _finish_clock := 0.0
+var _last_tug := Vector4.ZERO
+var _last_rush := 0.0
 var _contact := PackedByteArray()
 var _contact_texture: ImageTexture
 var _mesh: ArrayMesh
@@ -281,6 +286,13 @@ func _upload_contact() -> void:
 	else:
 		_contact_texture.update(image)
 
+func set_luck(level: int) -> void:
+	if not ground_material or not field.gold_foil:
+		return
+	ground_material.set_shader_parameter("foil_luck",level)
+	var air := _flight_mesh.surface_get_material(0) as ShaderMaterial
+	air.set_shader_parameter("foil_luck",level)
+
 func _material(flight: bool) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = RIDGE
@@ -363,6 +375,7 @@ func _pack_chunk(chunk: int) -> Array:
 	var rise := field.rise
 	var step := stride
 	var dyes := _accents
+	var finishes := field.finishes.tags if field.finishes else PackedByteArray()
 	var exposed := field.access.exposed if field.access else PackedByteArray()
 	var pitch := PACKET*step
 	var interior := x0 > 0 and z0 > 0 and x0+SIDE < field.cols and z0+SIDE < field.rows
@@ -409,6 +422,13 @@ func _pack_chunk(chunk: int) -> Array:
 				# The high six bits carry the column's accent and mixing ratio.
 				# The low four still encode the number of occupied packet slots.
 				data[at+15] = (dyes[c] << 4) | span
+				if layer==0 and not finishes.is_empty() and finishes[c]:
+					# Negative z marks a treated surface. The original shade
+					# is 70..124, so the offset fits in six bits. All four
+					# attributes stay exact even in a half-float renderer.
+					var code := finishes[c]-1
+					data[at+14] = -(((shade-64)<<3) | (id>>24) | ((code&3)<<9))
+					data[at+15] += (code>>2)<<10
 				packets += 1
 				scraps += span
 	return [data,packets,scraps]
@@ -633,7 +653,7 @@ func _refresh_chunks() -> void:
 			_rebuild(chunk)
 	_flush_groups()
 
-func apply_pull(burst := false, near_charge := false, vortex := false, harvest := false, aurora := false, bellows := 0.0, tide := -1.0) -> void:
+func apply_pull(burst := false, near_charge := false, vortex := false, harvest := false, aurora := false, bellows := 0.0, tide := -1.0, finish := Finish.PLAIN) -> void:
 	if _generation == field.pulse:
 		return
 	var ranges := field.taken
@@ -705,6 +725,18 @@ func apply_pull(burst := false, near_charge := false, vortex := false, harvest :
 			var id: int = item[0]
 			item[8] = (i-first_new)%3 * TAU/3.0 + (field.pulse%12)*TAU/12.0 + (id%11)*0.018
 			item.append(0.34 if low else 0.54)
+	elif finish!=Finish.PLAIN:
+		# Keep the tag above the packet while the flight is in CPU memory.
+		# Its path and colour survive the next pulse and a change of nozzle.
+		for i in range(first_new,_flights.size()):
+			var item := _flights[i]
+			item[4] = int(item[4]) | (finish<<10)
+			if Finish.stuck(finish):
+				var origin: Vector3 = item[1]
+				var side: Vector3 = item[6]
+				var delay := clampf((origin-field.last_hit).dot(side)*0.15+0.5,0,1)
+				item[10] = delay*0.18
+				item[3] = 0.27+0.08*delay
 
 # Cache the three axes of the current once per launch. Neighbouring
 # pairs trail one another around the lip of a rolling wave.
@@ -870,6 +902,8 @@ func _launch_flights(ranges: PackedInt32Array, reserve := false, burst := false)
 		var id := ranges[i+1]+ranges[i+2]-1
 		var y := (id+1-field.first[c])*field.rise
 		var origin := _takeoff(id,p,y)
+		if field.finishes and field.finishes.loft_time>0.0:
+			origin.y += field.finishes.lift(field.finishes.tags[c],id,field.seed_value,p)
 		if (origin-field.last_eye).dot(axis) < 0.40 and groups > 1:
 			continue
 		# Keep a common helix within each strand. A small per-ID lag breaks
@@ -1003,6 +1037,25 @@ static func flight_position(item: Array, nozzle: Vector3, t: float, area: Surfac
 		axis.y += opening*sin(PI*u)*0.56
 	var curl := (side*cos(angle) + up*sin(angle))*radius
 	var lift := (up*0.22 + Vector3.UP*(0.23+lag))*sin(PI*u)
+	var kind := int(item[4])>>10
+	if kind:
+		var arc := sin(PI*u)
+		if kind==Finish.DAMP or kind==Finish.TIDE:
+			# A travelling fold, then a narrow sheet under tension.
+			axis = origin.lerp(aim,smoothstep(0.20,0.84,u))
+			curl = side*arc*(lag-0.09)*1.6
+			lift = Vector3.UP*arc*(0.34+0.38*sin(3.0*u+lag*5.0))
+		elif kind==Finish.FROST:
+			lift += (origin-aim).normalized()*0.28*sin(PI*sqrt(u))
+		elif kind==Finish.HEAT:
+			lift += Vector3.UP*0.62*arc
+		elif kind==Finish.ORBIT:
+			curl *= 1.65
+			lift += Vector3.UP*0.23*arc
+		elif kind==Finish.DRAFT:
+			curl = Vector3.BACK*0.53*arc*signf(aim.z-nozzle.z)
+		elif kind==Finish.ARC:
+			curl *= 0.34
 	var at := axis + (curl+lift)*reach
 	var ceiling: float = item[12] if item.size()>12 else 4.25
 	at = _corridor(at,origin,ceiling,area)
@@ -1137,7 +1190,33 @@ static func flight_data(item: Array) -> Color:
 		high |= (3+roundi((item[16]-0.2)*20.0))<<3
 	elif item.size()==TIDE_FIELDS:
 		high |= (20+roundi(item[16]*16.0))<<3
-	return Color((id&4095)-2048,((id>>12)&4095)-2048,high,item[4])
+	var packet := int(item[4])
+	if packet>=1024:
+		var code := (packet>>10)-1
+		high = -(high | 8 | ((code&3)<<9))
+		packet = (packet&1023) | ((code>>2)<<10)
+	return Color((id&4095)-2048,((id>>12)&4095)-2048,high,packet)
+
+func animate_finishes(delta: float, pull: MaterialPull, calm: bool) -> void:
+	if not calm:
+		_finish_clock = fposmod(_finish_clock+delta,TAU*10.0)
+		ground_material.set_shader_parameter("finish_clock",_finish_clock)
+	elif _finish_clock!=0.0:
+		_finish_clock = 0.0
+		ground_material.set_shader_parameter("finish_clock",0.0)
+	if field.finishes.family in [Finish.ORBIT,Finish.HEAT,Finish.PRISM]:
+		field.finishes.loft_time = _finish_clock
+		field.finishes.updraft = minf(pull.rush,1.0)
+	var tug := Vector4.ZERO
+	if pull.straining or (pull.flash>0.0 and pull.released):
+		tug = Vector4(pull.origin.x,pull.origin.z,pull.radius,0.15+pull.pressure()*0.85 if pull.straining else -pull.flash*3.0)
+	if tug!=_last_tug:
+		ground_material.set_shader_parameter("tug",tug)
+		_last_tug = tug
+	var rush := minf(pull.rush,1.0)
+	if rush!=_last_rush:
+		ground_material.set_shader_parameter("rush",rush)
+		_last_rush = rush
 
 func animate(delta: float, nozzle: Vector3) -> void:
 	_update_detail(nozzle)

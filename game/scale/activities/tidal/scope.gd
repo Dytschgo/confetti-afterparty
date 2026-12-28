@@ -10,6 +10,7 @@ const PHOTOS := preload("res://assets/scale/tidal-photos.png")
 const Whales = preload("res://game/scale/activities/tidal/whale_gallery.gd")
 const Wreck = preload("res://game/scale/activities/tidal/sunken_grand.gd")
 const Metal = preload("res://ui/ui_theme.gd")
+const Pictures := preload("res://ui/shows/tidal.gd")
 
 const BRASS := Color("e6c06a")
 const SEA := Color("6fe0ff")
@@ -27,11 +28,10 @@ const OBJECTIVES: Array[String] = [
 	"Recover the front desk bell and bring it to the dock",
 ]
 const CONTROLS: Array[String] = [
-	"Scroll / Q E  Zoom   ·   Click / Space  Snap   ·   WASD / Right drag  Pan",
+	"Mouse / WASD  Pan   ·   Scroll / Q / E  Zoom   ·   Click / Space  Snap",
 	"A / D  Slide   ·   Q / E  Aim   ·   Click / Space  Hold to spray   ·   F  Reset shot",
 	"W / S  Thrust   ·   A / D  Turn   ·   Click / Space  Claw",
 ]
-## Top-right retry wording per site (R restarts every site).
 const WIN_LINES: Array[String] = [
 	"All 4 creatures photographed!",
 	"Every shell holds its pearl!",
@@ -54,8 +54,20 @@ var _view := {}
 func setup(model, again: bool) -> void:
 	_game = model
 	_replay = again
+	_deco_still = model.reduced
+	add_to_group(Controls.PROMPTS)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if model.site == Trials.Site.WHALES and is_inside_tree():
+		# The 44 px badge stays fixed at large text. Use the strip between
+		# it and the finder for up to three full-size lines of speech.
+		var top := int(DECO_SAFE) + 44 + 16
+		get_tree().call_group(&"shift_subtitles", &"fit_above_playfield", get_viewport(), top)
+	refresh()
+
+
+func controls_changed() -> void:
+	_status = ""
 	refresh()
 
 
@@ -126,11 +138,16 @@ func refresh() -> void:
 	elif g.won:
 		_accent = MINT
 		reading = _result if not _result.is_empty() else (("Replay complete   ·   " + WIN_LINES[site]) if _replay else WIN_LINES[site])
-		_action = "E / Enter  Return to the Observatory"
+		_action = "E / Enter  Return"
 	if _status != reading:
 		_status = reading
 		var mode := "Replay. " if _replay else ""
-		accessibility_name = "%s%s. %s. %s. %s. %s. %sEscape to exit." % [mode, Trials.NAMES[site], OBJECTIVES[site], _detail, _status, _action, "" if g.won else "R to restart. "]
+		var goal := "" if g.won or g.failed else OBJECTIVES[site] + ". "
+		var spoken := Controls.say(_status)
+		if site == Trials.Site.WHALES and not Controls.pad_active and Controls.token("Click") != "Click":
+			spoken = spoken.replace("then click", "then press " + Controls.token("Click"))
+		var instructions := deco_instructions(_action, deco_menu(g.won, g.failed))
+		accessibility_name = "%s%s. %s%s. %s. %s" % [mode, Trials.NAMES[site], goal, _detail, spoken.trim_suffix("!"), instructions]
 	queue_redraw()
 
 
@@ -172,17 +189,74 @@ func _draw() -> void:
 		Trials.Site.WRECK:
 			_draw_chart(g)
 	var badge := deco_badge(site, Trials.NAMES[site].to_upper(), BRASS, _replay, LILAC)
-	var exits := deco_exits("Esc  Leave" if g.won else "R  Retry   ·   Esc  Leave", _accent)
+	var exits := deco_exits(deco_menu(g.won, g.failed), BRASS)
 	var fill: float = g.progress()
-	deco_header(badge.end.x, exits.position.x, OBJECTIVES[site], g.goal, fill, MINT if g.won else BRASS,
-		_detail, MINT if g.won else PEARL, BRASS, SLOT)
+	var extras := []
+	var done: int = g.score
+	match site:
+		Trials.Site.WHALES:
+			extras = [["icon", "camera", PEARL, 20.0], ["text", str(g.film), CORAL if g.film < 3 else PEARL]]
+		Trials.Site.WRECK:
+			done = roundi(fill * g.goal)
+			extras = [["pips", g.hull, Wreck.HULL, Color("ffd24a"), "heart"]]
+	deco_progress(badge.end.x, exits.position.x, ["camera", "shell", "bell"][site], mini(done, g.goal), g.goal, fill,
+		MINT if g.won else BRASS, BRASS, DECO_OPEN, extras)
 	var strip := deco_controls(_action, _accent)
-	deco_status(_status, _accent, strip.position.y)
+	if g.won:
+		deco_won(_result, strip.position.y)
+	elif g.failed:
+		deco_cue([["icon", "cross", CORAL, 26.0]], CORAL, strip.position.y)
+	else:
+		_cue(g, strip.position.y)
+
+
+## The next step, without words.
+func _cue(g, above: float) -> void:
+	var said: String = g.feedback if g.feedback_left > 0.0 else ""
+	match g.site:
+		Trials.Site.WHALES:
+			var verdict := 0
+			if " photographed" in said:
+				verdict = 1
+			elif said.begins_with("Empty") or "have this one" in said:
+				verdict = -1
+			var stars: int = _view["stars"] if _view["subject"] >= 0 else 0
+			var ready: bool = stars >= 2 and g.steady()
+			var snap := ["mouse", 1, ready] if Controls.token("Click") == "Click" else ["key", "Click", ready]
+			var parts := [["mouse", 0, false], ["icon", "arrow", Color(PEARL, 0.7), 20.0], ["pips", stars, 3, MINT if stars == 3 else BRASS, "star"],
+				["icon", "arrow", Color(PEARL, 0.7), 20.0], snap]
+			deco_cue(parts, MINT if ready else BRASS, above, maxf(260.0, deco_parts_w(parts) + 36.0), verdict)
+		Trials.Site.PEARL:
+			var verdict := 1 if g.in_shell else 0
+			var open: bool = g.shell_open() >= 0.6
+			# Under the pearl, up with it, over the edge of its shelf.
+			var way: Array = [["key", "E", not g.spraying], ["key", "D", not g.spraying], ["key", "Space", g.spraying]]
+			if g.level == 1:
+				way = [["key", "Space", not g.spraying], ["key", "D", g.spraying], ["key", "Q", g.spraying]]
+			elif g.level == 2:
+				way = [["key", "Space", not g.spraying], ["key", "A", g.spraying]]
+			way.append(["icon", "shell", MINT if open else CORAL, 26.0])
+			deco_cue(way, MINT if open else CORAL, above, maxf(260.0, deco_parts_w(way) + 36.0), verdict)
+		Trials.Site.WRECK:
+			var verdict := 0
+			if "Hull" in said:
+				verdict = -1
+			elif said.begins_with("Brass room key") or said.begins_with("All keys"):
+				verdict = 1
+			for i in g.jelly_count():
+				if g.sub.distance_to(g.jelly_pos(i)) < 3.6 and verdict == 0:
+					deco_cue([["icon", "warning", LILAC, 28.0], ["draw", 40.0, func(at: Vector2) -> void: Pictures.jelly(self, at, 0.0)]], LILAC, above, 260.0)
+					return
+			var step := 2 if g.carrying else (1 if g.gate_open else 0)
+			var dim := Color(PEARL, 0.25)
+			deco_cue([["pips", g.keys_found(), 3, BRASS, "key"], ["icon", "arrow", PEARL if step == 1 else dim, 18.0],
+				["icon", "bell", BRASS if step == 1 else dim, 26.0], ["icon", "arrow", PEARL if step == 2 else dim, 18.0],
+				["icon", "ring", MINT if step == 2 else dim, 26.0]], [BRASS, BRASS, MINT][step], above, 260.0, verdict)
 
 
 func _draw_viewfinder(g) -> void:
 	# Clear of the captions under the name plate and of the photo list.
-	var r := Rect2(size * Vector2(0.25, 0.28), size * Vector2(0.5, 0.52))
+	var r := viewfinder_rect()
 	var stars: int = _view.get("stars", 0)
 	var tone := MINT if stars >= 3 else (BRASS if stars == 2 else Color(PEARL, 0.75))
 	var arm := 34.0
@@ -238,23 +312,20 @@ func _draw_viewfinder(g) -> void:
 	draw_line(Vector2(zx - 5.0, ztop + zh + 14.0), Vector2(zx + 5.0, ztop + zh + 14.0), PEARL, 2.0)
 	deco_text(zx, ztop + zh + 42.0, "x%.1f" % g.zoom_ratio(), _readout_font, 13, BRASS, 40.0, 9, 3)
 	# Field journal checklist on the left.
-	var jx := safe.position.x + 4.0
-	var jy := size.y * 0.32
-	_plate(Vector2(jx + 82.0, jy + 52.0), 170.0, 128.0, BRASS)
-	_left(Vector2(jx + 10.0, jy + 6.0), "PHOTOS", _caption_font, 13, BRASS)
+	var journal := checklist_rect()
+	var jx := journal.position.x + 3.0
+	var jy := journal.position.y + 12.0
+	deco_plate(journal, BRASS, INK)
+	Glyph.paint(self, "camera", Rect2(jx + 11.0, jy - 8.0, 18.0, 18.0), BRASS)
 	for i in Whales.SUBJECTS.size():
 		var got: bool = g.captured[i]
 		var row_y := jy + 30.0 + float(i) * 24.0
 		draw_rect(Rect2(Vector2(jx + 12.0, row_y - 12.0), Vector2(14.0, 14.0)), MINT if got else SLOT)
 		_left(Vector2(jx + 34.0, row_y), Whales.SUBJECTS[i], _caption_font, 15, MINT if got else PEARL)
-	# Film counter and the last print.
-	var film: int = g.film
-	for k in Whales.FILM:
-		var fr := Rect2(Vector2(jx + 12.0 + float(k) * 15.0, jy + 132.0), Vector2(11.0, 15.0))
-		draw_rect(fr, BRASS if k < film else SLOT)
+	# The last print.
 	var last: Dictionary = g.last_photo
 	if not last.is_empty():
-		var card := Rect2(Vector2(jx + 12.0, jy + 160.0), Vector2(140.0, 78.0))
+		var card := Rect2(Vector2(jx + 12.0, jy + 136.0), Vector2(140.0, 78.0))
 		draw_rect(card.grow(2.0), INK)
 		draw_rect(card, PEARL)
 		var who: int = last["subject"]
@@ -274,17 +345,21 @@ func _draw_viewfinder(g) -> void:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(1.0, 1.0, 1.0, clampf(flash / 0.35, 0.0, 1.0) * strength))
 
 
+func viewfinder_rect() -> Rect2:
+	return Rect2(size * Vector2(0.25, 0.28), size * Vector2(0.5, 0.52))
+
+
+func checklist_rect() -> Rect2:
+	return Rect2(deco_safe().position.x + 1.0, size.y * 0.32 - 12.0, 170.0, 128.0)
+
+
 func _draw_pearl(g) -> void:
 	# Shell breathing dial and pressure column on the right edge.
 	var cx := deco_safe().end.x - 52.0
 	var cy := size.y * 0.42
 	_plate(Vector2(cx, cy + 40.0), 104.0, 210.0, BRASS)
 	var open: float = g.shell_open()
-	_line(Vector2(cx, cy - 46.0), "SHELL", _caption_font, 13, BRASS)
-	draw_arc(Vector2(cx, cy - 6.0), 24.0, PI, TAU, 24, SLOT, 6.0, true)
-	draw_arc(Vector2(cx, cy - 6.0), 24.0, PI, PI + PI * open, 24, MINT if open >= 0.6 else CORAL, 6.0, true)
-	_line(Vector2(cx, cy + 16.0), "OPEN" if open >= 0.6 else "SHUT", _caption_font, 13, MINT if open >= 0.6 else CORAL)
-	_line(Vector2(cx, cy + 46.0), "JET", _caption_font, 13, BRASS)
+	Pictures._shell(self, Vector2(cx, cy - 12.0), open)
 	var col := Rect2(Vector2(cx - 9.0, cy + 54.0), Vector2(18.0, 76.0))
 	draw_rect(col, SLOT)
 	var p: float = g.pressure
@@ -303,8 +378,7 @@ func _draw_chart(g) -> void:
 	var h := float(rows) * cell
 	var safe := deco_safe()
 	var origin := Vector2(safe.end.x - w - 9.0, safe.position.y + 67.0)
-	_plate(origin + Vector2(w * 0.5, h * 0.5 + 12.0), w + 18.0, h + 52.0, BRASS)
-	_left(origin + Vector2(0.0, -2.0), "CHART", _caption_font, 12, BRASS)
+	_plate(origin + Vector2(w * 0.5, h * 0.5 + 6.0), w + 18.0, h + 20.0, BRASS)
 	for r in rows:
 		var line: String = Wreck.MAP[r]
 		for c in cols:
@@ -328,7 +402,3 @@ func _draw_chart(g) -> void:
 	var sub_at: Vector2 = to_chart.call(g.sub)
 	var fwd: Vector2 = g.forward()
 	draw_colored_polygon(PackedVector2Array([sub_at + fwd * 5.0, sub_at + Vector2(-fwd.y, fwd.x) * 3.0 - fwd * 3.0, sub_at - Vector2(-fwd.y, fwd.x) * 3.0 - fwd * 3.0]), Color("ffd24a"))
-	# Hull plates under the chart.
-	var hull: int = g.hull
-	for k in Wreck.HULL:
-		draw_rect(Rect2(origin + Vector2(float(k) * 22.0, h + 22.0), Vector2(18.0, 10.0)), Color("ffd24a") if k < hull else CORAL.darkened(0.5))

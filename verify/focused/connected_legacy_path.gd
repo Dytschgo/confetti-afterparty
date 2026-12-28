@@ -31,7 +31,7 @@ func _check_path() -> void:
 		print("Optional archived C06 route skipped (no inputs/8)")
 	if current_scene:
 		current_scene.queue_free()
-	await create_timer(0.35).timeout
+	await Fixture.drain_audio(self, 0.35)
 	t.finish(self)
 
 func _skipped(base: String) -> bool:

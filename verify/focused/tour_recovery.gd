@@ -2,6 +2,7 @@ extends SceneTree
 const Fixture = preload("res://verify/focused/fixture.gd")
 const Game = preload("res://game/scale/grand_tour.gd")
 const Tour = preload("res://game/scale/tour.gd")
+const Replay = preload("res://verify/focused/tour_scenes.gd")
 class Probe extends Game:
 	var writes := {}
 	func _set_brush(material: ShaderMaterial, brush: Vector4) -> void:
@@ -23,6 +24,10 @@ func _run() -> void:
 	if base.is_empty() or DirAccess.dir_exists_absolute(path) or DirAccess.make_dir_recursive_absolute(path) != OK:
 		quit(2)
 		return
+	t.check(not Replay.can_record_in(""), "missing --out cannot start a replay in the project")
+	t.check(not Replay.can_record_in("."), "a relative output cannot redirect replay saves")
+	t.check(not Replay.can_record_in(ProjectSettings.globalize_path("res://verify/..")), "the project root cannot hold replay saves")
+	t.check(Replay.can_record_in(path), "an isolated output folder accepts a replay")
 	var g := Probe.new()
 	g.automated = true
 	g.origin_path = path

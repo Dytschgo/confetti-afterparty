@@ -1,7 +1,7 @@
 extends RefCounted
 ## What the defeat card says about the last blow: its name, how he winds it up,
-## and the answer. During the fight the screen gives nothing away; afterwards it
-## teaches. Every answer is measured by verify/focused/boss_answers.gd and held
+## and the answer. The clock marks the release during the fight. The card
+## explains it afterwards. Answers are measured by boss_answers.gd and held
 ## to it by boss_lessons.gd. Left and right are the player's, facing him.
 
 const Controls = preload("res://game/controls.gd")
@@ -9,12 +9,12 @@ const Controls = preload("res://game/controls.gd")
 ## Blow: [name, what he does first, what helps, the answer as boss_answers.gd names it].
 const BLOWS := {
 	&"cleave": ["the wide cut", "His sword swings far out to the side.", "Roll in, through the blade, as it comes round.", "roll in"],
-	&"backhand": ["the backhand", "It follows right behind another cut.", "Keep breath for a second roll, in toward him.", "roll in"],
+	&"backhand": ["the backhand", "He draws the sword behind his shoulder.", "Roll in as the blade comes forward.", "roll in"],
 	&"overhead": ["the overhead chop", "His sword goes high over his head.", "Roll to the side as it falls.", "roll left"],
 	&"thrust": ["the thrust", "He draws back with the point toward you.", "Roll to the side as he lunges.", "roll right"],
 	&"spin": ["the spin", "He winds up low, then turns all the way round.", "Stay far off, or roll to your left as he turns.", "roll left"],
 	&"leap": ["the leap", "He crouches deep, then jumps at you.", "Roll to the side as he comes down.", "roll left"],
-	&"claw": ["the claw", "His empty hand draws back. It is quick.", "Roll away from it at once.", "roll back"],
+	&"claw": ["the claw", "His empty hand draws back.", "Roll away when the glove comes forward.", "roll back"],
 	&"retreat": ["the parting cut", "He ducks low, then cuts as he springs away.", "Let him go. Roll first, then follow.", "roll back"],
 	&"dash": ["the winged charge", "His wings open and the point aims at you.", "Roll to your right as he takes off.", "roll right"],
 	&"crane": ["a paper crane", "A ring of cranes gathers above his head.", "Shoot or cut them down, or roll as they reach you.", ""],
@@ -48,6 +48,8 @@ static func slip(blow: Dictionary) -> String:
 
 
 static func title(blow: Dictionary) -> String:
+	if blow.get("chime", false):
+		return "The Last Chime"
 	return "Last blow: " + String(BLOWS[blow.source][0]) if BLOWS.has(blow.get("source")) else ""
 
 
@@ -57,6 +59,10 @@ static func words(blow: Dictionary, hits: Dictionary) -> String:
 	if entry.is_empty():
 		return ""
 	var said := "%s %s" % [entry[1], entry[2]]
+	if blow.get("chime", false):
+		said = "Wait through both bells. Roll sideways as the hands meet at the diamond."
+	elif blow.get("follow", false):
+		said = "Two gold ticks warn of a second strike. " + entry[2]
 	var mistake := slip(blow)
 	if not mistake.is_empty():
 		said += "\n" + mistake

@@ -73,12 +73,19 @@ func _half() -> void:
 	t.check(b._state == BossScene.FIGHT and b._phase == 2 and b.rig().is_phase_two(), "the second half begins")
 	t.check(b.press_action(&"pause") and _button(b, OFFER) != null, "the pause menu offers it too")
 	b.menu_action(&"resume")
-	b.apply_test_damage_boss(9999.0)
+	var reports: Array[Dictionary] = []
+	b.victory_reached.connect(func(summary: Dictionary) -> void: reports.append(summary.duplicate(true)))
+	b._on_boss_hit(37.0, false, Vector3.ZERO, 0.0)
+	b._on_boss_hit(9999.0, true, Vector3.ZERO, 0.0)
 	t.check(b._state == BossScene.VICTORY and b._victory_summary.half and b._victory_summary.tries == 4,
 		"a win from the second half counts, and says so")
+	t.check(reports.size() == 1 and reports[0].damage_by == {"gun": BossScene.PHASE_TWO_HP}
+		and reports[0].damage_dealt == BossScene.PHASE_TWO_HP,
+		"the victory report includes the finishing shot and excludes overkill")
 	b.menu_action(&"retry")
 	b.skip_intro()
 	t.check(not b._half and b._phase == 1, "Fight again begins at the beginning")
+	t.check(b._summary(false).damage_by.is_empty(), "a retry starts with no damage from the last fight")
 	b.queue_free()
 
 
@@ -341,5 +348,5 @@ func _run(path: String) -> void:
 	_book()
 	await _saved(path)
 	await _bought(path + "-works")
-	await create_timer(0.2).timeout
+	await Fixture.drain_audio(self, 0.2)
 	t.finish(self)

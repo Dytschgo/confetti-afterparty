@@ -110,32 +110,16 @@ var _twins := TwinsMesh.new()
 var _sun: Node3D
 var _moon: Node3D
 var _route: MultiMesh
-var _bright: StandardMaterial3D
-var _dim: StandardMaterial3D
-var _last_angle := INF
-var _last_score := -1
 var _camera := Camera3D.new()
 var _lock_marks: Array[Node3D] = []
 var _lock_glows: Array[ShaderMaterial] = []
-var _chimed := 0
 
-# The arcade handles keyboard edges. Project the pointer on the visible
-# instrument plane in camera units, even on scaled, rotated pavilion models.
-func _input(event: InputEvent) -> void:
-	if not _trial or not _camera.current or _trial.site == Trials.Lab.TWINS:
-		return
-	if event is InputEventMouseMotion:
-		var rect := get_viewport().get_visible_rect()
-		if rect.size.y <= 0.0:
-			return
-		var depth := 7.2 if _trial.site == Trials.Lab.ECLIPSE else -Glider.KEEL.z
-		var units := 2.0 * depth * tan(deg_to_rad(_camera.fov * 0.5)) / rect.size.y
-		var point: Vector2 = (event.position - rect.get_center()) * units
-		_trial.point_at(Vector2(point.x, -point.y))
-	elif event is InputEventMouseButton and event.pressed and _trial.site == Trials.Lab.ECLIPSE:
-		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			_trial.turn_outer(1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1)
-
+# KEEL is the common crystal plane. The camera's FoV never pulses during
+# a shot, keeping both the cursor and the brass sight over their target.
+func sight(pixel: Vector2) -> Vector2:
+	var rect := get_viewport().get_visible_rect()
+	var units := -2.0 * Glider.KEEL.z * tan(deg_to_rad(_camera.fov * 0.5)) / maxf(1.0, rect.size.y)
+	return (pixel - rect.get_center()) * Vector2(units, -units)
 
 func setup(trial: Trials, low: bool, reduced: bool) -> void:
 	_trial = trial
@@ -245,60 +229,61 @@ func _totality() -> void:
 		_lock_glows.append(glow(mark, Vector3.ZERO, 1.12, HONEY, 0.32, 0.0))
 
 func _present_locks() -> void:
-	if _chimed != _trial.lock_count:
-		_chimed = _trial.lock_count
-		var arcade := get_parent()
-		if arcade.has_signal("note"):
-			arcade.emit_signal("note", 3 if _trial.locked() else 2)
 	var targets := _trial.ring_targets()
 	for i in 2:
 		var at := _trial.sun + Vector2.from_angle(targets[i]) * (2.99 if i == 0 else 2.61)
 		_lock_marks[i].position = Vector3(at.x, at.y, -8.42)
-		var strength := 0.38 if _trial.active_ring == i else 0.0
+		var strength := 0.0
+		if _trial.active_ring == i:
+			strength = 1.20 if _trial.in_window() else 0.38
 		if _trial.ring_aligned(i):
 			strength = 0.72
 			if i == _trial.last_lock and not _quiet:
 				strength += _trial.lock_pulse * 1.85
 		_lock_glows[i].set_shader_parameter("gain", strength)
 
-
 func _binary() -> void:
-	_bright = paint(TURQUOISE,true)
-	_dim = paint(Color("d1d5eb"),true)
 	_route = MultiMesh.new()
 	_route.transform_format = MultiMesh.TRANSFORM_3D
+	_route.use_colors = true
 	var dot := SphereMesh.new()
-	dot.radius = 0.031
-	dot.height = 0.062
+	dot.radius = 0.029
+	dot.height = 0.058
 	dot.rings = 4
 	dot.radial_segments = 8
 	_route.mesh = dot
-	_route.instance_count = 124
+	_route.instance_count = 50 # 42 exhaust samples and eight guidance dots
 	var path := MultiMeshInstance3D.new()
 	path.name = "Trajectory"
 	path.multimesh = _route
+	var trail := StandardMaterial3D.new()
+	trail.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	trail.vertex_color_use_as_albedo = true
+	trail.vertex_color_is_srgb = true
+	path.material_override = trail
 	path.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(path)
-	_twins.setup(self,_trial)
+	_twins.setup(self, _trial)
+
+func _dot(index: int, p: Vector2, radius: float, tint: Color) -> void:
+	_route.set_instance_transform(index, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * radius), Vector3(p.x, p.y, -11)))
+	_route.set_instance_color(index, tint)
 
 func _show_path() -> void:
-	_twins.present(_trial,_watch)
-	if _trial.flight<0.0 and _last_angle==_trial.degrees and _last_score==_trial.score:
-		return
-	_last_score = _trial.score
-	_last_angle = _trial.degrees if _trial.flight<0.0 else INF
-	$Trajectory.material_override = _bright if _trial.hit else _dim
-	var points := _trial.trajectory
+	_twins.present(_trial, _watch)
 	var count := 0
-	if _trial.flight<0.0:
-		for i in range(0,points.size(),4):
-			_route.set_instance_transform(count,Transform3D(Basis.IDENTITY,Vector3(points[i].x,points[i].y,-11)))
+	var failing := _trial.retry_left > 0.0 and not _trial.hit
+	if _trial.flight >= 0.0:
+		var tint := TURQUOISE if _trial.thrust else HONEY
+		if failing:
+			tint = Color("ff635c")
+		for i in mini(42, _trial.trajectory.size()):
+			var intensity := 1.0 - float(i) / 42.0
+			_dot(count, _trial.trajectory[-1 - i], 2.45 * intensity, tint.lerp(IVORY, intensity * 0.52))
 			count += 1
-	else:
-		for i in mini(42,int(_trial.flight)+1):
-			var p := points[int(_trial.flight)-i]
-			var scale_factor := 2.6*(1.0-float(i)/42.0)
-			_route.set_instance_transform(count,Transform3D(Basis.IDENTITY.scaled(Vector3.ONE*scale_factor),Vector3(p.x,p.y,-11)))
+	if not _trial.won and _trial.retry_left <= 0.0:
+		for p in _trial.preview():
+			_dot(count, p, 0.96, IVORY)
 			count += 1
 	_route.visible_instance_count = count
 
@@ -311,7 +296,6 @@ func present(delta: float) -> void:
 			halo.set_shader_parameter("age",_watch)
 	match _trial.site:
 		Trials.Lab.ICE:
-			_camera.fov = 45.0 if _quiet else 45.0 + _trial.surge * 4.0
 			_ship.present(_trial,_quiet)
 		Trials.Lab.ECLIPSE:
 			_present_locks()

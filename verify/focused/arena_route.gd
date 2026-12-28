@@ -205,5 +205,5 @@ func _arena_route() -> void:
 				var staged := Tour.new()
 				t.check(staged.restore(arena) and staged.stage==3 and staged.removed==0 and staged.bin==0
 					and staged.saved_field.is_empty() and staged.upgrades==gear,"pristine Arena checkpoint without loading it into gameplay")
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)

@@ -11,8 +11,12 @@ const Kit = preload("res://ui/ui_theme.gd")
 const GATE_SOUND = preload("res://assets/audio/tidal/sluice.wav")
 const LID_SOUND = preload("res://assets/audio/foley/door_open.wav")
 const Choice = preload("res://game/scale/maps/tidal/pearl_choice.gd")
-const GIFTS := [["motor","pull","speed","wide","reach","bag"],["walk","sprint","empty","tips"],
-	["shock","overdrive","magnet","find"]]
+## The clam fits equipment. Belt skills and their passives are earned in the tree.
+const GIFTS := [
+	["vacuum","motor","pull","speed","wide","reach","bag"],
+	["walk","sprint","empty"],
+	["tips","luck"],
+]
 const PEARL_SOUND = preload("res://assets/audio/foley/relic_found.wav")
 ## The hull edge the gate stands in. interior.gd leaves its rail out.
 const EDGE: Array[Vector2] = [Vector2(-9.75,-8.38),Vector2(-8.50,-10.20)]
@@ -28,6 +32,24 @@ const RING := 1.92      # how far the visitor can go from the clam
 const NEAR := 0.98      # and how close
 const LIFT := 2.26
 const OPENING := 1.4
+## The hall and the reward card light the shell differently. Keep the
+## reflected window and the thin colour bands legible at both scales.
+const NACRE := """
+shader_type spatial;
+uniform vec3 orient : source_color;
+void fragment() {
+	vec3 n = normalize(NORMAL);
+	float edge = 1.0-clamp(dot(n,VIEW),0.0,1.0);
+	float band = 0.5+0.5*cos(edge*12.0+3.4*n.y+2.0*n.x);
+	vec3 film = mix(vec3(0.23,0.76,0.95),vec3(0.99,0.43,0.72),band);
+	vec3 shell = mix(orient,film,0.14+0.60*smoothstep(0.05,0.85,edge));
+	float glint = pow(max(0.0,dot(n,normalize(vec3(-0.4,0.5,0.78)))),88.0);
+	ALBEDO = shell*0.68;
+	EMISSION = shell*(0.14+0.38*edge)+vec3(1.05,1.0,0.96)*glint;
+	METALLIC = 0.22;
+	ROUGHNESS = 0.20;
+}
+"""
 var host
 var taken := false
 var openness := 0.0
@@ -68,18 +90,6 @@ func setup(tour_host, low: bool, calm: bool, claimed: bool) -> void:
 	base.position = seat
 	_lid.position = seat+Vector3.UP*0.03
 	_pearl.position = seat+Vector3(0,-0.02,0.42)
-	# Close to the lamp a pearl's own glow made it a flat white disc.
-	for part: MeshInstance3D in _pearl.find_children("*","MeshInstance3D",true,false)+([_pearl] if _pearl is MeshInstance3D else []):
-		for i in part.mesh.get_surface_count():
-			var skin := part.get_active_material(i) as BaseMaterial3D
-			if skin:
-				skin = skin.duplicate()
-				skin.emission_energy_multiplier *= 0.25
-				skin.albedo_color = skin.albedo_color*Color(0.80,0.80,0.84)
-				skin.roughness = 0.28
-				skin.rim_enabled = true
-				skin.rim = 0.5
-				part.set_surface_override_material(i,skin)
 	_pearls = [_pearl]
 	for side: float in [-1.0,1.0]:
 		var pearl := _pearl.duplicate() as Node3D
@@ -87,6 +97,14 @@ func setup(tour_host, low: bool, calm: bool, claimed: bool) -> void:
 		pearl.position = seat+Vector3(side*0.25,-0.04,0.27)
 		pearl.scale = Vector3.ONE*0.8
 		_pearls.append(pearl)
+	var nacre := Shader.new()
+	nacre.code = NACRE
+	var colours := [Color("ffe0a3"),Color("77ebe8"),Color("f5a9d9")]
+	for i in _pearls.size():
+		var skin := ShaderMaterial.new()
+		skin.shader = nacre
+		skin.set_shader_parameter("orient",colours[i])
+		(_pearls[i] as MeshInstance3D).material_override = skin
 	_glaze(model.find_child("CrossingGlass",true,false) as MeshInstance3D)
 	if not low:
 		_lamp = _light("SeaDomeLight",Vector3(0,1.35,DOME.y),4.6,1.25)
@@ -296,8 +314,8 @@ func _pose() -> void:
 	if _lamp:
 		_lamp.light_energy = lerpf(1.25,1.0,lid)
 
-## Three different gifts: something for the machine, something for the way
-## about, something for the skills. The same kit always finds the same three.
+## Offer a machine fitting, a faster trip and better earnings when possible.
+## A finished group leaves its place to another eligible piece of equipment.
 func offers() -> Array[String]:
 	var kit = host.journey.kit
 	var free: Array[String] = kit.eligible_free_upgrades()
@@ -322,7 +340,7 @@ func _award() -> void:
 		host.journey.boosts.grant(&"golden_rush")
 		host._begin_inspection()
 		host.finds.service_part(_display(),"Pearl of the Low Tide","Every fitting is already yours",
-			"The clam had nothing left to teach you. It gives you half a minute of golden suction instead.",host.volume,host._audio.speaking(),false)
+			"Half a minute of golden suction instead.",host.volume,host._audio.speaking(),false)
 		return
 	host.pages._ensure_shop()
 	host._begin_inspection()

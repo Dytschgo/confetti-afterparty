@@ -9,14 +9,20 @@ signal setting_changed(id: String, value: Variant)
 
 signal help_wanted(id: String)
 signal help_closed
+signal kit_wanted
+var has_kit := false
 
 const GOLD := Color("ffbc3b")
 const Lock = preload("res://game/factory/valley/lock.gd")
+const Controls = preload("res://game/controls.gd")
 const Options = preload("res://game/options.gd")
 const ShiftCounts = preload("res://ui/shift_counts.gd")
 const CloseButton = preload("res://ui/close_button.gd")
 const MainHud = preload("res://ui/hud.gd")
 const ThemeKit = preload("res://ui/ui_theme.gd")
+const Glow = preload("res://ui/afterglow.gd")
+const ItemTurn = preload("res://ui/item_turn.gd")
+const OFFERS := {"tonic": "res://assets/props/fight/sun_tonic.glb", "second_try": "res://assets/props/fight/second_try.glb"}
 const Strip = preload("res://ui/ability_strip.gd")
 const Card = preload("res://ui/room_card.gd")
 const CampaignShop = preload("res://ui/campaign_shop.gd")
@@ -138,10 +144,7 @@ var lock: Lock
 var dial_at := Vector2.INF
 var dial_radius := 0.0
 var shots := 0
-var blast_shots := 0 # Of these, what the coming blasts shake loose.
 var full_shots := 200
-## The two loads of game/factory/boss/boss_scene.gd that need no blade.
-const FREE_SHOTS := 36
 var arming := false
 var at_plunger := false
 var _shop_layer := CanvasLayer.new()
@@ -171,8 +174,8 @@ var cinematic := false
 ## The same pause and settings cards as the rest of the hotel.
 var menus := Menus.new()
 var settings: Dictionary = {}
-## The hall the pause menu offers to go back to.
-var hall := ""
+## The campaign, for "Where to?" in the pause menu.
+var journey: RefCounted
 
 
 func _ready() -> void:
@@ -204,7 +207,7 @@ func _build_sight() -> void:
 	panel.bag_value.add_theme_font_size_override("font_size", 14)
 	panel.cleaned_value.add_theme_font_size_override("font_size", 14)
 	panel.add_child(arrow)
-	arrow.plates = [panel.notice_panel, panel.gate_panel]
+	arrow.plates = [panel.toasts, panel.gate_panel, panel.boost_hud, panel.objective_panel]
 	for part: Array in [[_socket, panel, 5, Color("081821"), "AimSocket"], [ColorRect.new(), _socket, 3, Color.WHITE, "AimPip"]]:
 		var dot: ColorRect = part[0]
 		dot.name = part[4]
@@ -264,7 +267,7 @@ func menu(value: bool) -> void:
 	paused = value
 	panel.visible = not value and not cinematic
 	if value:
-		menus.open_works_pause("CONFETTI WORKS   ·   PAUSED", "Confetti Works", hall)
+		menus.open_works_pause("Confetti Works", journey)
 	else:
 		menus.close_menu()
 	queue_redraw()
@@ -276,12 +279,14 @@ func _menu_action(id: String, value: Variant) -> void:
 			resume_requested.emit()
 		"lobby":
 			lobby_requested.emit()
-		"title", "quit", "hall":
+		"title", "quit":
 			leave_requested.emit(id)
+		"return_away", "factory":
+			leave_requested.emit("place%d" % int(value))
 		"settings":
 			menus.open_works_settings(settings)
 		"back":
-			menus.open_works_pause("CONFETTI WORKS   ·   PAUSED", "Confetti Works", hall)
+			menus.open_works_pause("Confetti Works", journey)
 		_:
 			settings[id] = value
 			setting_changed.emit(id, value)
@@ -296,13 +301,16 @@ func refresh_belt(mounted: bool) -> void:
 	_strip._refresh()
 
 
-func open_shop(game, journey: Journey, focus_id: String) -> void:
+func open_shop(game, journey: Journey, focus_id: String, fight_kit := false) -> void:
 	close_shop()
 	if journey:
 		build_supplies(game)
 		_shop_panel = _supplies
 		_supplies.show()
-		_campaign_shop.open_shop(journey)
+		if fight_kit:
+			_campaign_shop.open_fight_kit(journey)
+		else:
+			_campaign_shop.open_shop(journey,{"foil_room":Journey.WORKS})
 	else:
 		_shop_panel = _shaded()
 		var center := CenterContainer.new()
@@ -312,7 +320,7 @@ func open_shop(game, journey: Journey, focus_id: String) -> void:
 		center.add_child(plate)
 		var rows := VBoxContainer.new()
 		plate.add_child(rows)
-		TourShop.build(game, rows, focus_id)
+		TourShop.build(game, rows)
 
 
 ## Two offers side by side. `help` holds what the player already has.
@@ -327,46 +335,56 @@ func open_help(cash: int, prices: Dictionary, help: Dictionary, trouble := "") -
 	card.theme_type_variation = "Dialog"
 	center.add_child(card)
 	var rows := VBoxContainer.new()
-	rows.add_theme_constant_override("separation", 16)
+	rows.add_theme_constant_override("separation", 22)
 	card.add_child(rows)
-	var top := HBoxContainer.new()
-	rows.add_child(top)
 	var words := VBoxContainer.new()
-	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	words.add_theme_constant_override("separation", 4)
-	top.add_child(words)
-	_word(words, "BEFORE THE FIGHT", "Eyebrow")
-	_word(words, "The Proprietor is waiting", "Heading")
+	words.add_theme_constant_override("separation", 2)
+	rows.add_child(words)
+	# The title, the purse and the ✕ share one middle line.
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 14)
+	words.add_child(top)
+	var title := _word(top, "Before the Fight", "Heading")
+	title.add_theme_font_override("font", ThemeKit.fight(700))
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var purse := _word(top, ThemeKit.money(cash), "CardCost")
 	purse.name = "Purse"
-	purse.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	purse.custom_minimum_size.y = 32
-	purse.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	purse.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var cross := CloseButton.new()
 	cross.on_metal()
 	cross.focus_mode = Control.FOCUS_NONE
-	cross.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	cross.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	cross.pressed.connect(help_closed.emit)
 	top.add_child(cross)
+	_word(words, "The Proprietor is waiting", "Muted")
 	var pair := HBoxContainer.new()
-	pair.add_theme_constant_override("separation", 18)
+	pair.add_theme_constant_override("separation", 24)
 	rows.add_child(pair)
 	var keys: Array[Button] = []
-	for offer: Array in [["tonic", "Extra Sun Tonic", "One more drink\nin the fight."], ["second_try", "Second try", "Fall once, and get up\nto fight on."]]:
+	for offer: Array in [["tonic", "Extra Sun Tonic", "One more drink in the fight"], ["second_try", "Second try", "Fall once, and get up again"]]:
 		var id: String = offer[0]
 		var price: int = prices[id]
 		var held: bool = help.get(id, false)
 		var box := VBoxContainer.new()
-		box.custom_minimum_size.x = 292
+		box.custom_minimum_size.x = 340
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		box.add_theme_constant_override("separation", 8)
+		box.add_theme_constant_override("separation", 6)
 		pair.add_child(box)
 		var sign := Control.new()
-		sign.custom_minimum_size = Vector2(292, 132)
-		sign.draw.connect(_draw_offer.bind(sign, id, held))
+		sign.custom_minimum_size = Vector2(340, 214)
+		sign.draw.connect(_draw_offer.bind(sign, held))
 		box.add_child(sign)
+		var model := ItemTurn.new()
+		model.still = calm
+		sign.add_child(model)
+		model.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		model.show_model(OFFERS[id], Vector2i(680, 428))
 		_word(box, offer[1], "CardTitle").horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_word(box, offer[2], "Body").horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var gap := Control.new()
+		gap.custom_minimum_size.y = 6
+		box.add_child(gap)
 		var key := Button.new()
 		key.name = "Buy_" + id
 		key.custom_minimum_size.y = 52
@@ -391,10 +409,23 @@ func open_help(cash: int, prices: Dictionary, help: Dictionary, trouble := "") -
 		var line := _word(rows, trouble, "Body")
 		line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		line.add_theme_color_override("font_color", ThemeKit.AMBER)
-	rows.add_child(done)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 18)
+	rows.add_child(actions)
+	if has_kit:
+		var kit := Button.new()
+		kit.name = "OpenFightKit"
+		kit.text = "Prepare fight kit"
+		kit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		kit.pressed.connect(kit_wanted.emit)
+		actions.add_child(kit)
+		_enlarge(kit)
+		keys.append(kit)
+	done.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(done)
 	_enlarge(done)
 	keys.append(done)
-	keys[0].grab_focus()
+	Controls.focus(keys[0])
 
 
 func _enlarge(key: Button) -> void:
@@ -411,43 +442,14 @@ func _word(parent: Control, text: String, style: String) -> Label:
 	return label
 
 
-## The bottle and the sun medal of the stand, drawn flat on a dark tile.
-func _draw_offer(on: Control, id: String, held: bool) -> void:
-	var tile := StyleBoxFlat.new()
-	tile.bg_color = Color("171c1f")
-	tile.border_color = ThemeKit.TEAL_LIGHT if held else Color(ThemeKit.STEEL, 0.36)
-	tile.set_border_width_all(1)
-	tile.set_corner_radius_all(5)
-	on.draw_style_box(tile, Rect2(Vector2.ZERO, on.size))
-	var c := (on.size * 0.5).round()
-	var gold := ThemeKit.AMBER
+## A dark tile with a warm light behind the thing for sale.
+func _draw_offer(on: Control, held: bool) -> void:
+	on.draw_style_box(ThemeKit.A.glass("slot_owned" if held else "slot_empty"), Rect2(Vector2.ZERO, on.size))
+	Glow.glow(on, on.size * 0.5, 104.0, Color(ThemeKit.AMBER, 0.34))
+	var mid := on.size * 0.5
 	for i in 24:
 		var ray := Vector2.from_angle(TAU * i / 24.0)
-		on.draw_line(c + ray * 50, c + ray * (56 if i % 2 else 60), Color(gold, 0.35), 2.0, true)
-	if id == "tonic":
-		var glass := PackedVector2Array()
-		for side: float in [-1.0, 1.0]:
-			var edge := [Vector2(9, -34), Vector2(9, -20), Vector2(20, -10), Vector2(29, 6), Vector2(29, 22), Vector2(20, 36)]
-			if side > 0:
-				edge.reverse()
-			for p: Vector2 in edge:
-				glass.append(c + Vector2(p.x * side, p.y))
-		on.draw_colored_polygon(glass, Color("d8791e"))
-		on.draw_colored_polygon(PackedVector2Array([c + Vector2(-26, 4), c + Vector2(26, 4), c + Vector2(26, 21), c + Vector2(18, 33), c + Vector2(-18, 33), c + Vector2(-26, 21)]), gold)
-		glass.append(glass[0])
-		on.draw_polyline(glass, IVORY, 2.5, true)
-		on.draw_rect(Rect2(c + Vector2(-7, -44), Vector2(14, 10)), Color("9a5a35"))
-		on.draw_circle(c + Vector2(0, 18), 7, IVORY, true, -1, true)
-	else:
-		for side: float in [-1.0, 1.0]:
-			on.draw_colored_polygon(PackedVector2Array([c + Vector2(4 * side, 14), c + Vector2(20 * side, 8), c + Vector2(27 * side, 45), c + Vector2(17 * side, 38), c + Vector2(10 * side, 46)]), ThemeKit.TEAL)
-		on.draw_circle(c + Vector2(0, -7), 31, gold, true, -1, true)
-		on.draw_circle(c + Vector2(0, -7), 25, Color("d8791e"), false, 2.5, true)
-		# An arrow that comes round again.
-		on.draw_arc(c + Vector2(0, -7), 13, -PI * 0.35, PI * 1.25, 28, IVORY, 4.0, true)
-		var out := Vector2.from_angle(-PI * 0.35)
-		var end := c + Vector2(0, -7) + out * 13
-		on.draw_colored_polygon(PackedVector2Array([end + out * 7, end - out * 7, end + out.orthogonal() * 10]), IVORY)
+		on.draw_line(mid + ray * 88.0, mid + ray * (94.0 if i % 2 else 99.0), Color(ThemeKit.AMBER, 0.4), 2.0, true)
 
 
 func _shaded() -> Control:
@@ -474,7 +476,12 @@ func build_supplies(game, in_steps := false) -> void:
 	_campaign_shop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_campaign_shop.closed.connect(game._resume)
 	_campaign_shop.purchase.connect(game._buy_upgrade)
+	_campaign_shop.cue.connect(game.sound.play_ui)
 	_campaign_shop.skill_swapped.connect(game._skill_swapped)
+	_campaign_shop.kit_changed.connect(game._refresh_kit)
+	_campaign_shop.skill_trained.connect(func(_id: String) -> void:
+		if not _campaign_shop._fight_mode:
+			game._refresh_kit())
 	_campaign_shop.focused.connect(func(_id: String) -> void: game.sound.play_ui(&"ui_focus"))
 
 
@@ -536,7 +543,6 @@ func refresh(state: Dictionary, held: bool) -> void:
 	state.merge({"room": "Confetti Works", "room_index": 11, "objective": objective, "prompt": prompt})
 	panel.update(state)
 	panel.gate_panel.hide()
-	panel.pending_panel.visible = int(state.pending) > 0
 	ShiftCounts.apply(panel, int(state.cleaned), int(state.total), int(state.bag), int(state.capacity))
 	# At the detonator the load counts, not the floor: it is the last chance.
 	if at_plunger and armed == 4:
@@ -545,23 +551,8 @@ func refresh(state: Dictionary, held: bool) -> void:
 		panel.progress_pct.text = "%d%%" % (100 * mini(shots, full_shots) / full_shots)
 		panel.progress_meter.set_value(float(mini(shots, full_shots)) / full_shots)
 	panel.bag_value.accessibility_name = "%s / %s" % [ThemeKit.count(state.bag), ThemeKit.count(state.capacity)]
-	# What the paper is worth in the fight, while more can still be fetched.
-	panel.tool_label.text = load_line(shots, full_shots, blast_shots, at_plunger and armed == 4)
-	(panel.tool_label.get_parent() as CanvasItem).visible = not (at_plunger and armed == 4) or shots > FREE_SHOTS
+	(panel.tool_label.get_parent() as CanvasItem).hide()
 	_socket.visible = lock == null
-
-
-## The plate under the bag holds about 34 letters.
-static func load_line(have: int, full: int, blasts: int, leaving: bool) -> String:
-	if leaving:
-		# The gun has two loads. The rest is there, but the sword has to free it.
-		var ready := mini(have, FREE_SHOTS)
-		return "%d ready   ·   %d by blade hits" % [ready, have - ready]
-	if have >= full:
-		return "%d shots for the fight" % have
-	if blasts:
-		return "%d / %d shots   ·   %d by blasts" % [have, full, blasts]
-	return "%d / %d shots for the fight" % [have, full]
 
 
 func _text(s: String, p: Vector2, px: int, color := IVORY) -> void:

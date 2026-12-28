@@ -11,6 +11,7 @@ uniform vec4 atlas_regions[6];
 uniform bool use_atlas = true;
 uniform bool airborne = false;
 uniform bool shaped_floor = false;
+uniform int foil_luck = 0;
 uniform int stride = 1;
 uniform int salt = 0;
 uniform float spacing = 0.007;
@@ -43,6 +44,7 @@ float fresh_heat(vec2 p) {
 }
 
 #include "res://game/buried/floor_shape.gdshaderinc"
+#include "res://game/scale/paper_finish.gdshaderinc"
 
 uint mix_bits(uint x) {
 	x ^= x >> 16u;
@@ -61,8 +63,11 @@ void vertex() {
 		flight_trim = vec2(float(int(INSTANCE_CUSTOM.z) >> 3), max(abs(VERTEX.x), abs(VERTEX.z)));
 	}
 	int ordinal = airborne ? 0 : int(UV.x + 0.5);
-	int head = ((int(INSTANCE_CUSTOM.z) & 7) << 24) + ((int(INSTANCE_CUSTOM.y) + 2048) << 12) + int(INSTANCE_CUSTOM.x) + 2048;
+	int z_bits = abs(int(INSTANCE_CUSTOM.z));
+	int head = ((z_bits & 7) << 24) + ((int(INSTANCE_CUSTOM.y) + 2048) << 12) + int(INSTANCE_CUSTOM.x) + 2048;
 	int packet = int(INSTANCE_CUSTOM.w);
+	int finish = INSTANCE_CUSTOM.z<0.0 ? 1 + (z_bits >> 9) + ((packet >> 10) << 2) : 0;
+	packet &= 1023;
 	if (ordinal >= (packet & 15)) {
 		VERTEX = vec3(0.0);
 		tint = vec3(0.0);
@@ -120,10 +125,17 @@ void vertex() {
 		world_normal = (MODEL_MATRIX * vec4(pose * normalize(vec3(-fold * sign(p.x), 1.0, 0.0)), 0.0)).xyz;
 		paper_uv = clamp(p * 0.5 + 0.5, vec2(0.0), vec2(1.0));
 		float light = 0.84 + 0.16 * float((h >> 10u) & 255u) / 255.0;
-		float wash = float(int(INSTANCE_CUSTOM.z) >> 3) * 0.01;
+		float wash = float(finish==0 ? (z_bits >> 3) : 64+((z_bits >> 3) & 63))*0.01;
 		float strength = float(packet >> 7) / 16.0;
 		vec3 dye = filter_paper_dye(palette[color].rgb, palette[(packet >> 4) & 7].rgb, strength,
 			span, -(MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).z, VIEWPORT_SIZE.y * PROJECTION_MATRIX[1][1]);
+		if (finish!=0) {
+			dye = finish_fold(finish,dye,MODEL_MATRIX[3].xz,p,phase,ordinal==0 && !airborne,VERTEX);
+		}
+		// Show the equipped find rate even when a distant heap skips pieces.
+		if (foil_luck > 0 && int(h % 100u) < foil_luck) {
+			dye = mix(vec3(1.0,0.48,0.065),vec3(1.6,1.25,0.48),paper_uv.x);
+		}
 		tint = dye * light * (airborne ? 1.12 : wash);
 	}
 	paper_position = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;

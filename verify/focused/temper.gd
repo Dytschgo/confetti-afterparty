@@ -92,7 +92,6 @@ func _final_cast(path: String) -> void:
 	_tap(KEY_E)
 	var paid := g.tour.cash
 	t.check(paid==40000 and not g.tour.bin,"one full sale")
-	g.shop_repeat = true
 	_tap(KEY_B)
 	row = g.overlay.find_child("Upgrade_shock",true,false) as Button
 	if not t.check(row!=null and not row.disabled and not row.has_focus() and (row.get_node("TierPrice") as Label).text=="$12,000","priced cosmetic never steals default focus"):
@@ -100,7 +99,7 @@ func _final_cast(path: String) -> void:
 		return
 	row.grab_focus()
 	_tap(KEY_ENTER)
-	t.check(g.shopping and g.tour.tempered() and g.tour.cash==paid-Tour.TEMPER_PRICE,"one purchase from the shock row")
+	t.check(g.playing and g.tour.tempered() and g.tour.cash==paid-Tour.TEMPER_PRICE,"one purchase from the shock row")
 	var seq := g.tour.generation
 	_tap(KEY_ENTER)
 	t.check(not g.tour.fit_temper() and g.tour.cash==28000 and seq==g.tour.generation,"repeat input cannot charge twice")

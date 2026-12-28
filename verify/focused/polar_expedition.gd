@@ -103,5 +103,5 @@ func _run() -> void:
 	var g := _game(path.path_join("sunrise"),false)
 	t.check(g.polar == null,"shelf only in Aurora")
 	g.free()
-	await create_timer(0.4).timeout
+	await Fixture.drain_audio(self, 0.4)
 	t.finish(self)

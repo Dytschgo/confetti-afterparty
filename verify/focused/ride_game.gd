@@ -17,7 +17,7 @@ func _express() -> void:
 	for low in [false,true]:
 		_trip(folder.path_join("low" if low else "normal"),low)
 		await process_frame
-	await create_timer(0.3).timeout
+	await Fixture.drain_audio(self, 0.3)
 	t.finish(self)
 
 func _open_express(path: String, low: bool) -> Game:

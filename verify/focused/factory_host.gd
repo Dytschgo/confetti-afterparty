@@ -58,23 +58,43 @@ func _valley_equipment(host: Node3D) -> void:
 	kit.cash = 1000000
 	valley.player_pos = valley.Layout.SERVICE
 	valley._open_shop()
-	for id in ["vacuum", "magnet", "annihilator"]:
-		valley._buy_upgrade(id)
-		t.check(kit.level(id) == 1, "Cleanup Service sells " + id)
-	valley.hud._campaign_shop._bind(0, "magnet")
-	valley.hud._campaign_shop._bind(1, "annihilator")
+	valley._buy_upgrade("vacuum")
+	t.check(kit.level("vacuum")==1,"Cleanup Service sells the vacuum")
+	var shop = valley.hud._campaign_shop
+	var wallet := kit.cash
+	var points := model.skill_points()
+	shop.open_tree("find")
+	for id in ["find","annihilator","typhoon_drones"]:
+		shop._tree.select(id)
+		shop._tree.train_button.pressed.emit()
+		t.check(kit.level(id)==1,"Works trains "+id)
+	t.check(kit.cash==wallet and model.skill_points()==points-3,"three SP, no cash, at the Works")
+	t.check(shop.equip(1,"annihilator") and kit.belt.equipped_id(0)=="typhoon_drones" and shop.equip(0,""),
+			"swap occupied sockets, then empty Q")
 	var reopened: Journey = host._open_campaign_journey()
-	t.check(reopened != null and reopened.kit.belt.equipped_ids().slice(0, 2) == ["magnet", "annihilator"],
+	t.check(reopened != null and reopened.kit.belt.equipped_ids()==["","annihilator",""],
 		"the Valley shop checkpoints bindings before the player leaves")
-	valley._resume()
+	shop.request_close()
+	for frame in 240:
+		if not valley.shopping:
+			break
+		await process_frame
+	t.check(not valley.shopping,"return to the Works after preparing new casts")
 	var key := InputEventKey.new()
 	key.pressed = true
 	key.physical_keycode = KEY_Q
 	valley._input(key)
-	t.check(kit.belt.slot("magnet").active and not valley._shock, "Q follows Magnet after a campaign swap")
+	t.check(not valley._shock and not valley.collected_confetti,"empty Q never falls through to Shockwave")
+	var held: int = valley.bag
+	key.physical_keycode = KEY_F
+	valley._input(key)
+	t.check(valley.scan and valley.scan.visible and valley.scan.multimesh.visible_instance_count>0,
+			"F marks live paper on the Works floor")
+	t.check(valley.bag==held and valley.collected_confetti==0 and valley.banks.swept()==0,
+			"the scanner preserves all %d items from Aurora and grants no ammo"%held)
 	key.physical_keycode = KEY_C
 	valley.player_pos = valley.ARRIVAL
-	kit.count = 0
+	kit.unload()
 	valley._pitch = 0.8
 	valley._look()
 	valley._input(key)
@@ -87,12 +107,102 @@ func _valley_equipment(host: Node3D) -> void:
 	t.check(pieces > 0 and not kit.belt.ready("annihilator"), "the equipped C skill spends cooldown on a live hit")
 	t.check(valley.bag > 0 and valley.bag <= valley.tour.capacity() and pieces == valley.bag * valley.AMMO_PER_PIECE
 		and valley.banks.swept() == valley.bag, "a skill takes no more than the bag holds, and all of it is ammo: %d" % valley.bag)
-	t.check(kit.cash == balance, "nothing is paid before the station, as in the halls")
+	var foil: int = Journey.Tour.Foil.total(Journey.WORKS,valley.bag,kit.level("luck"))
+	t.check(kit.cash == balance+foil and kit.pending()>0, "only loose foil settles before unloading")
 	valley._input(key)
-	t.check(valley.collected_confetti == pieces, "a cooling skill cannot double collect")
+	t.check(valley.collected_confetti == pieces and kit.cash == balance+foil, "a cooling skill cannot double collect paper or foil")
+	_works_passives(valley,kit,target)
 	valley._pause(true)
 	t.check(not valley._skills.can_process(), "pausing also suspends live skill collectors")
 	valley._pause(false)
+	valley.player_pos = valley.Layout.STAND
+	valley._open_stand()
+	var button = valley.hud._shop_panel.find_child("OpenFightKit", true, false)
+	if not t.check(button != null, "the supplies card also reaches the fight kit"):
+		valley._resume()
+		return
+	button.pressed.emit()
+	t.check(shop._loadout_open() and shop._loadout.slots[1].id=="annihilator"
+			and valley.world._badges[1].texture == Journey.Kit.Skills.icon_texture("annihilator"),
+			"register and fight kit show the current belt")
+	var cash := kit.cash
+	points = model.skill_points()
+	shop.open_tree("annihilator")
+	shop._tree.train_button.pressed.emit()
+	shop.request_close()
+	for frame in 240:
+		if not valley.shopping:
+			break
+		await process_frame
+	reopened = host._open_campaign_journey()
+	t.check(not valley.shopping and reopened!=null and reopened.kit.level("annihilator")==2 and reopened.kit.cash==cash
+			and reopened.skill_points()==points-2 and not reopened.kit.belt.ready("annihilator"),
+			"stand training spends two SP, saves the loadout and preserves cooldown")
+
+
+# Exercise a completed ring on the live Works floor, returning the purchased
+# build and cooldowns before the next shop transaction or checkpoint.
+func _works_passives(valley, kit: Journey.Kit, target: Vector3) -> void:
+	var saved := kit.belt.snapshot()
+	var ranks := {"find":1}
+	for id in Journey.Training.ACTIVES:
+		ranks[id] = 3
+	if not t.check(kit.belt.set_build(ranks,["","annihilator",""],["",""]),"prepare all six automatic passives"):
+		return
+	valley.player_pos = Vector3(target.x,0,target.z)
+	valley._look()
+	kit.unload()
+	var paper: int = valley.banks.swept()
+	var ammo: int = valley.collected_confetti
+	var bonus: int = valley._smart_sweep(kit.power(0))
+	t.check(bonus > 0 and not kit.belt.ready("shock") and kit.count == bonus
+			and kit.count <= kit.capacity(),"dense Works piles trigger one bag-limited Shockwave")
+	t.check(valley.banks.swept()-paper == bonus and valley.collected_confetti-ammo == bonus*valley.AMMO_PER_PIECE,
+			"every passive pickup leaves the floor and grants ammo once")
+	kit.unload()
+	paper = valley.banks.swept()
+	ammo = valley.collected_confetti
+	valley._find_paper()
+	var taken := kit.count
+	t.check(taken > 0 and valley.banks.swept()-paper == taken and valley.collected_confetti-ammo == taken*valley.AMMO_PER_PIECE,
+			"Afterglow also uses real Works paper and ammunition")
+	kit.unload()
+	valley._find_paper()
+	t.check(valley.scan.visible and not kit.count and valley.banks.swept() == paper+taken,
+			"a repeated Works scan renews markers without collecting twice")
+	t.check(kit.belt.restore(saved) and saved == kit.belt.snapshot(),"restore purchased build before the stand")
+
+
+func _change_belt(host: Node3D, boss, paper: int) -> void:
+	var view: Dictionary = boss._hud_view()
+	if not t.check(view.ultra_id == "annihilator" and view.ultra_build.get("power") == 68 and view.ultra_build.get("rank") == 0,
+			"the campaign handoff converts level two into an Ultra"):
+		return
+	boss.press_action(&"pause")
+	boss.hud().press(&"kit")
+	var shop = boss.hud()._workshop
+	if not t.check(shop and shop._loadout_open(), "the campaign also opens the kit between attempts"):
+		return
+	shop.open_tree("annihilator")
+	for id in ["annihilator","typhoon_drones","typhoon_drones"]:
+		shop._tree.select(id)
+		shop._tree.train_button.pressed.emit()
+	t.check(shop.equip(0,"annihilator") and shop.equip(4,"shock"),"rebind an Ultra and the newly unlocked Shockwave")
+	shop.request_close()
+	for frame in 240:
+		if not boss.hud().fitting():
+			break
+		await process_frame
+	var saved: Journey = host._open_campaign_journey()
+	t.check(saved != null and saved.fight_paper==paper and saved.kit.level("annihilator")==3
+			and saved.kit.belt.training.get("shock")==1 and saved.kit.belt.boss_passives()==["","shock"]
+			and saved.kit.belt.equipped_id(0)=="annihilator","changing levels and both slot types preserves fight paper on disk")
+	t.check(boss._paused and boss._hud_view().passives.is_empty() and boss._hud_view().ultra_build == view.ultra_build, "the current attempt keeps its original stats")
+	boss.retry()
+	boss.skip_intro()
+	view = boss._hud_view()
+	t.check(view.ultra_build.get("power") == 76 and view.ultra_build.get("rank") == 1 and view.passives == ["shock"] and boss.get_state().reserve_ammo == paper,
+		"retry takes the saved upgrades and same ammo reserve")
 
 
 ## Settings opened in the Works are the hotel's settings, not a copy.
@@ -156,12 +266,14 @@ func _run_finale_cycle(j: Journey, label: String) -> void:
 	# Trigger deterministic 4-factory detonation and advance through sunset + blackout.
 	valley.set_physics_process(false)
 	if label == "run0":
-		_valley_equipment(host)
+		await _valley_equipment(host)
 		_valley_settings(host)
 	valley.trigger_test_detonate_all()
 	var paper: int = valley.collected_confetti
 	for _i in 420:
 		valley._physics_process(1.0 / 60.0)
+		if label == "run0" and valley.phase == "blackout":
+			await process_frame
 		if host._active != valley:
 			break
 	await process_frame
@@ -179,6 +291,8 @@ func _run_finale_cycle(j: Journey, label: String) -> void:
 		t.check(mid_journey.fight_paper == paper, label + ": and the paper for the fight: %d" % mid_journey.fight_paper)
 	boss.ai_enabled = false
 	boss.skip_intro()
+	if label == "run0":
+		await _change_belt(host,boss,paper)
 	t.check(boss.hud().banner_text().is_empty(), label + ": intro banner clears immediately on fight start")
 	# Defeat Phase 1 -> Phase 2 -> Victory cleanly.
 	boss.apply_test_damage_boss(1600.0)
@@ -255,5 +369,5 @@ func _run(save_dir: String) -> void:
 				await _run_finale_cycle(jr, "run1")
 	# The simulated victory runs faster than the Dummy audio thread.
 	# Let it release the last roar, fanfare and spoken line after host removal.
-	await create_timer(0.16).timeout
+	await Fixture.drain_audio(self, 0.16)
 	t.finish(self)

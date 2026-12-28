@@ -28,24 +28,24 @@ func _key(code: Key) -> void:
 func _layout(tag: String) -> void:
 	var issues := []
 	var bounds := Rect2(0,0,1280,720)
-	var buttons: Array[Button] = []
 	for b: Button in panel.find_children("*","Button",true,false):
-		if not b.is_visible_in_tree():
-			continue
-		for other in buttons:
-			if b.get_global_rect().intersects(other.get_global_rect()):
-				issues.append(b.name+" overlaps "+other.name)
-		buttons.append(b)
 		if not bounds.encloses(b.get_global_rect()):
 			issues.append(b.name)
-		if not b.disabled:
-			for path in [b.focus_next,b.focus_previous]:
-				if path.is_empty() or not b.get_node(path).is_visible_in_tree():
-					issues.append(b.name+" focus")
+		if b.focus_mode==Control.FOCUS_ALL and not b.get_node(b.focus_next).is_visible_in_tree():
+			issues.append(b.name+" focus")
+	if panel._donate.get_global_rect().intersects(panel._back.get_global_rect()):
+		issues.append("overlap")
 	for l: Label in panel.find_children("*","Label",true,false):
-		if l.is_visible_in_tree() and (not bounds.encloses(l.get_global_rect()) or not l.get_parent().get_global_rect().encloses(l.get_global_rect())):
+		var wide := l.get_theme_font("font").get_string_size(l.text,HORIZONTAL_ALIGNMENT_LEFT,-1,l.get_theme_font_size("font_size")).x
+		if not bounds.encloses(l.get_global_rect()) or wide>l.size.x:
 			issues.append(l.text)
-	t.check(issues.is_empty(),tag+" 720p bounds and focus "+str(issues))
+	t.check(issues.is_empty(),tag+" fits and links the focus "+str(issues))
+
+
+## Lets the bar run up and the page ask to go on.
+func _run_up() -> void:
+	for i in 40:
+		panel._process(0.05)
 
 
 func _run() -> void:
@@ -61,72 +61,50 @@ func _run() -> void:
 	k.levels.motor = 6
 	panel.open_counter(j)
 	await process_frame
-	t.check(panel._back.has_focus() and panel._sell.disabled and panel._donate.disabled,"empty bag always has exit")
+	t.check(panel._back.has_focus() and panel._donate.disabled and panel._donate.text=="Bag empty","an empty bag always has a way out")
+	_layout("empty")
 	_key(KEY_ENTER)
-	t.check(events==[["resume",null]],"leave without making a choice")
+	t.check(events==[["resume",null]],"leave without giving")
 	panel.close_counter()
 	events.clear()
-	t.check(k.deposit_hotel(18,1),"mixed hotel credit")
+	t.check(k.deposit_hotel(18,1),"hotel scraps")
 	panel.open_counter(j)
-	t.check(panel._sell.has_focus() and panel._donate.disabled and panel._sale.get_node("Price").text=="$18","hotel cargo sale only")
 	panel._donate.pressed.emit()
-	t.check(events.is_empty() and not panel._review.visible,"hotel cannot be donated")
-	t.check(k.deposit(600000),"add earned freight")
+	t.check(panel._donate.disabled and events.is_empty(),"hotel scraps are not freight")
+	t.check(k.deposit(320000),"add earned freight")
 	panel.open_counter(j)
-	_layout("mixed sale")
+	_layout("a load")
 	var wallet := k.snapshot()
-	t.check(panel._sale.get_node("Price").text=="$600,018" and panel._limit==Ship.GOAL,"real pending and remaining ship limit")
-	_key(KEY_RIGHT)
+	t.check(panel._donate.has_focus() and panel._donate.text=="Donate 320,000" and panel._figure.text=="0 / 500,000","one button names the load")
+	t.check(panel.find_children("*","Button",true,false).size()==2,"one choice and the way out")
 	_key(KEY_ENTER)
-	t.check(panel._cancel.has_focus() and not events and int(panel._amount.value)==500000,"keyboard opens review with safe default")
-	_layout("review")
-	_key(KEY_ENTER)
-	t.check(panel._sell.has_focus() and not events and k.snapshot()==wallet,"cancel returns to ordinary sale")
 	panel._donate.pressed.emit()
-	panel.back()
-	t.check(not events and panel._sell.has_focus(),"Escape during review is safe")
-	panel._donate.pressed.emit()
-	panel._amount.grab_focus()
-	_key(KEY_LEFT)
-	t.check(int(panel._amount.value)==499999,"keyboard can choose an exact amount")
-	panel._amount.value = 320000
-	_key(KEY_UP)
-	_key(KEY_ENTER)
-	panel._confirm.pressed.emit()
-	t.check(events==[["donate",320000]] and k.snapshot()==wallet and not j.donated,"single integer request, no UI mutation")
-	t.check(j.contribute(ship,320000)==320000 and k.cash==0 and k.hotel_count==18 and k.pending()==280018 and not j.ship_award,"host keeps hotel stock, pays zero for donated freight")
+	t.check(events==[["donate",320000]] and k.snapshot()==wallet and not j.donated,"a single request, and the page changes nothing itself")
+	t.check(j.contribute(ship,320000)==320000 and k.cash==0 and k.hotel_count==18 and not j.ship_award,"the host keeps hotel stock and pays nothing")
+	events.clear()
+	panel.loaded(320000)
+	t.check(panel._shown==0.0 and panel._donate.disabled,"the bar starts where it was")
+	_run_up()
+	t.check(events==[["resume",null]] and panel._figure.text=="320,000 / 500,000","it runs up to the new load, then play goes on")
 	panel.close_counter()
 	events.clear()
+	t.check(k.deposit(600000),"a larger bag")
 	panel.open_counter(j)
-	t.check(panel._limit==180000 and panel._shell.get_node("Manifest").text=="320,000 / 500,000","saved progress and bounded second load")
+	t.check(panel._limit==180000 and panel._donate.text=="Donate 180,000","never more than the ship still needs")
+	t.check(k.deposit(1),"the bag changed meanwhile")
 	panel._donate.pressed.emit()
-	t.check(k.deposit(1),"simulate changed stock")
-	panel._confirm.pressed.emit()
-	t.check(not events,"stale confirmation cannot dispatch")
+	t.check(not events,"a stale figure is not sent")
 	panel.open_counter(j)
 	panel._donate.pressed.emit()
-	panel._amount.value = 179999
-	panel._confirm.pressed.emit()
-	t.check(events==[["donate",179999]] and j.contribute(ship,179999)==179999,"leave one piece")
+	t.check(events==[["donate",180000]] and j.contribute(ship,180000)==180000 and j.ship_award and not j.contribute(ship,1),"one award at capacity")
+	panel.loaded(180000)
 	events.clear()
-	panel.open_counter(j)
-	t.check(panel._sale.get_node("Freight").text=="Up to 1 piece" and "1 piece for" in panel._donate.accessibility_name,
-		"last donation uses singular label and spoken prompt")
-	panel._donate.pressed.emit()
-	t.check("1 piece for" in panel._confirm.accessibility_name and "1 piece" in panel._amount.accessibility_name
-		and not "1 pieces" in panel._amount.accessibility_name, "one piece confirmation is singular")
-	t.check(panel._cancel.has_focus() and not panel._amount.visible and panel._review.get_node("Amount").text=="1 piece","one piece review")
-	_key(KEY_LEFT)
-	_key(KEY_ENTER)
-	t.check(events==[["donate",1]] and j.contribute(ship,1)==1 and j.ship_award and not j.contribute(ship,1),"one award at capacity")
+	panel.back()
+	t.check(events==[["resume",null]],"Escape skips the picture")
 	events.clear()
 	panel.open_counter(j)
 	_layout("complete")
-	t.check(panel._donate.disabled and panel._sell.has_focus() and panel._shell.get_node("Award").text.contains(Ship.ACHIEVEMENT),"ship complete keeps normal sales")
-	wallet = k.snapshot()
-	_key(KEY_ENTER)
-	panel._sell.pressed.emit()
-	t.check(events==[["sell",null]] and k.snapshot()==wallet and k.unload()==100019,"unpaid remainder is still for sale once")
+	t.check(panel._donate.disabled and panel._donate.text=="Ship sailed" and panel._back.has_focus() and panel._figure.text=="500,000 / 500,000","a full ship takes no more")
 	panel.close_counter()
 	t.check(not panel.visible,"closed")
 	ship.free()

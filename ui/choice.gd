@@ -67,7 +67,7 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
-	var tint := P.TEAL_LIGHT if has_focus() or is_hovered() else P.STEEL
+	var tint := P.TEAL_LIGHT if has_focus(true) or is_hovered() else P.STEEL
 	for side: float in [-1.0, 1.0]:
 		var at := Vector2(size.x * 0.5 + side * (size.x * 0.5 - ARROW * 0.5), size.y * 0.5)
 		draw_polyline(PackedVector2Array([at + Vector2(-side * 3, -6), at + Vector2(side * 3, 0), at + Vector2(-side * 3, 6)]), tint, 2.0, true)

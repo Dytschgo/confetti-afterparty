@@ -29,7 +29,7 @@ func run() -> void:
 	for clues in [true,false]:
 		_route(clues)
 		await process_frame
-	await create_timer(0.35).timeout
+	await Fixture.drain_audio(self, 0.35)
 	t.finish(self)
 
 func _write(path: String, data: Dictionary) -> void:

@@ -2,18 +2,13 @@
 
 ## How to check
 
-```
-python scripts/check_all.py --part 1/40    one part, about a minute
-python scripts/check_all.py               everything, about 40 minutes
-python scripts/check_all.py --long        four walks that take minutes, one of them the whole game in one go
-python scripts/check_all.py --only whole_game_0_3,old_saves
-```
+Run `python -B scripts/check.py full` for the [smart full test](../focused-tests.md#smart-full-test). Add `--list` to see which cases run and why.
 
-It opens no window, makes no sound, runs three tests at once and never touches the real save. It prints only what broke. A test that fails once and then passes alone is listed as UNSTEADY and does not count.
+For all ordinary and long cases, including the extra variants described below, run `python -B scripts/check_all.py --all --no-retry`. See [focused tests](../focused-tests.md) for individual cases, partitions, workers, retries and logs.
 
-A new test in `verify/focused/` is found by itself. If it needs options or the real clock, add it to `scripts/check_cases.py`. Photo tools ending in `_shots`, `_closeups`, `_bench` or `_native` are skipped; name others in `NOT_TESTS`.
+The runner discovers runnable `SceneTree` scripts directly in `verify/focused/`. In `scripts/check_cases.py`, list every helper and photo tool in `NOT_TESTS`, regardless of filename suffix. Put custom arguments in `CASES` and cases that need the real clock in `REAL_TIME`. Use `--all --list` to check discovery. An unclassified nested script or a broken base class stops the run.
 
-Before a merge, run at least: `whole_game_*`, `old_saves*`, `room_changes_*`, `watch_list_*` and the tests of the room.
+The original pre-merge checklist called for `whole_game_*`, `old_saves*`, `room_changes_*`, `watch_list_*` and the tests of the room.
 
 ## What is guarded
 
@@ -24,7 +19,7 @@ Before a merge, run at least: `whole_game_*`, `old_saves*`, `room_changes_*`, `w
 | `room_changes_*` | Ten changes between two halls. Nodes, orphans, objects, resources and memory stay level. |
 | `quit_*` | Twenty ends from each pause menu, each in its own process, all with code 0. Every fourth one goes to Main menu first and quits there. |
 | `card_*` | The moving card: the window is closed at many steps of the building, keys and Alt+Tab all the time, Quit in the first picture. The game ends by itself with code 0, and a second start finds everything in the save. |
-| `built_beside_card` | Both hotel rooms built hundreds of times on the thread beside the card. A fault between the threads closes the game here within seconds. Every sign has its size. |
+| `built_beside_card` | Alternate the two hotel rooms on a worker for 25 real seconds. Check at least 60 builds. Counter and door signs must wait for the main thread, then every sign must match the reference build. Headless runs must measure the live card's text during at least 60 worker builds. |
 | `quick_*` | There and back three times without waiting, then the window is closed at once. No half built room stays behind, nothing is lost. This also leaves halls while a worker still lines up a delivery. |
 | `delivery_saves_*` | In every hall with deliveries: saves at the start, in the middle and near the end of each one, then a power cut. Every piece is there and the rest still arrives. A hall that gets deliveries is covered by itself. |
 | `moved_*` | Parts of the whole game played with moved keys in three layouts, every menu worked with real clicks. The keys survive a restart. |
@@ -73,7 +68,7 @@ A player cannot end the engine at once: Quit and the window both wait for the ca
 
 Known and left alone:
 - A journey save that is cut in half cannot be resumed from the older one of the two files. The game says so and offers New Game. This is on purpose (`profile_records.gd`), and the game writes saves so that a cut one should not happen.
-- Without a graphics card the engine sometimes loses a mesh while a hall is built beside the card (`Parameter "m" is null`). `Parameter "material" is null` is the same: the stand-in renderer's list of materials has no lock. It never came with a graphics card. The `card`, `quick` and `built_beside_card` tests allow exactly that. Sometimes a few resources are still in use when the game ends right after the card. It passes when run again and is listed as UNSTEADY.
+- Godot 4.6.3's Dummy renderer can lose a material RID when the main thread flushes frees while a worker allocates. In `built_beside_card`, the headless card measures its title and caption while the worker builds. It draws again after the worker finishes. With `gpu_run.py` the same test draws frames throughout the build. The `card` and `quick` cases still use the ordinary room change. Engine errors fail every case, and release runs never retry.
 
 ## Proof that the tests can fail
 

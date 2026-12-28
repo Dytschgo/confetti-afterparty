@@ -64,13 +64,12 @@ func _prices(shop: Shop, j: Journey, due := 0) -> void:
 
 
 # With cash at $0 and a bag that cannot cover the dearest price, every
-# uncovered item says what the sale leaves short and the header shows the bag.
+# uncovered item says what the sale leaves short.
 func _short_prices(shop: Shop, j: Journey) -> void:
 	shop.refresh()
 	await _settle()
 	var due := j.kit.pending()
 	t.check(j.kit.cash==0 and due>0 and due<j.kit.price("motor"),tag+" bag below the dearest Motor: "+str(due))
-	_fits(shop._pending,"+"+Metal.money(due)+" in the bag")
 	await _prices(shop,j,due)
 
 func _data() -> Journey:
@@ -100,21 +99,17 @@ func _hud(j: Journey) -> void:
 	var notice := "Claim 101 sent to Express   ·   +"+Metal.money(due)
 	hud.update({"cash":CASH,"pending":due,"notice":notice})
 	hud._delta_tween.pause()
-	hud._notice_tween.pause()
 	Counts.apply(hud,99999999,100000000,j.kit.count,j.kit.capacity())
 	await _settle()
 	_fits(hud.cash_label,Metal.money(CASH))
-	_fits(hud.pending_label,"+"+Metal.money(due)+" pending")
 	_fits(hud.delta_label,"+"+Metal.money(due))
 	_apart(hud.cash_label,hud.cash_panel.find_child("CashIcon",true,false))
-	for plate in [hud.cash_panel,hud.pending_panel,hud.delta_label]:
+	for plate in [hud.cash_panel,hud.delta_label]:
 		t.check(screen.get_global_rect().encloses(plate.get_global_rect()),tag+" inside screen "+str(plate.name))
 		for center in [hud.progress_panel,hud.gate_panel,hud.notice_panel]:
 			_apart(plate,center)
-	_apart(hud.delta_label,hud.pending_panel)
-	t.check(hud.notice_label.text==notice and hud.notice_label.get_line_count()<=2
-			and hud.notice_panel.get_global_rect().encloses(hud.notice_label.get_global_rect()),
-			tag+" full sale notice "+str(hud.notice_label.get_global_rect()))
+	t.check(hud.toasts.words==notice and hud.notice_panel.said.detail.contains(Metal.money(due)) and hud.notice_panel._title.size()<=2,
+			tag+" full sale notice "+str(hud.notice_panel.said))
 	hud.free()
 
 func _counter(j: Journey) -> void:
@@ -123,14 +118,7 @@ func _counter(j: Journey) -> void:
 	j.current = 4
 	port.open_counter(j)
 	await _settle()
-	var options := port.get_node("PortShell/Options")
-	var price := options.get_node("Price") as Label
-	_fits(price,Metal.money(j.kit.pending()))
-	_fits(options.get_node("Zero"),"$0")
-	_apart(price,options.get_node("Zero"))
-	_apart(price,options.get_node("Bag"))
-	t.check(options.get_node("SalePlate").get_global_rect().encloses(price.get_global_rect()),
-			tag+" Port Mail price inside sale plate")
+	_fits(port._figure,"%s / 500,000"%Metal.count(j.donated))
 	port.free()
 
 func _menus(j: Journey) -> void:
@@ -144,7 +132,7 @@ func _menus(j: Journey) -> void:
 	await _settle()
 	var paid := menus.find_child("ReportPaid",true,false) as Label
 	_fits(paid,"+"+Metal.money(CASH))
-	_apart(paid,menus.find_child("ReportShocks",true,false))
+	_apart(paid,menus.find_child("ReportPeak",true,false))
 	_apart(paid,menus.find_child("ReportTime",true,false))
 	t.check(screen.get_global_rect().encloses(menus.find_child("CampaignCard",true,false).get_global_rect()),
 			tag+" report card on canvas")
@@ -156,11 +144,8 @@ func _shop(j: Journey) -> void:
 	shop.open_shop(j)
 	await _settle()
 	var shell := shop.get_node("SupplyShell")
-	var pending := shell.get_node("Pending") as Label
 	_fits(shell.get_node("ShopCash"),Metal.money(CASH))
-	_fits(pending,"+"+Metal.money(j.kit.pending())+" in the bag")
-	_apart(pending,shell.get_node("ShopCash"))
-	_apart(pending,shop._tabs[1])
+	_apart(shell.get_node("ShopCash"),shop._tabs[1])
 	_faultless(shop,"full wallet and bag")
 	# Motor X before paying for XI. Keep this bag inside Motor X capacity.
 	j.kit.levels.motor = 10

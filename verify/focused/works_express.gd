@@ -338,7 +338,59 @@ func _test_modes() -> void:
 		a.free()
 
 
+func _click(a: Arcade, point: Vector2, pressed: bool) -> bool:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = point
+	event.pressed = pressed
+	return a.handle(event)
+
+
+func _pointer_games() -> void:
+	var a := _open_site(Trials.Site.JUNCTION)
+	for i in 3:
+		var knob: Vector3 = a._view._junction._levers[i].to_global(Vector3.UP * 0.52)
+		var point := a._view.camera.unproject_position(knob)
+		_click(a,point,true)
+		_click(a,point,false)
+		t.check(a.game.switches[i] == 1,"click visible lever %d" % i)
+	_click(a,Vector2(5,5),true)
+	t.check(a._steam and a.game.train_phase != Trials.TrainPhase.STAGED,"click away from a lever dispatches")
+	_click(a,Vector2(5,5),false)
+	t.check(not a._steam,"release ends steam")
+	a.free()
+	a = _open_site(Trials.Site.VELVET)
+	var wins := 0
+	for move in 8:
+		var hint := a.game.velvet_hint()
+		if hint.is_empty():
+			break
+		var index: int = hint[0]
+		var from: Vector2 = a._view._velvet.trunk_center(index)
+		var delta: Vector2 = a._view._velvet.slide_axis(index,a.game.trunks[index].horiz)*hint[1]
+		var down := from + delta*0.32 if move%2 else from
+		_click(a,down,true)
+		_click(a,down if move%2 else from+delta,false)
+		t.check(a.game.moves == move+1,"tap or drag a visible suitcase %d" % move)
+		for frame in 26:
+			if a.advance(DT):
+				wins += 1
+	t.check(wins==1 and _click(a,Vector2.ZERO,true),"pointer solution wins once and exits")
+	a.free()
+	a = _open_site(Trials.Site.SUMMIT,false,true,true)
+	var center := root.get_visible_rect().get_center()
+	_click(a,center,true)
+	for frame in 2200:
+		if a.game.in_delivery_bay():
+			_click(a,center,false)
+		if a.advance(DT):
+			break
+	t.check(a.game.won,"mouse drive and release in the station")
+	a.free()
+
+
 func _run() -> void:
+	_pointer_games()
 	_test_no_auto_win()
 	_test_junction(false, false)
 	_test_junction(true, true)

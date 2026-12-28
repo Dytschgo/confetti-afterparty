@@ -3,7 +3,6 @@ extends Node3D
 ## pivots on the felt. Only Trials owns board occupancy, undo and completion.
 
 const Trials = preload("res://game/scale/activities/express/trials.gd")
-const MouseKeys = preload("res://game/scale/activities/mouse_keys.gd")
 const CABIN = preload("res://assets/props/minigames/express_velvet.glb")
 
 const CELL := 1.05
@@ -42,11 +41,34 @@ var _bumped := -1
 var _last_bump := 0.0
 
 
-## Mouse: the wheel cycles trunks (Q back, Tab forward), left click jumps to
-## the blocker (Space) and right click undoes the last slide (Z).
-func _input(event: InputEvent) -> void:
-	MouseKeys.forward(self, event, {MOUSE_BUTTON_LEFT: KEY_SPACE, MOUSE_BUTTON_RIGHT: KEY_Z,
-		MOUSE_BUTTON_WHEEL_UP: KEY_Q, MOUSE_BUTTON_WHEEL_DOWN: KEY_TAB})
+## Raycast in the moving luggage's own space. The miniature in the hall
+## and the full-size travelling carriage use different scales and rotations.
+func trunk_at(point: Vector2) -> int:
+	var camera: Camera3D = _stage.camera
+	var origin := camera.project_ray_origin(point)
+	var ray := camera.project_ray_normal(point)
+	var nearest := INF
+	var picked := -1
+	for i in _trunk_nodes.size():
+		var piece := _trunk_nodes[i] as MeshInstance3D
+		var hit: Variant = piece.get_aabb().grow(0.025).intersects_segment(piece.to_local(origin), piece.to_local(origin + ray * camera.far))
+		if hit != null:
+			var depth := origin.distance_squared_to(piece.to_global(hit))
+			if depth < nearest:
+				nearest = depth
+				picked = i
+	return picked
+
+
+func slide_axis(index: int, horizontal: bool) -> Vector2:
+	var camera: Camera3D = _stage.camera
+	var center := _trunk_nodes[index].global_position
+	var step := global_basis * (Vector3.RIGHT if horizontal else Vector3.BACK) * CELL
+	return camera.unproject_position(center + step) - camera.unproject_position(center)
+
+
+func trunk_center(index: int) -> Vector2:
+	return _stage.camera.unproject_position(_trunk_nodes[index].to_global(Vector3.UP * _heights[index]))
 
 
 func setup(stage, trial: Trials, low: bool, reduced: bool) -> void:

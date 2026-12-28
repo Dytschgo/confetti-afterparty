@@ -230,14 +230,14 @@ func _check_ultra_view(scene: BossScene) -> void:
 	t.check(Hud.prompt({"state":"intro", "attempts":2}).is_empty(), "retry skips the opening lesson")
 	for attack: StringName in Rig.MOVES:
 		t.check(Hud.prompt({"state":"fight", "attack":String(attack), "attack_stage":"telegraph"}).is_empty(), "the screen does not give away the answer to " + String(attack))
-	for hint in ["X / C GIGA ULTRA / Next", "V Gun or blade", "Ctrl / Alt Roll"]:
+	for hint in ["X / C Ultra / Next", "V Gun or blade", "Ctrl / Alt Roll"]:
 		t.check(hint in Hud.hint_text(), "pause legend includes " + hint)
 
 ## The three skills bound in the campaign are the three Ultras in the fight.
 func _check_loadout() -> void:
 	const Mgr = preload("res://game/factory/boss/boss_ultra_manager.gd")
 	var belt = preload("res://game/campaign/ability_belt.gd").new()
-	t.check(Mgr.loadout(belt) == ["annihilator"], "a belt with no Ultra still brings the Annihilator")
+	t.check(Mgr.loadout(belt).is_empty(), "an empty belt never grants an Ultra")
 	belt.set_skill_level("typhoon_drones", 1)
 	belt.set_skill_level("phantom_express", 2)
 	belt.set_skill_level("prism_ricochet", 1)
@@ -285,7 +285,7 @@ func _run() -> void:
 	t.check(camera != null and camera.current and scene.cleaner() != null and scene.cleaner().is_ancestor_of(cc),
 		"third-person camera is active and Curtain Call rides Nick's right-hand mount")
 	t.check(not cc.is_processing(), "the arena drives Curtain Call so pause freezes it")
-	t.check(scene.hud().banner_text() == "THE PROPRIETOR", "intro banner names the boss")
+	t.check(scene.hud().banner_text().to_upper() == "THE PROPRIETOR", "intro banner names the boss")
 	var mix := scene._audio
 	scene.set_audio_preferences(0.75, 1.2, 1.5, true)
 	mix.callout(&"boss_intro")
@@ -435,7 +435,7 @@ func _run() -> void:
 	scene.set_test_move(Vector2.ZERO)
 	s = scene.get_state()
 	t.check(bool(s["dodging"]) and String(s["dodge_kind"]) == "roll", "Shift dodge-rolls")
-	t.check(bool(s["invulnerable"]) and is_equal_approx(float(s["stamina"]), 78.0), "the roll grants i-frames and costs 22 stamina")
+	t.check(bool(s["invulnerable"]) and is_equal_approx(float(s["stamina"]), 80.0), "the roll grants i-frames and costs 20 stamina")
 	var hp := _hp(scene)
 	scene.apply_test_damage_player(20.0)
 	t.check(is_equal_approx(_hp(scene), hp), "i-frames block a boss hit")
@@ -444,9 +444,11 @@ func _run() -> void:
 	t.check(tumbling.global_basis.y.y < -0.8, "Nick inverts through a full shoulder roll")
 	_advance(scene, 0.06)
 	t.check(bool(scene.get_state()["invulnerable"]), "i-frames still cover the roll at 0.28 s")
+	_advance(scene, 0.09)
+	t.check(bool(scene.get_state()["invulnerable"]), "the shoulder still clears the blow at 0.37 s")
 	_advance(scene, 0.05)
 	t.check(not bool(scene.get_state()["invulnerable"]) and bool(scene.get_state()["dodging"]),
-		"the end of the roll can be punished after 0.33 s")
+		"the end of the roll can be punished after 0.42 s")
 	_advance(scene, 0.24)
 	t.check(not bool(scene.get_state()["invulnerable"]) and not bool(scene.get_state()["dodging"]), "the 0.60 s roll finishes cleanly")
 	scene.apply_test_damage_player(20.0)

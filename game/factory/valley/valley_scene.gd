@@ -10,6 +10,9 @@ const Lock = preload("res://game/factory/valley/lock.gd")
 const Card = preload("res://ui/room_card.gd")
 const Controls = preload("res://game/controls.gd")
 const Paper = preload("res://game/factory/valley/valley_paper.gd")
+const Finder = preload("res://game/campaign/paper_scan.gd")
+const Cleaning = preload("res://game/campaign/cleaning_passives.gd")
+const Flash = preload("res://game/campaign/cleaning_flash.gd")
 const SkillCast = preload("res://game/campaign/skills/skill_cast.gd")
 const ValleySkills = preload("res://game/factory/valley/valley_skills.gd")
 const Skills = preload("res://game/campaign/skill_registry.gd")
@@ -61,10 +64,11 @@ const BLACKOUT_TIME := 4.0
 ## The Sun looks up: the HUD opens its eyes here.
 const EYES_OPEN := 2.35
 const ARRIVAL := Layout.ARRIVAL
-const KEYS := [KEY_W, KEY_A, KEY_S, KEY_D, KEY_SHIFT, KEY_SPACE, KEY_E, KEY_B, KEY_V, KEY_ESCAPE, KEY_Q, KEY_C, KEY_X]
+const KEYS := [KEY_W, KEY_A, KEY_S, KEY_D, KEY_SHIFT, KEY_SPACE, KEY_E, KEY_B, KEY_V, KEY_ESCAPE, KEY_F, KEY_Q, KEY_C, KEY_X]
 
 var world: Architecture
 var banks: Paper
+var scan: Finder
 var camera := Camera3D.new()
 var hud := Hud.new()
 var audio := Sound.new()
@@ -88,7 +92,6 @@ var bag: int:
 	get:
 		return tour.bin
 var shopping := false
-var shop_repeat := false
 # TourShop consults room-specific attachments only at their original stops.
 var forge: Node
 var service: Node
@@ -130,6 +133,8 @@ var _scrap_wait := 0.0
 var _scrap_step := 0
 var _transfer_left := 0.0
 var _transfer_armed := false
+## A campaign host handles saving and the retry dialog together on close.
+var save_on_close := true
 var _save_dirty := false
 var _save_at := INF
 var _yaw := 0.0
@@ -256,6 +261,8 @@ func _ready() -> void:
 	hud.resume_requested.connect(_pause.bind(false))
 	hud.help_wanted.connect(_buy_help)
 	hud.help_closed.connect(_resume)
+	hud.kit_wanted.connect(_open_shop.bind(true))
+	hud.has_kit = _journey != null and _journey.collection
 	hud.lobby_requested.connect(_leave)
 	hud.leave_requested.connect(_leave)
 	await _build()
@@ -275,7 +282,12 @@ func _build() -> void:
 	if _heaps:
 		_heaps.wait_to_finish()
 		_heaps = null
-	collected_confetti = mini(LIMIT, maxi(collected_confetti, banks.swept() * AMMO_PER_PIECE))
+	if _returning_to_fight():
+		# The reserve already includes the first four blasts, past sweeps and
+		# loss bonuses. Old saves without a count have a full gun.
+		collected_confetti = _journey.fight_paper if _journey.fight_paper > 0 else LIMIT
+	else:
+		collected_confetti = mini(LIMIT, maxi(collected_confetti, banks.swept() * AMMO_PER_PIECE))
 	await Card.beat("heaps")
 	add_child(world)
 	world.mount_vacuum(camera)
@@ -332,9 +344,13 @@ func _vacuum_owned() -> bool:
 
 
 func _refresh_kit() -> void:
+	if banks:
+		for floor_part in banks.floors:
+			floor_part.view.set_luck(tour.kit.level("luck") if tour.kit else 0)
 	if not _journey:
 		belt.configure({"shock": tour.upgrade_level("shock"), "overdrive": 1, "magnet": 1}, tour.elite[2])
 	hud.refresh_belt(in_vehicle)
+	world.show_kit(belt if hud.has_kit else null)
 	var wide := tour.upgrade_level("wide")
 	var motor := tour.kit.level("motor") if tour.kit else tour.motor
 	var reach := tour.kit.level("reach") if tour.kit else wide
@@ -388,7 +404,7 @@ func _pause(value: bool) -> void:
 func _leave(to := "lobby") -> void:
 	if phase == "exit":
 		return
-	if not _save_campaign():
+	if not _save_campaign("Save failed. Reopen the pause menu to retry."):
 		_pause(false)
 		return
 	phase = "exit"
@@ -405,7 +421,7 @@ func _notification(what: int) -> void:
 		return
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and phase == "explore" and not _paused and hud.is_inside_tree():
 		_pause(true)
-	elif what == NOTIFICATION_WM_CLOSE_REQUEST and not Card.busy():
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST and save_on_close and not Card.busy():
 		_save_campaign()
 
 
@@ -439,6 +455,8 @@ func _input(event: InputEvent) -> void:
 			_release_lock()
 		if event.pressed:
 			match code:
+				KEY_F:
+					_find_paper()
 				KEY_Q, KEY_C, KEY_X:
 					_cast_socket(belt.equipped_id(Belt.SOCKET_KEYS.find(code)))
 				KEY_V:
@@ -447,8 +465,9 @@ func _input(event: InputEvent) -> void:
 					_interact()
 				KEY_B:
 					if phase == "explore" and not in_vehicle and (_journey or _at_station()):
-						# As in the halls, Supplies opens wherever the player stands.
-						_open_shop()
+						# The two counters in the square open on the fight kit.
+						var at_bench := _at_stand() or (armed == 4 and player_pos.distance_to(Layout.SQUARE) <= PLUNGER_RANGE)
+						_open_shop(hud.has_kit and at_bench)
 	elif not shopping and not _paused and phase == "explore":
 		if event is InputEventMouseMotion:
 			var turn := LookMotion.angles(event, _sensitivity)
@@ -469,7 +488,53 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
+func _find_paper() -> void:
+	if not belt.ring or _unloading() or _locking():
+		return
+	if not belt.skill_level("find"):
+		_message(Cleaning.FIND_LOCKED)
+		return
+	if not scan:
+		scan = Finder.new()
+		add_child(scan)
+	var part := banks._on(player_pos)
+	scan.position.y = part.up+Paper.DECK
+	if scan.scan_field(part.field,_low or _reduced,belt.find_phase(),tour.kit.level("luck")) == 0:
+		_message("No paper left on this floor")
+		return
+	if audio.campaign:
+		audio.campaign.play_ui(&"ui_focus")
+	if belt.find_phase() == 3 and _smart_sweep(0,true):
+		scan.advance(0.0)
+		_update_hud()
+
+func _passive_pulse(point: Vector3, radius: float, limit: int) -> int:
+	var taken := banks.collect_area(player_pos,point,radius,limit)
+	if taken > 0:
+		_collect(taken)
+	return taken
+
+func _smart_sweep(amount: int, finding := false) -> int:
+	if not belt.ring or _unloading() or _locking() or not _room_left() or not banks.left():
+		return 0
+	var from := player_pos+Vector3.UP*_lift
+	var held := tour.kit.pending()
+	var avoid: Array[Vector3] = []
+	var targets := banks.crests.bind(player_pos,player_pos,Cleaning.RANGE,8,avoid,Cleaning.SEPARATION)
+	var result := Cleaning.sweep(tour.kit,from,amount,_room_left(),targets,_passive_pulse,finding,
+			{"chain":_flow,"rollers":in_vehicle},_shock_radius())
+	if result.is_empty():
+		return 0
+	Flash.new().play(self,result,_low or _reduced,_skills.card,tour.kit.pending()-held,audio.campaign,tour.tempered())
+	if result.id == "shock":
+		banks.shock_ring(to_global(from),result.radius)
+	_save_at = minf(_save_at,_clock+1.0)
+	return result.taken
+
 func _cast_socket(id: String) -> void:
+	if id.is_empty():
+		_message(Cleaning.EMPTY)
+		return
 	var state := belt.slot(id)
 	var label := Skills.display_name(id)
 	if not state.level:
@@ -481,7 +546,7 @@ func _cast_socket(id: String) -> void:
 	elif id == "shock":
 		_shock = true
 	elif Skills.is_plugin(id):
-		var before := collected_confetti
+		var before := banks.swept()
 		_skills.sound = audio.campaign
 		if _room_left() == 0:
 			_message(SkillCast.BAG_FULL)
@@ -490,7 +555,7 @@ func _cast_socket(id: String) -> void:
 			_message("No paper nearby" if Skills.mechanic(id) == "swarm" else "Aim at paper")
 			return
 		belt.activate_skill(id)
-		var swept := collected_confetti - before
+		var swept := banks.swept() - before
 		_message(SkillCast.receipt(id, state.level, _skills.last) if swept else Skills.swarm_caption(id, state.level))
 		_save_dirty = true
 		_save_at = minf(_save_at, _clock + 1.0)
@@ -579,7 +644,7 @@ func _next_message() -> void:
 
 
 ## Each hint goes for good once the player has done it, or after its time.
-func _open_shop() -> void:
+func _open_shop(fight_kit := false) -> void:
 	shopping = true
 	_skills.suspend(true)
 	_clear_input()
@@ -591,7 +656,7 @@ func _open_shop() -> void:
 			_journey.seen_drive = seen
 			_save_dirty = true
 		_save_campaign()
-	hud.open_shop(self, _journey, "")
+	hud.open_shop(self, _journey, "", fight_kit)
 	# After the shop has taken its first focus, or that would cut the click off.
 	audio.cue("ui_click")
 	_update_hud()
@@ -667,6 +732,7 @@ func _shock_radius() -> float:
 
 func _skill_swapped(_socket: int, _id: String) -> void:
 	hud.refresh_belt(in_vehicle)
+	world.show_kit(belt if hud.has_kit else null)
 	_save_dirty = true
 	if not _save_campaign():
 		_resume()
@@ -699,8 +765,6 @@ func _buy_upgrade(id: String) -> void:
 			hud.refresh_shop()
 		else:
 			_resume()
-	elif shop_repeat:
-		hud.open_shop(self, null, id)
 	else:
 		_resume()
 	var fitted_vacuum := not equipped and _vacuum_owned()
@@ -715,7 +779,7 @@ func _fit_temper() -> void:
 	_buy_upgrade("temper")
 
 
-func _save_campaign() -> bool:
+func _save_campaign(failure := "Could not save your supplies. Return to Cleanup Service to retry.") -> bool:
 	if not _journey or not _save_dirty:
 		return true
 	_journey.valley_swept = maxi(_journey.valley_swept, banks.swept())
@@ -724,7 +788,7 @@ func _save_campaign() -> bool:
 		_save_at = INF
 		return true
 	_save_at = INF
-	_message(_journey.save_message("Could not save your supplies. Return to Cleanup Service to retry."), Say.URGENT)
+	_message(_journey.save_message(failure), Say.URGENT)
 	return false
 
 
@@ -833,9 +897,17 @@ func _work_lock(dt: float) -> void:
 	site.dial(_lock.needle + 0.5, _lock.hits)
 
 
-## What the fight gets: the paper taken along and what the blasts shake loose.
+func _returning_to_fight() -> bool:
+	return _journey != null and _journey.valley_cleared and not _journey.boss_defeated
+
+
+## The preview and the explosions must count the same four blasts just once.
+func _blast_reward() -> int:
+	return 0 if _returning_to_fight() else BLAST_PAPER
+
+
 func shots() -> int:
-	return (collected_confetti + BLAST_PAPER * (4 - factories_destroyed)) / SHOT
+	return (collected_confetti + _blast_reward() * (4 - factories_destroyed)) / SHOT
 
 
 func _hear_mill() -> void:
@@ -961,7 +1033,7 @@ func _alt_ready() -> bool:
 
 ## Same brush as GrandTour._brush_radius, without the hall-only attachments.
 func _brush_radius(alt: bool) -> float:
-	var radius := tour.kit.sweep_radius() if tour.kit else tour.radius()
+	var radius := tour.kit.floor_radius(banks.swept(),Paper.TOTAL) if tour.kit else tour.radius()
 	radius += mini(4, _flow / 6) * 0.10 + belt.radius_bonus()
 	if alt:
 		radius *= 1.5
@@ -977,7 +1049,7 @@ func _brush_radius(alt: bool) -> float:
 func _brush_reach(alt: bool) -> float:
 	if alt and tour.machine() == 7:
 		return tour.riptide_reach() if _jets else tour.reach() + Tour.NAUTILUS_REACH
-	return tour.reach()
+	return tour.reach()+(belt.radius_bonus() if belt.ring else 0.0)
 
 
 ## One pull of the machine the player brought, at the halls' own strength.
@@ -1034,6 +1106,12 @@ func _pull_paper(alt: bool, burst: bool) -> int:
 		got = banks.roll(to_local(world.brush.global_position), _yaw, mini(power, _room_left()), radius, burst)
 	else:
 		got = banks.pull(camera.position, -camera.basis.z, mini(power, _room_left()), radius, _brush_reach(alt), style)
+		if got == 0 and not burst and Cleaning.can_magnet(kit):
+			got = banks.pull(camera.position,-camera.basis.z,mini(power,_room_left()),
+					radius+Belt.Passives.EXTRA_REACH,_brush_reach(alt)+Belt.Passives.EXTRA_REACH,style)
+			if got > 0:
+				belt.effects.fire("magnet",belt.training)
+				audio.ability("magnet",kit.level("magnet"))
 	if burst and got > 0:
 		banks.shock_ring(to_global(banks.last_hit), radius)
 	if got > 0 and alt and not burst:
@@ -1061,7 +1139,13 @@ func _gather(dt: float, holding: bool) -> int:
 
 
 func _sweep(dt: float, steer: float) -> void:
-	belt.tick(dt, true, not in_vehicle)
+	var available := not belt.ring or (_room_left() > 0 and not _unloading() and not _locking())
+	belt.tick(dt,available,available and not in_vehicle)
+	if scan and scan.visible:
+		if scan._field == banks._on(player_pos).field:
+			scan.advance(dt)
+		else:
+			scan.clear()
 	_shock_fx = maxf(0.0, _shock_fx - dt)
 	_recharge = maxf(0.0, _recharge - dt)
 	_flow_left = maxf(0.0, _flow_left - dt)
@@ -1113,6 +1197,8 @@ func _sweep(dt: float, steer: float) -> void:
 			world.tool.pickup(camera.to_local(to_global(banks.last_hit)))
 			audio.cue("paper")
 		_collect(got)
+		if belt.ring and not _shock:
+			_smart_sweep(got)
 		if _shock:
 			var tier := tour.upgrade_level("shock")
 			_shock_fx = Belt.RECOVERY
@@ -1178,13 +1264,21 @@ func _collect(got: int) -> void:
 	var before := shots()
 	var first := collected_confetti == 0
 	collected_confetti = mini(LIMIT, collected_confetti + got * AMMO_PER_PIECE)
+	if _returning_to_fight() and _journey.fight_paper > 0:
+		_journey.fight_paper = collected_confetti
 	if first and got > 0:
 		_message("Paper is your ammo against the Proprietor", Say.HINT)
 	if before < FULL_SHOTS and shots() >= FULL_SHOTS:
 		_message("%d shots: enough for the fight. More still counts" % FULL_SHOTS, Say.RECEIPT)
 	hud.picked(got)
 	if tour.kit:
-		tour.kit.deposit(got)
+		if tour.kit.deposit(got) and _journey:
+			Tour.Foil.pickup(tour.kit,Journey.WORKS,banks.swept(),got)
+			_journey.valley_swept = maxi(_journey.valley_swept,banks.swept())
+			if _clock>=_notice_end and not in_vehicle and _room_left()>0:
+				var hint: String = _journey.fitting_notice()
+				if hint:
+					_message(hint,Say.HINT)
 		_save_dirty = true
 	else:
 		# The standalone tour's sale counter counts this paper as its own.
@@ -1265,7 +1359,11 @@ func _look() -> void:
 	camera.rotation = Vector3(_pitch, _yaw, 0)
 
 
-func _begin_chain() -> void:
+func _begin_chain() -> bool:
+	# Only the first blackout saves. On a replay, checkpoint new pickups
+	# while the player can still retry at the detonator.
+	if _returning_to_fight() and not _save_campaign("Paper not saved   ·   E  Retry detonator"):
+		return false
 	if shopping:
 		_resume()
 	_clear_input()
@@ -1283,6 +1381,7 @@ func _begin_chain() -> void:
 	phase = "chain"
 	_elapsed = 0
 	_update_hud()
+	return true
 
 
 func _blast(site: Mill) -> void:
@@ -1290,7 +1389,7 @@ func _blast(site: Mill) -> void:
 		return
 	site.explode()
 	factories_destroyed += 1
-	collected_confetti = mini(LIMIT,collected_confetti+BLAST_PAPER)
+	collected_confetti = mini(LIMIT, collected_confetti + _blast_reward())
 	world.circuits[site.index].emission_energy_multiplier = 0.0
 	audio.cue("burst_%d" % clampi(factories_destroyed - 1, 0, 3))
 	audio.paper_rain(1.9 if factories_destroyed < 4 else 2.6)
@@ -1350,7 +1449,8 @@ func trigger_test_detonate_all() -> void:
 		return
 	if _paused:
 		_pause(false)
-	_begin_chain()
+	if not _begin_chain():
+		return
 	for site in world.factories:
 		_arm(site)
 		_blast(site)
@@ -1369,6 +1469,8 @@ func _physics_process(delta: float) -> void:
 	match phase:
 		"explore":
 			_move(delta)
+			if scan and phase != "explore":
+				scan.clear()
 			_hear_mill()
 			_quiet_mills()
 			_next_message()
@@ -1411,7 +1513,6 @@ func _update_hud() -> void:
 	hud.lock = null
 	hud.arming = _dial >= 0
 	hud.shots = shots()
-	hud.blast_shots = BLAST_PAPER * (4 - factories_destroyed) / SHOT
 	hud.full_shots = FULL_SHOTS
 	if player_pos.distance_to(Layout.SQUARE) > PLUNGER_RANGE + 1.0:
 		_warned = false
@@ -1427,12 +1528,14 @@ func _update_hud() -> void:
 		else:
 			hud.prompt = "B  Supplies"
 	elif _at_stand():
-		hud.prompt = "E  Help for the fight"
+		hud.prompt = "E  Fight supplies    B  Fight kit" if hud.has_kit else "E  Help for the fight"
 	elif player_pos.distance_to(Layout.SQUARE) <= PLUNGER_RANGE:
 		hud.at_plunger = true
 		# The shots stand beside the bag.
 		hud.last_call = _warned and shots() < FULL_SHOTS
 		hud.prompt = ("E  Fight with %d shots" % shots() if hud.last_call else "E  Slam Master Detonator") if armed == 4 else "Master Detonator  ·  %d / 4 armed" % armed
+		if armed == 4 and hud.has_kit:
+			hud.prompt += "    B  Fight kit"
 	elif site and _in_reach(site):
 		if _dial >= 0:
 			hud.lock = _lock
@@ -1452,6 +1555,7 @@ func _update_hud() -> void:
 	var kit := tour.kit
 	hud.aim(world.tool.sweep_time if _vacuum_owned() else 0.0, kit.stride if kit else null)
 	hud.refresh({"cleaned": banks.swept(), "total": Paper.TOTAL, "armed": armed, "cash": cash, "bag": bag,
+		"foil_earned":tour.kit.foil_earned if tour.kit else 0,
 			"capacity": tour.capacity(), "pending": kit.pending() if kit else 0,
 			"unload_progress": _unload_progress(), "timed_unload": _unloading(),
 			"tool": "Rail Collector" if in_vehicle else (kit.title() if kit else "Lobby Vac"),

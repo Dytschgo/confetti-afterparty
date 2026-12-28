@@ -15,6 +15,7 @@ const SIDE := [6,9,10]
 const FINAL := 7
 const EXPRESS := 10
 const END := 11
+const WORKS_TOTAL := 100_000_000
 const SCHEMA := 1
 const STAGED := "express"
 const ROUTE := "aurora"

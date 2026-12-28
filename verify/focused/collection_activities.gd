@@ -7,6 +7,9 @@ const Kit = preload("res://game/campaign/supplies.gd")
 const Passage = preload("res://game/scale/service_passage.gd")
 const Host = preload("res://game/scale/activities/venue_arcade.gd")
 const Signs = preload("res://game/scale/activities/venue_signs.gd")
+const Controls = preload("res://game/controls.gd")
+const Express = preload("res://game/scale/activities/express/arcade.gd")
+const Tidal = preload("res://game/scale/activities/tidal/arcade.gd")
 var t := Fixture.new("collection-activities")
 
 func _initialize() -> void:
@@ -24,7 +27,254 @@ func _run() -> void:
 		_passage(room,true)
 	for room in [Records.OCEAN,Records.NEON]:
 		_boards(room)
+	_scope_controls()
 	t.finish(self)
+
+
+# Feed the actual window input map and relay its canonical events to a cabinet.
+class Cabinet extends Node:
+	var attempt
+	var left := false
+
+	func _input(event: InputEvent) -> void:
+		if event is InputEventKey or event is InputEventMouseButton:
+			if attempt.handle(event):
+				left = true
+
+	func tap(code: int, pad := false) -> void:
+		for down in [true, false]:
+			var event: InputEvent
+			if pad:
+				event = InputEventJoypadButton.new()
+				event.device = 12
+				event.button_index = code as JoyButton
+				event.pressed = down
+			else:
+				event = Controls.make(code, down)
+			Input.parse_input_event(event)
+			Input.flush_buffered_events()
+		attempt.advance(0.0)
+
+
+# Capture the actual picture sent to the renderer, including the case number
+# drawn by the scope. Headless Godot never calls Control._draw().
+class SuitcaseScreen extends "res://game/scale/activities/express/scope.gd":
+	var picture := []
+
+	func cue() -> Array:
+		picture.clear()
+		_cue(650.0)
+		return picture
+
+	func _case_tag(_at: Vector2, said: String, _first: bool) -> void:
+		picture.append("#" + said)
+
+	func _deco_press(_mid: Vector2, words: String, _lit: bool, _wide: float) -> void:
+		picture.append(words)
+
+	func deco_cue(parts: Array, _color: Color, _above: float, wide := 230.0, _verdict := 0, _mid := -1.0) -> Rect2:
+		if deco_parts_w(parts) > wide:
+			picture.append("overflow")
+		for part: Array in parts:
+			match part[0]:
+				"draw", "key": deco_parts([part], Vector2.ZERO)
+				"text": picture.append(part[1])
+		return Rect2()
+
+
+func _scope_controls() -> void:
+	Controls.install(self, "arcade")
+	for kind in [Express, Tidal]:
+		for site in 3:
+			var cabinet := Cabinet.new()
+			root.add_child(cabinet)
+			var attempt = kind.new()
+			cabinet.attempt = attempt
+			cabinet.add_child(attempt)
+			if kind == Express and site == 1:
+				attempt.screen.free()
+				attempt.screen = SuitcaseScreen.new()
+			attempt.setup(site, false, true, true)
+			if kind == Express and site == 1:
+				_suitcase(cabinet, attempt.screen)
+			else:
+				_scope_labels(cabinet, kind == Tidal, site)
+			cabinet.free()
+			Controls.use({})
+	Controls.scope = "rooms"
+
+
+func _suitcase(cabinet: Cabinet, screen: SuitcaseScreen) -> void:
+	var game = cabinet.attempt.game
+	Controls.use({"attack":KEY_F11, "skip":KEY_F9, "right":KEY_F8})
+	cabinet.tap(KEY_F12)
+	t.check([["F9"], "Select"] in screen.deco_parse(screen._action) and "Drag" not in screen.accessibility_name
+			and "F9" in screen.cue() and "F8" in screen.cue() and screen.Pictures.cards(1)[0][1] == "Slide them aside",
+			"without left-button pickup the tutorial, hint and strip teach keyboard sliding")
+	cabinet.tap(KEY_F9)
+	cabinet.tap(KEY_F9)
+	cabinet.tap(KEY_F8)
+	t.check(game.selected_trunk == 2 and game.moves == 1, "the advertised keys select and slide Navy Steamer")
+	cabinet.tap(Controls.RMB)
+	t.check(game.moves == 0, "a right click undoes the slide")
+	cabinet.tap(KEY_R)
+	Controls.use({})
+	cabinet.tap(KEY_D)
+	t.check("Emerald Wardrobe" in screen.accessibility_name and "Press 2" in screen.accessibility_name
+			and screen.cue() == ["2"], "the blocker and its matching key share one number")
+	cabinet.tap(JOY_BUTTON_DPAD_RIGHT, true)
+	t.check(Controls.pad_active and game.moves == 0 and game.selected_trunk == 0
+			and "Emerald Wardrobe" in screen.accessibility_name and "Press A" in screen.accessibility_name
+			and "Press 2" not in screen.accessibility_name and screen.cue() == ["#2", "A"],
+			"blocked 101 identifies the wardrobe and the actual shortcut on a pad: " + screen.accessibility_name)
+	cabinet.tap(JOY_BUTTON_A, true)
+	t.check(game.selected_trunk == 1 and "Blocked" not in screen.accessibility_name, "A reaches the blocker")
+	cabinet.tap(JOY_BUTTON_DPAD_DOWN, true)
+	t.check(screen.cue() == ["#3", "View"] and "Navy Steamer" in screen.accessibility_name
+			and "Press A" not in screen.accessibility_name, "a different blocker needs View, since A would return to 101")
+	cabinet.tap(JOY_BUTTON_BACK, true)
+	t.check(game.selected_trunk == 2, "View reaches the second blocker")
+	cabinet.tap(JOY_BUTTON_X, true)
+	for i in 419:
+		cabinet.attempt.advance(1.0 / 60.0)
+	t.check("Hint" not in screen.accessibility_name and "#101" in screen.cue(), "no early hint")
+	cabinet.attempt.advance(0.05)
+	var idle := screen.accessibility_name
+	t.check("Hint" in idle and "Navy Steamer" in idle and "right" in idle and "Press 3" not in idle
+			and idle.count("View") == 1 and idle.count("L stick") == 1
+			and "then D" not in idle and screen.cue() == ["#3", "View", "×2", "L→"]
+			and game.moves == 0 and game.selected_trunk == 0, "idle pad hint shows the next slide without selecting it: " + idle)
+	cabinet.tap(KEY_F12)
+	t.check("Press 3" in screen.accessibility_name and screen.cue() == ["3", "D"],
+			"switching devices during the same hint restores keyboard instructions")
+	Controls.use({"right":KEY_F8, "find":KEY_3, "retry":KEY_F6, "jump":KEY_F10})
+	t.check("Press F " in screen.accessibility_name and "F8" in screen.accessibility_name
+			and "F6" in screen.accessibility_name and screen.cue() == ["#3", "F", "F8"],
+			"moving onto 3 displaces its selection shortcut and the slide follows its binding")
+	cabinet.tap(KEY_F)
+	t.check(game.selected_trunk == 2 and screen.cue() == ["#3", "F8"] and "Slide right" in screen.accessibility_name,
+			"selecting the suggested trunk leaves only the slide")
+	cabinet.tap(KEY_F8)
+	t.check(game.moves == 1 and "Hint" not in screen.accessibility_name, "following the hint clears it")
+	cabinet.tap(KEY_F6)
+	t.check(game.moves == 0 and game.selected_trunk == 0 and "F10" in screen.accessibility_name,
+			"retry restores the board and advertises the remapped blocker shortcut")
+	for button in [JOY_BUTTON_BACK, JOY_BUTTON_BACK, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_BACK, JOY_BUTTON_DPAD_RIGHT]:
+		cabinet.tap(button, true)
+	for i in 72:
+		cabinet.attempt.advance(0.1)
+	t.check(screen.cue() == ["#2", "LB", "×2", "L↓"] and "down" in screen.accessibility_name,
+			"from trunk four it is shorter to cycle back twice to the wardrobe")
+	for button in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_DOWN]:
+		cabinet.tap(button, true)
+	for i in 72:
+		cabinet.attempt.advance(0.1)
+	t.check(screen.cue() == ["#101", "A", "L→"] and "Suitcase 101" in screen.accessibility_name,
+			"the hint returns to the red case with A once the route is clear")
+	cabinet.tap(JOY_BUTTON_A, true)
+	t.check(screen.cue() == ["#101", "L→"] and "Press A" not in screen.accessibility_name,
+			"selecting 101 keeps the hint and drops the selection shortcut")
+	for i in 4:
+		cabinet.tap(JOY_BUTTON_DPAD_RIGHT, true)
+	t.check(game.won and game.moves == 8 and "RB" in screen.accessibility_name
+			and "Enter" not in screen.accessibility_name and "Retry" not in screen.accessibility_name,
+			"the solved board announces the usable return button")
+	cabinet.tap(KEY_F12)
+	t.check("Enter" in screen.accessibility_name and "Menu" not in screen.accessibility_name,
+			"a device switch refreshes a stationary win")
+
+
+func _scope_labels(cabinet: Cabinet, tidal: bool, site: int) -> void:
+	var attempt = cabinet.attempt
+	var screen = attempt.screen
+	Controls.use({"retry":KEY_F6, "use":KEY_F7, "right":KEY_F8, "jump":KEY_F10})
+	cabinet.tap(KEY_F6)
+	var keys: String = screen.accessibility_name
+	t.check("F6" in keys and "F10" in keys and "R to" not in keys and "Space" not in keys,
+			"retry and main action follow remapped keys: " + keys)
+	cabinet.tap(JOY_BUTTON_X, true)
+	var pad: String = screen.accessibility_name
+	t.check("X" in pad and "Menu" in pad and "L3" in pad and "R to" not in pad and "Space" not in pad
+			and "Click" not in pad and "WASD" not in pad, "controller restart refreshes the same message: " + pad)
+	if not tidal and site == 0:
+		_junction(cabinet)
+	elif tidal and site == 0:
+		t.check("Mouse" in keys and "R stick" in pad and "LB" in pad and "RB" in pad and "RT" in pad and "scroll" not in pad
+				and [["R stick", "L stick"], "Pan"] in screen.deco_parse(screen._action),
+				"camera legend and label put mouse or right stick first and retain left stick panning")
+		attempt.game.film = 1
+		cabinet.tap(JOY_BUTTON_A, true)
+		var failed: String = screen.accessibility_name
+		t.check(attempt.game.failed and failed.count("Menu") == 1 and failed.count("X") == 1
+				and "Out of film" in failed and "R to" not in failed, "one retry and exit after using the last frame: " + failed)
+		cabinet.tap(KEY_F6)
+		t.check(not attempt.game.failed and "F6" in screen.accessibility_name, "remapped retry loads a new roll")
+		Controls.use({"attack":KEY_F11})
+		t.check("F11" in screen.accessibility_name and "click" not in screen.accessibility_name.to_lower(),
+				"a remapped shutter no longer asks for a click")
+		cabinet.tap(KEY_F11)
+		t.check(attempt.game.roll.size() == 1, "the advertised shutter takes one picture")
+	elif tidal and site == 1:
+		t.check("with F7" in keys and "with F8" in keys and "with RB" in pad and "L stick" in pad
+				and "with E" not in pad and "with D" not in pad, "pearl aim and slide use the current controls")
+	elif tidal and site == 2:
+		attempt.game.gate_open = true
+		attempt.game.feedback_left = 0.0
+		Controls.use({"attack":KEY_F11, "use":KEY_F7})
+		cabinet.tap(KEY_F12)
+		var bell: String = screen.accessibility_name
+		t.check("Space or F11" in bell and "click" not in bell.to_lower(), "the bell names the claw binding: " + bell)
+		cabinet.tap(Controls.LMB)
+		t.check(attempt.game.claw == 0.0, "the old left button leaves the claw retracted")
+		cabinet.tap(KEY_F11)
+		t.check(attempt.game.claw > 0.0, "the advertised claw key extends it")
+		cabinet.tap(JOY_BUTTON_X, true)
+		attempt.game.carrying = true # The sub starts inside the dock.
+		t.check(attempt.advance(1.0 / 60.0) and "RB" in screen.accessibility_name
+				and "Enter" not in screen.accessibility_name, "the returned bell announces RB")
+		cabinet.tap(KEY_F12)
+		t.check("F7" in screen.accessibility_name and "Enter" in screen.accessibility_name
+				and "Retry" not in screen.accessibility_name, "a finished dive offers the new return binding")
+		cabinet.tap(KEY_F7)
+		t.check(cabinet.left, "the announced return key exits the dive")
+
+
+func _junction(cabinet: Cabinet) -> void:
+	var attempt = cabinet.attempt
+	var screen = attempt.screen
+	var game = attempt.game
+	Controls.use({"find":KEY_3})
+	cabinet.tap(KEY_F12)
+	var labels := []
+	for label: Label3D in attempt._view._junction.find_children("*", "Label3D", true, false):
+		labels.append(label.text)
+	t.check("F / D" in labels and "3 / D" not in labels and "3" in labels,
+			"the lever key changes while the signal number stays: %s" % [labels])
+	t.check(screen.Show.cue_key("3") == "F" and [["Click", "1", "2", "F"], "Levers"] in screen.deco_parse(screen._action),
+			"the tutorial and control strip show the displaced lever shortcut")
+	cabinet.tap(KEY_3)
+	t.check(game.switches[2] == 0, "Find no longer moves the third lever")
+	cabinet.tap(KEY_F)
+	t.check(game.switches[2] == 1, "F moves the third lever")
+	Controls.use({"find":KEY_3, "attack":KEY_F11})
+	game.feedback_left = 0.0
+	attempt.advance(0.0)
+	var staged: String = screen.accessibility_name
+	var strip: Array = screen.deco_parse(screen._action)
+	t.check([["1", "2", "F"], "Levers"] in strip and [["Space", "F11"], "Send"] in strip,
+			"the strip assigns the keyboard attack to dispatch: %s" % [strip])
+	t.check("Space or F11 to dispatch" in staged and "click" not in staged.to_lower() and "3 parcels" in staged,
+			"dispatch uses the attack key and keeps the parcel count: " + staged)
+	cabinet.tap(KEY_F11)
+	game.feedback_left = 0.0
+	attempt.advance(0.0)
+	var rolling: String = screen.accessibility_name
+	t.check(game.train_phase == Express.Trials.TrainPhase.ROLLING and "Space or F11 for steam" in rolling
+			and "click" not in rolling.to_lower(), "F11 dispatches and the steam hint follows it: " + rolling)
+	cabinet.tap(JOY_BUTTON_DPAD_RIGHT, true)
+	t.check(screen.Show.cue_key("3") == "D-pad" and [["D-pad"], "Levers"] in screen.deco_parse(screen._action),
+			"switching to a controller restores one D-pad prompt")
+
 
 func _landmark_visibility() -> void:
 	const Room = preload("res://game/scale/rooms.gd")
@@ -169,12 +419,12 @@ func _check_audio(attempt: Node,room: int,site: int) -> void:
 			audio.advance(sim,0.1,0.75)
 			t.check(audio._beds[0].volume_linear>0.01, "cable movement alone powers the crane")
 		Sound.Mode.ECLIPSE:
-			sim.turn_outer(1)
+			sim.launch()
 			audio.advance(sim,0.0,0.75)
 			sim.lock_count += 1
 			audio.advance(sim,0.0,0.75)
 			t.check(audio._cues.has(Sound.TILE) and audio._cues.has(Sound.LOCK),
-					"the alignment tone is distinct from an ordinary rotation")
+					"the alignment tone is distinct from a missed shutter")
 		Sound.Mode.TWINS:
 			sim.launch()
 			audio.advance(sim,0.0,0.75)
@@ -185,10 +435,14 @@ func _check_audio(attempt: Node,room: int,site: int) -> void:
 			sim.race.boosts += 1
 			audio.advance(sim,0.2,0.75)
 			t.check(audio._beds[0].pitch_scale > idle and audio._beds[1].volume_linear > 0.0
-					and audio._cues.has(Sound.SURGE), "acceleration changes pitch, raises wind and fires a boost")
+					and audio._beds[1].stream == Sound.KartAudio.ROAD
+					and audio._cues.has(Sound.KartAudio.VALVE), "acceleration changes pitch, raises road noise and opens the boost valve")
+			t.check(not audio._cues.has(Sound.KartAudio.CHASSIS) and not audio._cues.has(Sound.SURGE)
+					and not audio._cues.has(Sound.IMPACT), "boost never triggers collision or arcade sounds")
 			sim.race.bumps += 1
 			audio.advance(sim,0.1,0.75)
-			t.check(audio._cues.has(Sound.IMPACT), "kart collision has a distinct impact")
+			t.check(audio._cues.has(Sound.KartAudio.CHASSIS) and not audio._cues.has(Sound.IMPACT),
+					"kart collision plays the Circuit chassis recording")
 			sim.won = true
 			audio.advance(sim,0.5,0.75)
 			t.check(audio._beds[0].volume_linear < 0.001, "engine settles under the results screen")
@@ -255,6 +509,12 @@ func _passage(room: int, inherited: bool) -> void:
 	var expected := (1 if inherited else 0) if room==Records.EXPRESS else 2
 	t.check(games.passage_goal().begins_with("Play "+Host.NAMES[room][expected]+": "+s.reward),
 			"objective names the closest open game or the next case stop")
+	if room==Records.ORBIT:
+		var plates := s.space.find_children("*","Label3D",true,false)
+		for i in 3:
+			var nameplate := "%02d   %s" % [i+1,Host.NAMES[room][i].to_upper()]
+			t.check(plates.any(func(plate): return plate.text==nameplate),
+					"playable annex matches the objective at "+nameplate)
 	t.check(s._destination(s.local_point(eye.position))==s.sites[expected],
 			"the arrow targets the same game as the objective")
 	for site in 3:

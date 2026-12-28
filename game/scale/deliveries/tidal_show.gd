@@ -6,6 +6,7 @@ extends "res://game/scale/deliveries/show.gd"
 const Errand = preload("res://game/scale/deliveries/tidal_errand.gd")
 const Front = preload("res://game/scale/deliveries/tidal_recipe.gd")
 const WATER = preload("res://game/scale/maps/tidal/tide_water.gdshader")
+const SUBMERGED = preload("res://game/scale/maps/tidal/tide_submerged.gdshader")
 const PAPER = preload("res://game/scale/maps/tidal/tide_paper.gdshader")
 const SPILL = preload("res://game/scale/maps/tidal/tide_spill.gdshader")
 const Sheets = preload("res://game/buried/packed_pile_view.gd")
@@ -13,9 +14,13 @@ const WAKE = preload("res://assets/audio/tidal/swell.wav")
 const SURGE = preload("res://assets/audio/aurora/surge.wav")
 const RAIN = preload("res://assets/audio/valley/paper_rain.wav")
 const SURGE_AT := 2.2
-const SECONDS := [46.0,46.0,37.0,50.0]
-const LINES := ["The tide is coming in from the whales","The tide is coming in from the liner",
-	"Spring tide from both sides","The ebb runs out round the tank"]
+const SECONDS := [11.0,15.0,17.0,18.0]
+const CALM_SECONDS := [46.0,46.0,37.0,50.0]
+const CREST := 4.8
+const LINES := ["Wave from the whales  ·  You can sprint through the crest",
+	"Wave from the liner  ·  Bottles need steady suction",
+	"Two waves  ·  The outer shells wash away first",
+	"Ebb  ·  The trail runs clockwise around the tank"]
 const SEA_DAY := [Color("1485bc"),Color("154173")]
 const SEA_TIDE := [Color("0b5a92"),Color("0c2452")]
 ## Seconds the last film of water needs to run away.
@@ -31,6 +36,7 @@ var _drain := 0.0
 var _mood := 0.0
 var _clock := 0.0
 var _water: MeshInstance3D
+var _wash: MeshInstance3D
 var _paper: MultiMeshInstance3D
 var _spills: Array[MeshInstance3D] = []
 var _lamp: OmniLight3D
@@ -47,6 +53,10 @@ var _rained := false
 var _surged := false
 
 func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, started: int) -> void:
+	# The hall also suppresses incidental effects on Low. Keep the encounter
+	# on both presets unless the player specifically requested reduced motion.
+	if low_graphics and tour_host.journey:
+		reduced_motion = tour_host.low_motion()
 	super.setup(tour_host,low_graphics,reduced_motion,started)
 	name = "Tide"
 	var field = host.field
@@ -56,8 +66,8 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, started:
 	_water.name = "TideWater"
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(26.4,22.4)
-	plane.subdivide_width = 74 if low else 150
-	plane.subdivide_depth = 44 if low else 84
+	plane.subdivide_width = 110 if low else 190
+	plane.subdivide_depth = 74 if low else 150
 	_water.mesh = plane
 	_water.material_override = _ink(WATER,masks,rect)
 	(_water.material_override as ShaderMaterial).set_shader_parameter("simple",low)
@@ -68,8 +78,18 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, started:
 	_paper.material_override = _ink(PAPER,masks,rect)
 	for part: GeometryInstance3D in [_water,_paper]:
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		part.custom_aabb = AABB(Vector3(-13.2,-0.1,-11.2),Vector3(26.4,1.8,22.4))
+		# Spring tide is higher than both single fronts. Include the spray.
+		part.custom_aabb = AABB(Vector3(-13.2,-0.1,-11.2),Vector3(26.4,8.0,22.4))
 		add_child(part)
+	if not calm:
+		_wash = MeshInstance3D.new()
+		_wash.name = "UnderTheCrest"
+		_wash.mesh = QuadMesh.new()
+		_wash.custom_aabb = _water.custom_aabb
+		_wash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_wash.material_override = _ink(SUBMERGED,masks,rect)
+		_wash.material_override.render_priority = 8
+		add_child(_wash)
 	await Card.beat("tide paper")
 	for side: int in [-1,1]:
 		_spills.append(_sill(field.floor_area.outline,side))
@@ -113,7 +133,7 @@ func _ink(shader: Shader, masks: Array[ImageTexture], rect: Vector4) -> ShaderMa
 	ink.set_shader_parameter("floor_mask",masks[0])
 	ink.set_shader_parameter("open_mask",masks[1])
 	ink.set_shader_parameter("floor_rect",rect)
-	ink.set_shader_parameter("crest",0.45 if calm else 1.15)
+	ink.set_shader_parameter("crest",0.45 if calm else CREST)
 	_inks.append(ink)
 	return ink
 
@@ -207,12 +227,14 @@ func _sill(path: PackedVector2Array, side: int) -> MeshInstance3D:
 	return part
 
 func seconds(wave: int) -> float:
-	return SECONDS[wave]
+	return CALM_SECONDS[wave] if calm else SECONDS[wave]
 
 func warning(_wave_id: int) -> float:
 	return 5.0
 
 func line(wave: int) -> String:
+	if calm and wave == Front.WEST_TIDE:
+		return "Tide from the whales  ·  The water stays low"
 	return LINES[wave]
 
 func begin(wave: int) -> void:
@@ -339,6 +361,8 @@ func _play(clip: AudioStream, at: Vector3, loud: float) -> void:
 func _show(on: bool) -> void:
 	_water.visible = on
 	_paper.visible = on
+	if _wash:
+		_wash.visible = on
 	if not on:
 		_tint(0.0)
 		for part in _spills:

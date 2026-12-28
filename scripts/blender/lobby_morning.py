@@ -178,10 +178,22 @@ def mirror():
     g.build()
 
 
+def room_key(p, cut):
+    """Skeleton key on the same ring as the enamel fob, with a ward for each floor."""
+    with p.at(.023, -.041, .013, turn=.44):
+        p.lathe([(.024, -.010), (.024, 0), (.015, 0), (.015, -.010)], GILT, 10,
+                bands={1: GILT_LIGHT, 2: GILT_DARK})
+        notch = .015 + cut * .003
+        outline = [(-.007, -.022), (-.007, -.132), (.007, -.132), (.007, -.123),
+                   (.032, -.123), (.032, -.112), (notch, -.112), (notch, -.102),
+                   (.032, -.102), (.032, -.091), (.007, -.091), (.007, -.022)]
+        p.extrude(outline, -.008, 0, GILT_DARK, face=GILT_LIGHT)
+
+
 def cabinet_keys():
     """Room keys behind the night porter's chair: four floors of brass hooks."""
     p = Part("KeyCabinet")
-    w, h, cy = 3.02, 1.98, 0
+    w, h = 3.02, 1.98
     p.extrude(rounded(w, h, .05, 4), 0, .050, WALNUT_DARK, .010, 2)
     moulding(p, rounded(w, h, .05, 4), [(0, .0), (0, .105), (.014, .122), (.050, .126), (.072, .112), (.078, .060)],
              [WALNUT, WALNUT, WALNUT, WALNUT, GILT])
@@ -196,9 +208,12 @@ def cabinet_keys():
     rng = random.Random(101)
     for s in (-1, 1):
         for i in range(5):
-            a = pi / 2 + s * (.25 + i * .27)
-            o = V((s * .75, h / 2 - .33))
-            bead(p, tuple(o + V((cos(a), sin(a))) * .05), tuple(o + V((cos(a), sin(a))) * (.23 - .012 * i)), .017, .056, .068, GILT)
+            a = pi / 2 - s * (.25 + i * .27)
+            o = V((s * .70, h / 2 - .33))
+            ray = V((cos(a), sin(a)))
+            bead(p, tuple(o + ray * .05), tuple(o + ray * (.23 + .012 * i)), .017, .056, .068, GILT)
+        for i in range(3):
+            p.plate(s * 1.18, .760 + (i-1)*.047, .36 if i == 1 else .24, .013, .056, .065, .005, GILT)
     cols, rows = 9, 4
     for row in range(rows):
         y = .470 - row * .360
@@ -208,7 +223,7 @@ def cabinet_keys():
             number = (row + 1) * 100 + col + 1
             special = number == 101
             with p.at(x, y):
-                p.lathe([(.022, .056), (.022, .064), (.011, .070), (.011, .115), (.020, .120), (.020, .128), (0, .132)], GILT_LIGHT, 10)
+                p.lathe([(.022, .056), (.022, .064), (.011, .070), (.011, .115), (.020, .120), (.020, .128), (0, .132)], GILT_LIGHT, 8)
                 p.plate(0, -.238, .150, .056, .056, .064, .008, GILT if not special else GILT_LIGHT, .003)
                 with p.at(0, -.238):
                     letter(p, str(number), .050, .0645, INK, .002)
@@ -217,12 +232,14 @@ def cabinet_keys():
                 continue
             tilt = rng.uniform(-.10, .10)
             with p.at(x, y, .105, turn=tilt):
-                p.ring(.026, .0042, 0, GILT_LIGHT, 14, 5, pi / 2)
+                p.ring(.026, .0042, 0, GILT_LIGHT, 12, 4, pi / 2)
+                room_key(p, row)
                 with p.at(-.001, -.095, -.006):
                     path = [(0, .076), (.036, .040), (.036, -.052), (.018, -.076), (-.018, -.076), (-.036, -.052), (-.036, .040)]
                     fob = (CORAL, IVORY, TEAL_DEEP, WINE)[(row + col) % 4]
                     p.extrude(path[::-1], 0, .012, fob, .003, 1)
                     moulding(p, path[::-1], [(0, .006), (0, .0145), (.006, .0145), (.007, .011)], GILT)
+                    flat(p, [(.016, -.007), (0, .028), (-.016, -.007), (0, -.042)], .013, GILT)
     # Ring of light around the empty hook of Room 101.
     with p.at(-4 * .315, .470):
         p.lathe([(.075, .057), (.075, .066), (.062, .066), (.062, .057)], Ink("9ff7e6", GLOW, 4), 28)
@@ -236,12 +253,26 @@ def clocks():
     p.lathe([(r + .055, 0), (r + .055, .045), (r + .040, .070), (r + .012, .078), (r - .012, .068), (r - .022, .050), (r - .030, .046)], GILT, 48,
             bands={2: GILT_LIGHT, 5: GILT_DARK})
     p.lathe([(r - .026, .046), (0, .047)], Ink("fbefcf", GLOW, 1), 48)
-    p.lathe([(.315, .0478), (.300, .0478)], INK, 40)
+    # A glazed chapter ring, brass minute track and a sun engraved under the hands.
+    p.lathe([(.479, .067), (.470, .078), (.458, .078), (.454, .074)], TEAL_DEEP, 48,
+            bands={0: GILT_LIGHT, 2: GILT_DARK})
+    p.lathe([(.400, .048), (.392, .048)], GILT_DARK, 48)
+    p.lathe([(.200, .048), (.194, .048)], GILT_DARK, 40)
+    for i in range(24):
+        with p.at(turn=tau * i / 24):
+            flat(p, [(.010, .055), (0, .180 if i % 2 == 0 else .127), (-.010, .055)], .048, GILT)
+    for i in range(60):
+        if i % 5:
+            with p.at(turn=tau * i / 60):
+                flat(p, [(-.004, .368), (.004, .368), (.004, .390), (-.004, .390)], .049, INK)
     for i in range(12):
         a = tau * i / 12
         big = i % 3 == 0
         c, s = cos(a), sin(a)
-        l0, l1, wide = (.325, .392, .030) if big else (.345, .390, .013)
+        l0, l1, wide = (.339, .392, .035) if big else (.270, .390, .022)
+        if big:
+            with p.at(c * .272, s * .272):
+                letter(p, ("3", "12", "9", "6")[i // 3], .136, .049, INK, .003)
         q = V((-s, c)) * wide / 2
         flat(p, [(c * l0 - q.x * .5, s * l0 - q.y * .5), (c * l1 - q.x, s * l1 - q.y), (c * l1 + q.x, s * l1 + q.y), (c * l0 + q.x * .5, s * l0 + q.y * .5)], .049, INK)
     # Rays between the case and its plaque.
@@ -274,19 +305,98 @@ def directory():
 
 
 # --------------------------------------------------------------- floor pieces
-def case(p, x, y, z, w, h, d, skin, strap, turn=0.0, tag=False):
-    """Leather suitcase lying on its back or standing: rounded shell, straps, locks."""
+def case(p, x, y, z, w, h, d, skin, strap, turn=0.0):
+    """Two piped shells, bent leather straps and a folded carrying handle."""
     with p.at(x, y, z, yaw=turn):
-        with p.at(0, 0, 0):
-            p.extrude(rounded(w, h, .045, 4), -d / 2, d / 2, skin, .016, 2, back=True)
-            for sx in (-1, 1):
-                brick(p, sx * w * .30, 0, 0, .040, h + .012, d + .012, strap, .004, .004)
-                brick(p, sx * w * .30, 0, d / 2 + .010, .052, .046, .012, GILT, .003)
-                for sy in (-1, 1):
-                    for sz in (-1, 1):
-                        p.ball((sx * (w / 2 - .032), sy * (h / 2 - .032), sz * (d / 2 - .022)), .034, GILT_DARK, 8, 6)
-            p.tube([(-.075, h / 2, 0), (-.070, h / 2 + .036, 0), (0, h / 2 + .046, 0), (.070, h / 2 + .036, 0), (.075, h / 2, 0)], .012, strap, 7)
-            p.plate(0, h * .12, .10, .07, d / 2, d / 2 + .006, .01, GILT, .002)
+        top, front = h / 2, d / 2
+        with p.at(pitch=UP):
+            shell = rounded(w, d, .055, 4)
+            p.extrude(shell, -top, .012, skin.shade(.89), .016, 2, back=True)
+            p.extrude(shell, .012, top, skin, .016, 2, back=True)
+            p.extrude(inset(shell, .005), .003, .021, WALNUT_DARK)
+            # Quarter-round brass shoes follow the four corners of each shell.
+            for k in range(4):
+                arc = slice(5 * k, 5 * k + 5)
+                for side in (-1, 1):
+                    profile = [(-.002, top-.052), (-.002, top-.016), (.003, top-.004), (.014, top+.002)]
+                    verts = [(a, b, side * z) for offset, z in profile for a, b in inset(shell, offset)[arc]]
+                    faces = [(j, j+1, j+6, j+5) for j in range(15) if j % 5 != 4]
+                    faces.append(tuple(range(15, 20)))
+                    p.add(verts, [f[::side] for f in faces], GILT)
+        for s in (-1, 1):
+            u = s * w * .30
+            with p.at(u, yaw=pi / 2):
+                moulding(p, rounded(d + .014, h + .014, .024, 3),
+                         [(.006, -.025), (0, -.022), (0, .022), (.006, .025)],
+                         [strap.shade(.68), strap, strap.shade(.68)])
+            p.plate(u, .012, .068, .070, front+.005, front+.017, .010, GILT, .004, n=2, steps=1)
+            p.plate(u, .012, .042, .048, front+.016, front+.019, .006, WALNUT_DARK)
+            p.plate(u, .019, .026, .046, front+.018, front+.024, .004, GILT_LIGHT, .002)
+            p.plate(s*.098, -.021, .040, .056, front-.002, front+.011, .008, GILT, .002)
+            p.dome(s*.098, -.009, front+.011, .006, .004, GILT_LIGHT, 8, 2)
+        p.tube([(-.098, -.026, front+.008), (-.087, -.031, front+.044), (-.060, -.034, front+.055),
+                (.060, -.034, front+.055), (.087, -.031, front+.044), (.098, -.026, front+.008)],
+               [.009, .012, .016, .016, .012, .009], strap, 8, up=(0, 1, 0))
+
+
+def hatbox(p):
+    """Ribbon tied over a harlequin hatbox. The bow catches the light from above."""
+    with p.at(-.184, .662, -.010, pitch=UP):
+        p.lathe([(0, 0), (.151, 0), (.159, .009), (.159, .019), (.155, .021),
+                 (.155, .124), (.168, .124), (.171, .132), (.171, .163), (.167, .172),
+                 (.151, .175), (.143, .175), (0, .175)], IVORY, 32,
+                bands={2: GILT, 5: WINE, 6: GILT_LIGHT, 7: CORAL, 8: GILT, 10: GILT})
+        for i in range(16):
+            with p.at(turn=tau * i / 16):
+                with p.at(0, -.156, 0, pitch=pi / 2):
+                    flat(p, [(0, .033), (.016, .070), (0, .107), (-.016, .070)], .001, CORAL)
+        with p.at(turn=.38):
+            for i in range(2):
+                with p.at(turn=i * pi/2), p.at(z=.089 + .001 * i, yaw=pi/2):
+                    moulding(p, rounded(.180, .346, .012, 2), [(.004, -.018), (0, -.016), (0, .016), (.004, .018)], CORAL)
+            for side in (-1, 1):
+                with p.at(turn=side * pi/2):
+                    path = [(0, .181), (.006, .189), (.044, .231), (.085, .239), (.106, .223), (.10, .200), (.06, .185)]
+                    with p.at(yaw=pi/2):
+                        moulding(p, [(-z, y) for y, z in reversed(path)], [(0, -.023), (0, .023)], CORAL)
+                        moulding(p, [(-z, y) for y, z in path], [(0, -.023), (0, .023)], WINE)
+            p.ball((0, 0, .198), .024, GILT_LIGHT, 12, 6)
+
+
+def tie(p):
+    """Silk looped over the rail, with a short blade hanging behind the long one."""
+    path = [(.990, -.045, .021), (1.12, -.036, .025), (1.30, -.019, .021),
+            (1.315, -.014, .021), (1.321, 0, .021), (1.315, .014, .021),
+            (1.30, .020, .021), (1.237, .021, .023), (1.180, .026, .026),
+            (1.164, .027, .027), (1.143, .028, .027), (1.134, .028, .028),
+            (1.032, .036, .032), (1.013, .037, .033), (.993, .038, .034),
+            (.982, .039, .035), (.908, .039, .041)]
+    rows = []
+    for i, (y, z, w) in enumerate(path):
+        for j in (-1, 0, 1):
+            delta = .018 * j if 7 <= i <= 15 else 0
+            if i == 16 and j == 0:
+                delta = -.05
+            rows.append((.286 + w*j + (1.30-y)*.042, y + delta, z + .005*(1-abs(j))))
+    for i in range(len(path)-1):
+        ink = GILT_LIGHT if i in (8, 10, 12, 14) else WINE if i in (9, 13) else CORAL
+        p.add(rows[3*i:3*i+6], [(0, 3, 4, 1), (1, 4, 5, 2)], ink)
+        p.add(rows[3*i:3*i+6], [(1, 4, 3, 0), (2, 5, 4, 1)], ink)
+
+
+def bell_mount(p):
+    """A stepped fan crowns the bell. Keep the swinging cup clear underneath."""
+    with p.at(0, 1.30):
+        for i in range(-4, 5):
+            h = .147 - .013 * abs(i)
+            with p.at(turn=.29 * i):
+                p.extrude([(-.005, .014), (.005, .014), (.017, h-.017), (0, h), (-.017, h-.017)],
+                          -.009, .009, GILT_LIGHT if i % 2 == 0 else GILT, .003, 1)
+        for a in (0, pi):
+            with p.at(y=.033, yaw=a):
+                p.lathe([(.048, 0), (.048, .015), (.041, .021), (.033, .021),
+                         (.029, .017), (.019, .017), (0, .029)], GILT, 20,
+                        bands={2: GILT_LIGHT, 4: TEAL_DEEP, 5: CORAL})
 
 
 def cart():
@@ -310,40 +420,54 @@ def cart():
         z = sz * (d / 2 - .035)
         path = [(-w / 2 + .05, deck, z)]
         path += [(-w / 2 + .05, 1.20, z)]
-        for i in range(1, 16):
-            a = pi - pi * i / 16
+        for i in range(1, 25):
+            a = pi - pi * i / 25
             path.append(((w / 2 - .05) * cos(a), 1.20 + .50 * sin(a), z * (1 - .72 * sin(a))))
         path += [(w / 2 - .05, 1.20, z), (w / 2 - .05, deck, z)]
         p.tube(path, .018, GILT_LIGHT, 10)
         for sx in (-1, 1):
             with p.at(sx * (w / 2 - .05), deck, z, pitch=UP):
                 p.lathe([(.042, 0), (.042, .014), (.030, .024), (.024, .050), (.019, .056)], GILT, 14)
-            p.ball((sx * (w / 2 - .05), 1.20, z), .030, GILT_LIGHT, 12, 8)
-    p.tube([(-w / 2 + .06, 1.30, 0), (w / 2 - .06, 1.30, 0)], .014, GILT, 8)
+            with p.at(sx * (w / 2 - .05), 1.20, z, pitch=UP):
+                p.lathe([(.018, -.29), (.026, -.28), (.026, -.26), (.023, -.25),
+                         (.023, -.050), (.028, -.045), (.028, -.027), (.035, -.016),
+                         (.035, .009), (.024, .022)], GILT, 12, bands={3: WINE, 1: GILT_LIGHT, 7: GILT_LIGHT})
+    p.tube([(-.48, 1.30, 0), (.48, 1.30, 0)], .014, GILT, 10)
+    bell_mount(p)
     for sx in (-1, 1):
-        p.tube([(sx * (w / 2 - .055), 1.30, -d / 2 + .05), (sx * (w / 2 - .055), 1.30, d / 2 - .05)], .013, GILT, 8)
+        p.tube([(sx * .48, 1.30, -.21), (sx * .48, 1.30, .21)], .013, GILT, 8)
+        for sz in (-1, 1):
+            p.ball((sx * .48, 1.30, sz * .21), .024, GILT, 10, 6)
     with p.at(0, 1.700, 0, pitch=UP):
         p.lathe([(.05, -.03), (.075, -.01), (.075, .01), (.04, .03), (.022, .05), (.040, .085), (.034, .115), (0, .135)], GILT_LIGHT, 18)
     # Guest 101's luggage, packed in a hurry.
-    case(p, -.06, deck + .125, .02, .80, .21, .46, Ink("8d5233", ENAMEL), Ink("5a2f1c", MATTE))
-    case(p, .05, deck + .325, -.01, .64, .17, .40, Ink("2d6062", ENAMEL), Ink("d9b98c", MATTE), .10)
-    with p.at(-.20, deck + .415, .0, pitch=UP):
-        p.lathe([(.0, 0), (.155, 0), (.158, .12), (.170, .12), (.172, .165), (.160, .178), (0, .184)], Ink("e9d7b4", ENAMEL), 26,
-                bands={1: Ink("e9d7b4", ENAMEL), 2: CORAL, 3: CORAL})
-    # A party hat left on top and a tie over the rail.
-    with p.at(.20, deck + .415, .05, pitch=UP):
-        p.lathe([(.088, 0), (.0, .235)], Ink("e8b34f", ENAMEL), 18)
+    case(p, -.06, .366, .02, .80, .21, .46, Ink("a05a39", ENAMEL), Ink("512c21", MATTE))
+    case(p, .05, .570, -.01, .64, .17, .40, Ink("2d686b", ENAMEL), Ink("d9b98c", MATTE), .10)
+    # The balloon strings end at CART_KNOT in lobby_show.gd, 85 mm above the lid.
+    with p.at(.030, .655, 0):
+        with p.at(pitch=UP):
+            p.lathe([(.044, 0), (.044, .009), (.020, .017), (.014, .031), (0, .031)], GILT, 16)
+        with p.at(y=.054):
+            p.ring(.031, .007, 0, GILT_LIGHT, 18, 6)
+        p.ball((0, .085, 0), .014, WINE, 10, 6)
+    hatbox(p)
+    with p.at(.22, .662, .05, pitch=UP):
+        p.lathe([(.094, 0), (.094, .014), (.081, .025), (.068, .060), (.056, .091),
+                 (.044, .122), (.032, .154), (.020, .185), (0, .235)], IVORY, 20,
+                bands={0: GILT, 1: GILT_LIGHT, 2: CORAL, 4: TEAL, 6: CORAL, 7: GILT_LIGHT})
         p.ball((0, 0, .24), .026, CORAL, 10, 6)
-    vs = [(.27, 1.316, .015), (.33, 1.316, .015), (.342, .90, .030), (.300, .845, .030), (.258, .90, .030)]
-    p.add(vs, [(0, 4, 3, 2, 1)], CORAL)
-    p.add(vs, [(0, 1, 2, 3, 4)], CORAL)
+    tie(p)
     p.build()
     # The cart's own little bell swings on its own pivot.
     p = Part("CartBell")
     with p.at(pitch=UP):
-        p.lathe([(.0, -.022), (.012, -.022), (.030, -.045), (.040, -.085), (.058, -.108), (.050, -.108), (.032, -.082), (0, -.05)], GILT_LIGHT, 20)
+        p.lathe([(0, -.050), (.032, -.082), (.050, -.108), (.058, -.108), (.058, -.101),
+                 (.047, -.090), (.043, -.083), (.040, -.071), (.033, -.048),
+                 (.026, -.039), (.012, -.031), (0, -.031)], GILT_LIGHT, 24,
+                bands={0: GILT_DARK, 1: GILT_DARK, 4: GILT, 6: TEAL_DEEP, 9: GILT})
         p.ball((0, 0, -.108), .013, GILT_DARK, 8, 6)
-        p.ring(.016, .004, -.010, GILT, 12, 5)
+        with p.at(z=-.017, pitch=pi / 2):
+            p.ring(.015, .004, 0, GILT, 12, 5)
     p.build()
 
 
@@ -352,15 +476,28 @@ def tag():
     p = Part("Tag101")
     path = clipped(.210, .300, .062)
     p.extrude(path, 0, .014, GILT_LIGHT, .004, 2, back=True)
-    moulding(p, inset(path, .010), [(0, .014), (.004, .019), (.012, .019), (.016, .0145)], GILT)
+    moulding(p, inset(path, .007), [(0, .014), (.004, .019), (.014, .019), (.018, .0145)],
+             [GILT, TEAL_DEEP, GILT_DARK])
     letter(p, "101", .098, .0155, INK, .003)
+    # A small enamel fan below the number, like the cart's bell mount.
+    with p.at(y=-.100):
+        for i in range(-3, 4):
+            with p.at(turn=.415 * i):
+                tip = .047 - abs(i) * .004
+                flat(p, [(-.003, .011), (.003, .011), (.006, tip-.009), (0, tip), (-.006, tip-.009)],
+                     .0155, TEAL_DEEP if i % 2 == 0 else GILT_DARK)
+        p.dome(0, 0, .014, .012, .005, CORAL, 12, 3)
     with p.at(0, .112, .0):
-        p.lathe([(.022, .014), (.022, .021), (.013, .021), (.013, .010)], GILT, 16)
+        p.lathe([(.022, .014), (.022, .021), (.013, .021), (.013, .015), (0, .015)], GILT, 16,
+                bands={1: GILT_LIGHT, 3: WALNUT_DARK})
         p.ring(.040, .006, .018, GILT, 20, 6)
     for i in range(7):
         a = pi / 2 + (i - 3) * .13
-        p.tube([(0, .155, .012), (cos(a) * .06, .155 + sin(a) * .06, .020), (cos(a) * .135, .150 + sin(a) * .135, .008)], .0085, CORAL, 5)
-    p.ball((0, .162, .014), .017, GILT, 10, 6)
+        p.tube([(0, .155, .012), (cos(a) * .06, .155 + sin(a) * .06, .020), (cos(a) * .135, .150 + sin(a) * .135, .008)],
+               .0085, CORAL if i % 3 else WINE, 5)
+    with p.at(y=.157, z=.014, pitch=UP):
+        p.lathe([(.012, 0), (.017, .006), (.014, .017), (.017, .024), (.016, .029)], GILT, 14,
+                bands={1: GILT_LIGHT, 2: TEAL_DEEP})
     p.build()
 
 

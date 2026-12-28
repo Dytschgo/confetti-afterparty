@@ -201,6 +201,11 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, started:
 	_build_lights()
 	await Card.beat("orbit lights")
 	_build_motes()
+	# The reduced-motion show has an empty train. Give it the same
+	# lifetime as the show even when none of the planets are built.
+	_train.name = "PlanetTrain"
+	_train.hide()
+	add_child(_train)
 	if not _still:
 		await _build_train()
 	_sky = started*SKY_TURN if not _still else 0.0
@@ -344,7 +349,6 @@ func _build_motes() -> void:
 # east to west through the court, so the train rises behind the counter,
 # crosses overhead and sets behind the great dial.
 func _build_train() -> void:
-	_train.name = "PlanetTrain"
 	var rows := [[Worlds.ICE,6.4,0.0,46.0],[Worlds.MOON,2.5,0.40,48.0],[Worlds.SUN,3.4,0.70,50.0]]
 	for row: Array in rows:
 		await Card.beat("planet")
@@ -367,8 +371,6 @@ func _build_train() -> void:
 			ring.rotation = Vector3(0.62,0,0.30)
 			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			body.add_child(ring)
-	_train.hide()
-	add_child(_train)
 
 ## Eight strikes are quicker and come from two sides at once.
 func seconds(wave: int) -> float:

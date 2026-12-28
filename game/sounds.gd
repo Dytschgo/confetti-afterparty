@@ -4,6 +4,24 @@ const Recorded = preload("res://game/recorded.gd")
 
 signal cue_dispatched(id: StringName)
 
+const Finish = preload("res://game/campaign/paper_finish.gd")
+# Short, dry contact sounds share the existing World pool, player volume
+# and pause policy. The motor itself carries the sustained load.
+const CONTACTS := {
+	Finish.STATIC_CLING: [&"paper_cling",preload("res://assets/audio/foley/paper_cling.wav"),0.27],
+	Finish.GOLD: [&"paper_gold",preload("res://assets/audio/foley/paper_gold.wav"),0.23],
+	Finish.FROST: [&"paper_crack",preload("res://assets/audio/foley/paper_crack.wav"),0.36],
+	Finish.DAMP: [&"paper_peel",preload("res://assets/audio/foley/paper_peel.wav"),0.42],
+	Finish.ARC: [&"paper_arc",preload("res://assets/audio/foley/paper_arc.wav"),0.27],
+	Finish.ORBIT: [&"paper_lift",preload("res://assets/audio/foley/paper_lift.wav"),0.20],
+	Finish.HEAT: [&"paper_ember",preload("res://assets/audio/foley/paper_ember.wav"),0.24],
+	Finish.TIDE: [&"paper_peel",preload("res://assets/audio/foley/paper_peel.wav"),0.45],
+	Finish.DRAFT: [&"paper_draft",preload("res://assets/audio/foley/paper_draft.wav"),0.24],
+}
+var _next_contact := 0.0
+var _strain_until := 0.0
+var _strain := 0.0
+
 const FOLEY := {
 	&"ui_focus": preload("res://assets/audio/foley/ui_focus.wav"),
 	&"ui_click": preload("res://assets/audio/foley/ui_click.wav"),
@@ -36,7 +54,6 @@ const PROGRESS_FOLEY := {
 	&"unload": preload("res://assets/audio/foley/station_dock.wav"),
 	&"money": preload("res://assets/audio/foley/cash_commit.wav"),
 	&"relic_found": preload("res://assets/audio/foley/relic_found.wav"),
-	&"photo_complete": preload("res://assets/audio/foley/photo_complete.wav"),
 	&"fan": preload("res://assets/audio/foley/fan_blast.wav"),
 }
 const WORLD_VOICE_CAP := 6
@@ -464,12 +481,24 @@ func set_vacuum_intent(held: bool) -> void:
 		cue_dispatched.emit(&"vac_idle")
 	elif _held:
 		_held = false
+		_strain_until = 0.0
 		_swell_target = 0.0
 		_batches.clear()
 		_pickup_count = 0
 		_pressure = 0.0
 		_kick = 0.0
 		_play_world(&"vac_stop", FOLEY[&"vac_stop"], 0.46, _drive.x*_speed)
+
+func paper_contact(kind: int, pulling := false) -> void:
+	if not _active or _level<=0.0001:
+		return
+	_strain_until = _clock+0.24 if pulling else 0.0
+	if pulling or _clock<_next_contact or not CONTACTS.has(kind):
+		return
+	var clip: Array = CONTACTS[kind]
+	var pitch := 0.83 if kind==Finish.TIDE else 1.0
+	_play_world(clip[0],clip[1],float(clip[2])*lerpf(1.0,0.44,_voice_mix),pitch)
+	_next_contact = _clock+(0.40 if Finish.stuck(kind) else 0.68)
 
 func vacuum_pickup(count: int, limit := 0, alt := false, surge := false, tide := -1.0, piston_strike := false) -> void:
 	# A committed charged tap can be shorter than a motor tick. Keep its
@@ -509,6 +538,7 @@ func vacuum_pickup(count: int, limit := 0, alt := false, surge := false, tide :=
 
 func _process(delta: float) -> void:
 	_clock += delta
+	_strain = move_toward(_strain,float(_held and _clock<_strain_until),delta*13.0)
 	if _door_close_at >= 0.0 and _clock >= _door_close_at:
 		_door_close_at = -1.0
 		_play_world(&"door_close", FOLEY[&"door_close"], _door_gain)
@@ -564,6 +594,7 @@ func _update_loop_gains() -> void:
 		var stroke := (0.5-0.5*cos(_cycle))*_load_mix
 		var drive := _speed*(0.91+0.09*_motor_mix+0.05*_alternate*_load_mix+0.11*_surge)
 		drive *= 1.0 + 0.085*_swell*_load_mix
+		drive *= 1.0 - 0.13*_strain
 		_idle.pitch_scale = _drive.x*drive*(1.0-0.05*_load_mix)
 		_loaded.pitch_scale = _drive.y*drive*(1.0-0.05*stroke)
 		blend *= _drive.z * (1.0-0.19*stroke)

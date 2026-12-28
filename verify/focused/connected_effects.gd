@@ -31,7 +31,7 @@ func _run() -> void:
 			player.stop()
 		current_scene.queue_free()
 	await process_frame
-	await create_timer(0.5).timeout
+	await Fixture.drain_audio(self, 0.5)
 	t.finish(self)
 
 

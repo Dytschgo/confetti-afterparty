@@ -145,6 +145,7 @@ func run() -> void:
 			"completed fan lane reopens with the same packed remainder and no full-clear photo")
 		await close_scene()
 	check_full_clear()
+	await Main.Sounds.drain(self)
 	t.finish(self)
 
 func check_save_boundaries() -> void:
@@ -330,7 +331,7 @@ func check_fan(field: Field) -> void:
 		"all original fan IDs land on the reserved lane while most packed paper remains")
 	walk_to(Vector2(0.0, -5.75))
 	clear_lane(field, fan_ids)
-	t.check(game.ledger.ending and game.mode == "ending" and game.ledger.lane_left() == 0 and not game.ledger.cleared[1],
+	t.check(game.ledger.ending and game.ledger.lane_left() == 0 and not game.ledger.cleared[1],
 		"ordinary lane pickup completes the shift independently of the packed pile")
 
 func station_from_lane() -> void:

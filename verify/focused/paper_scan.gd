@@ -8,11 +8,14 @@ const Tour = preload("res://game/scale/tour.gd")
 # sent to the real MultiMesh, including refreshes that follow a pickup.
 class Probe extends Scan:
 	var positions := PackedVector3Array()
+	var kinds := PackedInt32Array()
 
 	func _mark(at: Vector3) -> void:
 		if _count == 0:
 			positions.clear()
+			kinds.clear()
 		positions.append(at)
+		kinds.append(_kind)
 		super(at)
 
 var t := Fixture.new("paper-scan")
@@ -131,6 +134,9 @@ func _hotel() -> void:
 	view.setup(dance,true)
 	t.check(scan.scan_hotel(dance,null,true,view) == dance.left,"Low includes the entire dance floor")
 	t.check(scan._ink.get_shader_parameter("equipment_depth")==Scan.HOTEL_DEPTH and scan._ink.get_shader_parameter("reduced"),"hotel depth guard and steady Low")
+	t.check(scan.kinds.count(0) == dance.left and scan.multimesh.use_custom_data,"base Find uses plain markers")
+	t.check(scan.scan_hotel(dance,null,true,view,1) == dance.left and scan.kinds.has(1) and not scan.kinds.has(2),
+			"Enhanced Find calls out dense real hotel piles")
 	var id: int = view._heights.keys()[0]
 	var base := float(view._heights[id])
 	var support: int = view._supports[id][0]
@@ -203,8 +209,25 @@ func _venues() -> void:
 		t.check(valid and expected.is_empty() and before == field.remaining and field.live_count == tour.total(),
 			"every occupied patch, no empty tile, no paper mutation")
 		if stage == 0:
+			field.paint_finishes(2)
+			scan.scan_field(field,false,2)
+			var marked := false
+			var accurate := true
+			for i in scan.positions.size():
+				var gold := field.finish_at(scan.positions[i]) == Scan.Field.Finish.GOLD
+				marked = marked or gold
+				accurate = accurate and (scan.kinds[i] == 2) == gold
+			t.check(marked and accurate,"Master marks exactly the gold finishes at displayed positions")
+			scan.scan_field(field)
+			t.check(scan.kinds.count(0) == scan.positions.size(),"a base scan clears every previous highlight")
 			_cut(field)
 		if stage == Tour.LAST:
+			field.gold_foil = true
+			scan.scan_field(field,true,1,5)
+			t.check(scan.kinds.has(1) and not scan.kinds.has(2),"Enhanced highlights crests before gold")
+			scan.scan_field(field,true,2,5)
+			t.check(scan.kinds.has(2) and field.remaining == before and scan._ink.get_shader_parameter("reduced"),
+					"Master also highlights Luck foil on Low without altering the floor")
 			_last_scraps(field)
 
 func _cut(field: Scan.Field) -> void:

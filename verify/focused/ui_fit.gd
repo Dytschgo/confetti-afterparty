@@ -53,7 +53,7 @@ func _clean(label: String, page: Control, frame: Control = null, strip := Rect2(
 func _fight(boss: BossHud) -> void:
 	var long := "He has swept every floor in this hotel, and he intends to sweep the very last of it with you."
 	var full := {"state":"fight", "attempts":1, "ultra_charge":1.0, "ultra_ready":true, "ultra_id":"annihilator",
-		"ultra_list":["annihilator", "phantom_express"], "reserve_ammo":999999999, "magazine":18, "phase":1}
+		"ultra_list":["annihilator", "phantom_express", "typhoon_drones"], "reserve_ammo":999999999, "magazine":18, "phase":1}
 	var states := {
 		"lesson": {"state":"intro"},
 		"calm": {},
@@ -63,6 +63,9 @@ func _fight(boss: BossHud) -> void:
 		"far": {"staggered":true, "stagger_left":0.5, "riposte_gap":22.0},
 		"riposte": {"staggered":true, "riposte_ready":true, "riposte_pos":Vector2(640, 300)},
 		"exposed": {"open":true, "phase":2},
+		"passives ready": {"passives":["supernova", "time_warp"], "passive_cooldowns":{}},
+		"passives resting": {"passives":["shock", "disco_ball"], "passive_cooldowns":{"shock":44.6, "disco_ball":9.2}, "ultra_active":true,
+			"ultra_ready":false, "ultra_title":"Hyper-Lattice Cage"},
 	}
 	for id: String in BossHud.UltraManager.ids():
 		var spec := BossHud.UltraManager.spec(id)
@@ -163,7 +166,7 @@ func _playing() -> void:
 func _plates_apart(hud: Hud, where: String) -> PackedStringArray:
 	var out := PackedStringArray()
 	var plates: Array[Control] = []
-	for id in ["RoomPanel", "ObjectivePanel", "ProgressPanel", "NoticePanel", "CashPanel", "PendingPanel", "BagPanel", "RelicPanel", "PromptPanel"]:
+	for id in ["RoomPanel", "ObjectivePanel", "ProgressPanel", "NoticePanel", "CashPanel", "BagPanel", "RelicPanel", "PromptPanel"]:
 		var plate := hud.find_child(id, true, false) as Control
 		if plate and plate.is_visible_in_tree():
 			plates.append(plate)
@@ -186,13 +189,7 @@ func _cards() -> void:
 
 
 func _shop() -> void:
-	# The strip constant has to lie on the cream of the real artwork.
-	var painted := Fit.painted_strip("res://ui/art/shop_shell.png", Shop.PLATE_SCALE)
-	t.check(Shop.STRIP.position.y >= painted.x and Shop.STRIP.end.y <= painted.y,
-			"header strip %s lies on the painted one %s" % [Shop.STRIP, painted])
-	var strip := Shop.STRIP.grow(-1.0)
-	for corner in [strip.position, Vector2(strip.end.x, strip.position.y), strip.end, Vector2(strip.position.x, strip.end.y)]:
-		t.check(Fit.on_cream("res://ui/art/shop_shell.png", Shop.PLATE_SCALE, Shop.FRAME, corner), "strip corner %s is on cream" % corner)
+	t.check(Rect2(0, 0, Shop.FRAME.x, Shop.BAR).encloses(Shop.STRIP), "the header %s lies in the title bar" % Shop.STRIP)
 	for state in ["hand", "service", "middle", "rich", "max", "billions"]:
 		var j := _journey(40)
 		var k := j.kit
@@ -218,16 +215,42 @@ func _shop() -> void:
 		var shop := Shop.new()
 		screen.add_child(shop)
 		shop.open_shop(j)
-		for skills in [false, true]:
-			shop._switch(skills)
-			for id: String in shop._visible_ids():
-				shop._rows[id].grab_focus()
-				await _clean("shop %s, %s" % [state, id], shop, shop._shell, Shop.STRIP)
-				if shop._peek.visible:
-					shop._toggle_next()
-					await _clean("shop %s, %s next" % [state, id], shop, shop._shell, Shop.STRIP)
-		if state == "middle":
-			shop._ask("wide", shop._rows.wide if shop._rows.wide.visible else shop._rows.shock)
+		for id: String in shop._visible_ids():
+			shop._rows[id].grab_focus()
+			await _clean("shop %s, %s" % [state, id], shop, shop._shell, Shop.STRIP)
+			if shop._peek.visible:
+				shop._toggle_next()
+				await _clean("shop %s, %s next" % [state, id], shop, shop._shell, Shop.STRIP)
+		shop.free()
+	for big in [1.0, 1.3]:
+		for pad in [false, true]:
+			await _skills(big, pad)
+	Options.text = 1.0
+	Controls.pad_active = false
+
+
+## The tree and the loadout with nothing, something and everything learned.
+func _skills(big: float, pad: bool) -> void:
+	Options.text = big
+	Controls.pad_active = pad
+	for points in [2, 40, 166]:
+		var j := _journey(284253852)
+		j.kit.levels.vacuum = 1
+		j.kit.belt.legacy_credit = points - 2
+		if points > 2:
+			for id: String in ["find"] + Shop.Ring.ACTIVES + Shop.Ring.PASSIVES:
+				while j.kit.belt.train(id):
+					if points < 166:
+						break
+		var shop := Shop.new()
+		screen.add_child(shop)
+		shop.open_shop(j)
+		var label := "%d points, text %.0f%%, %s" % [points, big * 100, "controller" if pad else "keys"]
+		for id: String in ["find"] + Shop.Ring.ACTIVES + Shop.Ring.PASSIVES:
+			shop.open_tree(id)
+			await _clean("tree %s, %s" % [id, label], shop, shop._shell, Shop.STRIP)
+		shop.open_fight_kit(j)
+		await _clean("loadout, " + label, shop, shop._shell, Shop.STRIP)
 		shop.free()
 
 
@@ -263,7 +286,7 @@ func _menus() -> void:
 			panel.open(page)
 			await _clean("%s settings, %s" % ["Works" if works else "hotel", page], menus)
 		panel.open("Sound")
-	menus.open_works_pause("CONFETTI WORKS   ·   PAUSED", "Confetti Works", "Aurora Grand Finale")
+	menus.open_works_pause("Confetti Works", j)
 	await _clean("Works pause", menus)
 	for room in [0, 2, 4]:
 		j.current = room
@@ -293,7 +316,7 @@ func _others() -> void:
 	var boss := BossHud.new()
 	root.add_child(boss)
 	await _settle()
-	boss.last_hall = "Aurora Grand Finale"
+	boss.campaign = j
 	boss.show_pause()
 	await _clean("boss pause", boss._menu_root)
 	boss.show_defeat({"boss_hp_ratio":0.4})
@@ -347,7 +370,13 @@ func _keys() -> void:
 func _planted() -> void:
 	var shop := Shop.new()
 	screen.add_child(shop)
+	# The classic journey still sells its skills on the second page.
 	var j := _journey(90000)
+	j.collection = false
+	j.kit = Kit.new()
+	j.tour.kit = j.kit
+	j.tour.upgrades = j.kit.levels
+	j.kit.cash = 90000
 	j.kit.levels.merge({"vacuum":1, "shock":2}, true)
 	shop.open_shop(j)
 	shop._switch(true)
@@ -362,9 +391,9 @@ func _planted() -> void:
 	hub.pad_active = false
 	hub._mark()
 	t.check(shop._equip[0].text == "Q", "and the keys again")
-	shop._back.position.y += 6
+	shop._back.position.y += 20
 	t.check("ShopBack crosses the header strip" in "\n".join(Fit.faults(shop, shop._shell, Shop.STRIP)), "a close button below its strip is caught")
-	shop._back.position.y -= 6
+	shop._back.position.y -= 20
 	for key: Button in shop._equip:
 		key.size.x = 72
 	t.check("EquipQ overlaps EquipC" in "\n".join(Fit.faults(shop, shop._shell, Shop.STRIP)), "overlapping key buttons are caught")

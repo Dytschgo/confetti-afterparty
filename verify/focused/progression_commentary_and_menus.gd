@@ -174,7 +174,10 @@ func _check_fresh_lobby_and_menus() -> void:
 	var confirm_body := ""
 	for lbl in scene.ui._screens["confirm_new"].find_children("*", "Label", true, false):
 		confirm_body += " " + (lbl as Label).text
-	t.check("Keeps your collectibles" in confirm_body and "Keeps only your settings" in confirm_body and "backed up" in confirm_body,
+	var confirm_all := confirm_body
+	for key in scene.ui._screens["confirm_new"].find_children("*", "Button", true, false):
+		confirm_all += " " + (key as Button).text + " " + (key as Button).accessibility_name
+	t.check("Keep my collectibles" in confirm_all and "Erase everything" in confirm_all,
 		"Confirm New Game dialog explains carry-over and the full reset")
 
 	# 2. Click New Game -> verify BOTH Cleaner AND Narrator opening commentary + subtitles!
@@ -295,7 +298,13 @@ func _check_first_bag(scene) -> void:
 		scene._advance_unload(ledger.unload_duration + 0.05)
 	t.check(kit.cash == 108 and "Buy the Lobby Vac" in scene.objective_text(),
 		"the sixth hand payout gives the shop hint immediately")
-	scene.narrator_voice.update(1.5)
+	# An explicit save directory without --collection-06 starts the classic
+	# campaign. Its reminder plays sooner, but a quick visit still retires it.
+	var collection := Fixture.flag("collection-06")
+	t.check(scene.journey.collection == collection and is_equal_approx(
+		scene.narrator_voice.delay_left, 2.0 if collection else 0.45),
+		"the Lobby Vac reminder uses the requested campaign's delay")
+	scene.narrator_voice.update(1.5 if collection else 0.35)
 	t.check(scene.narrator_voice.pending_id == &"buy_vacuum" and not scene.narrator_voice.is_speaking(),
 		"players following the prompt can open Supplies before the voice starts")
 	scene._menu_action("shop")
@@ -349,8 +358,8 @@ func _check_clean_slate() -> void:
 			and root.gui_get_focus_owner() == current_scene.ui.get_button("CancelButton"),
 			"Clean Slate is available with Cancel focused"):
 		return
-	t.check(clean.text == "Clean slate"
-		and current_scene.ui.get_button("ConfirmButton").text == "New run",
+	t.check("Erase everything" in clean.text + clean.accessibility_name
+		and "Keep my collectibles" in current_scene.ui.get_button("ConfirmButton").text + current_scene.ui.get_button("ConfirmButton").accessibility_name,
 		"the two restart choices have distinct labels")
 	var expected := old.profile.base.path_join("%08d" % (old.profile.number + 1))
 	var prior_slot := old.records.path(old.records.generation % 2)

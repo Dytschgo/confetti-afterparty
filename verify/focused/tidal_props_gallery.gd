@@ -5,7 +5,8 @@ extends "res://verify/focused/room_gallery.gd"
 ##   python scripts/gpu_run.py -- --resolution 1600x900
 ##     --script res://verify/focused/tidal_props_gallery.gd --
 ##     --save-dir=<empty dir> --out=<dir> [--low] [--only=lamp,reef]
-##     [--part=hall|0|1|2] (one half of the work, so parts can run side by side)
+##     [--part=hall|0|1|2|012] (hall or a selection of games)
+const Games = preload("res://verify/focused/games_open_close.gd")
 const PAPER_LAYER := preload("res://game/scale/view.gd").PAPER_LAYER
 const CLOCK := 11.0
 # name, eye, look-at, vertical field of view. Room metres.
@@ -32,37 +33,23 @@ var part := ""
 
 
 func _run() -> void:
+	room = 9
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--only="): only = a.trim_prefix("--only=").split(",")
 		elif a.begins_with("--part="): part = a.trim_prefix("--part=")
-	journey = _prepare()
-	set_meta("journey_session", journey)
-	game = load("res://game/scale/grand_tour.tscn").instantiate()
-	root.add_child(game)
-	current_scene = game
-	await _wait(2.0)
-	_unpause()
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-	_freeze()
+	var sites: Array[int] = []
+	for site in 3:
+		if part.is_empty() or part.contains(str(site)):
+			sites.append(site)
+	await _run_props(Games, sites, _hall, _stage)
+
+
+func _hall() -> void:
 	game.room._elapsed = 0.0
 	game.room.advance_landmark(CLOCK)
 	if part.is_empty() or part == "hall":
 		for view: Array in HALL:
 			await _view(game.room, view[0], view[1], view[2], view[3])
-	for site in 3:
-		if part.is_empty() or part.contains(str(site)):
-			await _stage(site)
-	quit()
-
-
-func _freeze() -> void:
-	game.set_process(false)
-	game.set_physics_process(false)
-	game.room.set_process(false)
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	for layer in game.find_children("*", "CanvasLayer", true, false):
-		(layer as CanvasLayer).hide()
 
 
 func _view(host: Node3D, label: String, eye: Vector3, to: Vector3, fov: float, like: Camera3D = null) -> void:
@@ -89,27 +76,8 @@ func _view(host: Node3D, label: String, eye: Vector3, to: Vector3, fov: float, l
 
 
 func _stage(site: int) -> void:
-	var arcade = game.arcade
-	arcade._mask = (1 << site) - 1
-	var stand: Vector2 = arcade._floor.landmarks["site_%d" % site]
-	game.set_process(true)
-	game.set_physics_process(true)
-	_unpause()
-	game.eye.make_current()
-	game.eye.position = Vector3(stand.x, 1.64, stand.y)
-	game.eye.look_at(arcade._floor.targets[site])
-	await _wait(0.4)
-	arcade.try_enter()
-	var limit := Time.get_ticks_msec() + 8000
-	while (arcade._opening != 0 or not arcade._attempt) and Time.get_ticks_msec() < limit:
-		await process_frame
-	if not arcade._attempt:
-		print("TIDAL site %d did not open: %s" % [site, game.notice])
-		return
-	await _wait(0.3)
-	_freeze()
-	var stage = arcade._attempt._view
-	var g = arcade._attempt.game
+	var stage = game.arcade._attempt._view
+	var g = game.arcade._attempt.game
 	stage.clock = CLOCK
 	if site == 2:
 		g.jelly_clock = 1.4
@@ -117,6 +85,11 @@ func _stage(site: int) -> void:
 	var lens: Camera3D = stage.camera
 	await _shot("game%d" % site, true)
 	if site == 1:
+		g.pressure = 1.0
+		stage.present(0.0)
+		await _view(stage, "jet_track", Vector3(-1.8,2.6,4.8), Vector3(g.carriage,2.1,0.0), 42.0, lens)
+		g.pressure = 0.0
+		stage.present(0.0)
 		await _view(stage, "tank_front", Vector3(0,3.4,9.6), Vector3(0,3.5,0), 44.0, lens)
 		await _view(stage, "tank_corner", Vector3(6.6,2.3,4.9), Vector3(3.3,1.2,0.6), 44.0, lens)
 		await _view(stage, "tank_top", Vector3(-6.4,7.4,4.6), Vector3(-3.4,5.8,0.4), 44.0, lens)
@@ -129,11 +102,15 @@ func _stage(site: int) -> void:
 			stage.present(0.0)
 			await _shot("game1_shell%d" % (level + 1), true)
 	elif site == 0:
+		var turtle: Node3D = stage._creatures[3]
+		await _view(stage, "turtle", turtle.position+Vector3(0.4,1.3,1.3), turtle.position, 34.0, lens)
 		for k in 3:
 			var at: Vector3 = stage._schools[k].position
 			await _view(stage, "fish_school%d" % k, at+Vector3(0.4,0.6,7.0), at, 34.0, lens)
 			await _view(stage, "fish_school%d_far" % k, stage.EYE, at, 25.0, lens)
 	else:
+		var gate: Vector3 = stage._grille.position+Vector3.UP*1.12
+		await _view(stage, "grille", gate+Vector3(0.3,0.55,-4.4), gate, 42.0, lens)
 		for i in g.jelly_count():
 			var at: Vector3 = stage._jellies[i].position
 			await _view(stage, "jelly%d" % i, at+Vector3(0.4,2.6,2.6), at-Vector3(0,0.3,0), 40.0, lens)
@@ -147,5 +124,3 @@ func _stage(site: int) -> void:
 			stage._cam_ready = false
 			stage.present(0.0)
 			await _shot("game2_jelly%d" % i, true)
-	arcade.leave()
-	await _wait(0.4)

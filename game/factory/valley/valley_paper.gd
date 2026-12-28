@@ -5,7 +5,7 @@ extends Node3D
 const Field = preload("res://game/factory/valley/valley_field.gd")
 const View = preload("res://game/scale/view.gd")
 const Layout = preload("res://game/factory/valley/layout.gd")
-const TOTAL := 100_000_000
+const TOTAL := preload("res://game/campaign/venue_identity.gd").WORKS_TOTAL
 const TERRACE := 9_000_000
 ## The paving stands this much over the ground.
 const DECK := 0.06
@@ -84,15 +84,18 @@ var _wave_reach := 0.0
 
 ## The columns. Needs no renderer, so the loading card runs beside it.
 func build(low: bool, swept := 0) -> void:
+	# Rounding down both shares would put a paid piece back on the floor.
+	swept = clampi(swept, 0, TOTAL)
+	var terrace_swept := swept * TERRACE / TOTAL
 	for terrace: bool in [false, true]:
 		var part := Floor.new()
 		part.field = Field.new()
+		part.field.gold_foil = true
 		part.up = 9.0 if terrace else 0.0
 		var share := TERRACE if terrace else TOTAL - TERRACE
 		var laid := part.field.lay(terrace, share)
 		assert(laid)
-		if swept > 0:
-			part.field.thin(int(float(swept) * share / TOTAL))
+		part.field.thin(terrace_swept if terrace else swept - terrace_swept)
 		part.view = Sheet.new()
 		for site: Vector3 in Layout.SITES:
 			if (site.y > 0.0) == terrace:
@@ -271,6 +274,10 @@ func collect_area(origin: Vector3, center: Vector3, radius: float, budget: int, 
 			part.field.pulse = pulse
 	if got > 0:
 		part.field.taken = ranges
+		# A disc's first pass covers only that disc. The track combines
+		# several, so the view must read every range to redraw the lane.
+		if spots.size() > 1:
+			part.field.dirty_prefix = 0
 		part.field.last_take = got
 		part.field.pulse += 1
 		_show(part, got, {"burst": true})

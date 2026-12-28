@@ -80,10 +80,10 @@ var _poll := 0.0
 var _board_left := 0.0
 var _bow := false
 var _swept := false
-var _crowd := AudioStreamPlayer.new()
-var _drum := AudioStreamPlayer.new()
+var _crowd: AudioStreamPlayer
+var _drum: AudioStreamPlayer
 var _shot: Array[AudioStreamPlayer3D] = []
-var _fall := AudioStreamPlayer.new()
+var _fall: AudioStreamPlayer
 
 func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, started: int) -> void:
 	super(tour_host,low_graphics,reduced_motion,started)
@@ -104,6 +104,10 @@ func setup(tour_host: Node3D, low_graphics: bool, reduced_motion: bool, started:
 		voice.position = ARCHES[i]+Vector3.UP
 		add_child(voice)
 		_shot.append(voice)
+	# A show used only for its clock never builds the room or owns audio nodes.
+	_crowd = AudioStreamPlayer.new()
+	_drum = AudioStreamPlayer.new()
+	_fall = AudioStreamPlayer.new()
 	for player: AudioStreamPlayer in [_crowd,_drum,_fall]:
 		player.bus = &"Music" if player == _drum else &"World"
 		player.max_polyphony = 3

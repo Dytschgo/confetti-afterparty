@@ -6,7 +6,7 @@ extends CanvasLayer
 ## actions; the game owns mode changes, mouse capture and persistence.
 ##
 ## Automation: every menu button has a stable name (StartButton, ResumeButton,
-## SettingsButton, PhotosButton, QuitButton, BackButton, Upgrade_<id>, VolumeSlider,
+## SettingsButton, QuitButton, BackButton, Upgrade_<id>, VolumeSlider,
 ## SensitivitySlider, LowGraphicsToggle, VSyncToggle). Only the active screen is attached to the tree,
 ## so find_child(name, true, false) returns the visible control for the current mode.
 ## Inactive screens are detached at the end of the frame in which the mode changes.
@@ -20,10 +20,13 @@ const Art := preload("ui_art.gd")
 const Hud := preload("hud.gd")
 const SettingsPanel := preload("settings_panel.gd")
 const Quiet := preload("res://ui/quiet_list.gd")
-const CloseButton := preload("res://ui/close_button.gd")
+const Controls = preload("res://game/controls.gd")
+const Glyph := preload("res://ui/glyph.gd")
+const PartyTitle := preload("res://ui/party_title.gd")
+const FallingPaper := preload("res://ui/falling_paper.gd")
 
 const GAME_MODES := ["play", "pause", "shop"]
-const SUB_MODES := ["settings", "photos"]
+const SUB_MODES := ["settings"]
 # Upgrade row geometry, measured on the approved row art at 76 px tall.
 const ROW_HEIGHT := 76.0
 
@@ -45,8 +48,8 @@ var _restoring_focus := false
 var _campaign_resume: Button
 var _campaign_error: Label
 var _cancel_new: Button
-var _album_title: Label
-var _albums: Array[Button] = []
+var _party: PartyTitle
+var _paper: FallingPaper
 var _start_button: Button
 # Pause
 var _pause_room: Label
@@ -59,13 +62,6 @@ var _shop_grid: VBoxContainer
 var _shop_back: Button
 var _vac_card := {}
 var _cards := {}
-# Photos
-var _prints := {}
-# Ending
-var _end_cleaned: Label
-var _end_cash: Label
-var _end_relics: Label
-var _end_title: Label
 
 
 func _init() -> void:
@@ -108,10 +104,11 @@ func render(state: Dictionary) -> void:
 	_update_pause(state)
 	_update_settings(state)
 	_update_shop(state)
-	_update_photos(state)
-	_update_ending(state)
 	hud.update(state)
-	_backdrop.animate = not bool(state.get("low_graphics", false))
+	var calm := bool(state.get("low_graphics", false)) or bool(state.get("reduce_motion", false))
+	if _paper.still != calm:
+		_paper.still = calm
+		_party.still = calm
 	if mode != _mode:
 		_switch(mode)
 
@@ -148,6 +145,8 @@ func _ensure_built() -> void:
 	_backdrop = Art.Backdrop.new()
 	_backdrop.name = "Backdrop"
 	root.add_child(_backdrop)
+	_paper = FallingPaper.new()
+	_backdrop.add_child(_paper)
 	hud = Hud.new()
 	root.add_child(hud)
 	_dim = ColorRect.new()
@@ -170,8 +169,6 @@ func _ensure_built() -> void:
 	_build_pause()
 	_build_settings()
 	_build_shop()
-	_build_photos()
-	_build_ending()
 	for screen in _screens.values():
 		_own(screen, screen)
 
@@ -291,8 +288,8 @@ func _build_title() -> void:
 	m.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	m.set_anchors_preset(Control.PRESET_FULL_RECT)
 	m.add_theme_constant_override("margin_left", 84)
-	m.add_theme_constant_override("margin_top", 56)
-	m.add_theme_constant_override("margin_bottom", 64)
+	m.add_theme_constant_override("margin_top", 40)
+	m.add_theme_constant_override("margin_bottom", 48)
 	s.add_child(m)
 	var v := VBoxContainer.new()
 	v.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -300,17 +297,17 @@ func _build_title() -> void:
 	v.custom_minimum_size.x = 500
 	v.add_theme_constant_override("separation", 10)
 	m.add_child(v)
-	var title := _label(v, "DisplayDark", "Confetti\nAfterparty")
-	title.add_theme_constant_override("line_spacing", -18)
-	_gap(v, 18)
+	_party = PartyTitle.new()
+	v.add_child(_party)
+	_gap(v, 26)
 	var menu := VBoxContainer.new()
 	menu.name = "Menu"
 	menu.custom_minimum_size.x = 330
 	menu.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	menu.add_theme_constant_override("separation", 5)
+	menu.add_theme_constant_override("separation", 16)
 	v.add_child(menu)
-	_start_button = _button(menu, "StartButton", "New Game", "QuietRow", "new_game")
-	_campaign_resume = _button(menu, "ResumeButton", "Resume Game", "QuietRow", "resume_game")
+	_start_button = _button(menu, "StartButton", "New game", "QuietRow", "new_game")
+	_campaign_resume = _button(menu, "ResumeButton", "Continue", "QuietRow", "resume_game")
 	_campaign_resume.disabled = true
 	_campaign_resume.focus_mode = Control.FOCUS_NONE
 	var settings := _button(menu, "SettingsButton", "Settings", "QuietRow", "settings")
@@ -323,17 +320,45 @@ func _build_title() -> void:
 
 
 func _build_confirm_new() -> void:
-	var v := Quiet.dock(_screen("confirm_new"), 470)
-	_label(v, "Heading", "Start a new game?")
+	var v := Quiet.dock(_screen("confirm_new"), 500)
+	_label(v, "Heading", "Start a new game")
+	_gap(v, 10)
+	var confirm := _fresh_start(v, "ConfirmButton", "Keep my collectibles", "confirm_new", true)
 	_gap(v, 4)
+	var clean := _fresh_start(v, "CleanSlateButton", "Erase everything", "confirm_clean_slate", false)
+	_gap(v, 18)
 	_cancel_new = _button(v, "CancelButton", "Cancel", "QuietRow", "cancel_new")
-	var confirm := _button(v, "ConfirmButton", "New run", "QuietRow", "confirm_new")
-	_label(v, "MutedDark", "Keeps your collectibles.", true)
-	var clean := _button(v, "CleanSlateButton", "Clean slate", "QuietRow", "confirm_clean_slate")
-	_label(v, "MutedDark", "Keeps only your settings.", true)
-	_chain([_cancel_new, confirm, clean])
-	_gap(v, 4)
-	_label(v, "MutedDark", "This game is backed up either way.", true)
+	_chain([confirm, clean, _cancel_new])
+
+
+## One way to begin again. The icons say what stays and what goes.
+func _fresh_start(parent: Control, id: String, text: String, event: String, keeps: bool) -> Button:
+	var b := _button(parent, id, "", "QuietRow", event)
+	b.custom_minimum_size.y = 128
+	b.accessibility_name = text + (": rooms, cash and upgrades start over, collectibles stay" if keeps else ": rooms, cash, upgrades and collectibles start over")
+	var title := _label(b, "CardTitle", text)
+	title.add_theme_font_size_override("font_size", 23)
+	title.position = Vector2(22, 14)
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var parts := [["trophy", "Collectibles", keeps], ["rooms", "Rooms", false], ["cash", "Cash", false], ["bolt", "Upgrades", false]]
+	for i in parts.size():
+		var stays: bool = parts[i][2]
+		var icon := Glyph.new(parts[i][0], 30, P.TEAL_LIGHT if stays else Color(P.STEEL, 0.55))
+		icon.struck = not stays
+		icon.position = Vector2(56 + i * 100 - 15, 54)
+		b.add_child(icon)
+		if stays:
+			var tick := Glyph.new("check", 16, P.AMBER)
+			tick.position = icon.position + Vector2(26, -6)
+			b.add_child(tick)
+		var word := _label(b, "Muted", parts[i][1])
+		word.add_theme_font_size_override("font_size", 14)
+		word.add_theme_color_override("font_color", P.IVORY if stays else P.STEEL)
+		word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		word.position = Vector2(56 + i * 100 - 50, 92)
+		word.size = Vector2(100, 20)
+		word.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return b
 
 
 func _build_pause() -> void:
@@ -348,25 +373,16 @@ func _build_pause() -> void:
 	_gap(v, 2)
 	var resume := _button(v, "ResumeButton", "Resume shift", "QuietRow", "resume")
 	var settings := _button(v, "SettingsButton", "Settings", "QuietRow", "settings")
-	var photos := _button(v, "PhotosButton", "Room photos", "QuietRow", "photos")
 	var quit := _button(v, "QuitButton", "Save and quit", "QuietRow", "quit")
-	_chain([resume, settings, photos, quit])
+	_chain([resume, settings, quit])
 
 
 func _build_settings() -> void:
 	var s := _screen("settings")
 	var v := Quiet.dock(s, 560)
-	var top := HBoxContainer.new()
-	v.add_child(top)
-	_label(top, "Heading", "Settings").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_label(v, "Heading", "Settings")
 	# For the pointer, as in the pause menu. The keyboard has Esc.
-	var cross := CloseButton.new()
-	cross.name = "CloseMenu"
-	cross.on_metal()
-	cross.focus_mode = Control.FOCUS_NONE
-	cross.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	cross.pressed.connect(_emit.bind("back", null))
-	top.add_child(cross)
+	Quiet.cross(s, 560, _emit.bind("back", null))
 	_settings_panel = SettingsPanel.new()
 	v.add_child(_settings_panel)
 	_settings_panel.action.connect(_emit)
@@ -499,135 +515,6 @@ func _connect_shop_card(button: Button, id: String) -> void:
 			_emit("shop_denied"))
 
 
-func _build_photos() -> void:
-	var s := _screen("photos")
-	var center := _centered(s)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
-	center.add_child(v)
-	var eyebrow := _label(v, "EyebrowDark", "ROOM PHOTOS  ·  BEFORE AND AFTER")
-	eyebrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var heading := _label(v, "HeadingDark", "Look what you did to the place")
-	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_album_title = heading
-	_gap(v, 8)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 36)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_child(row)
-	_prints["before"] = _print(row, "Before", "when you clocked in")
-	_prints["after"] = _print(row, "After", "when the floor came clean")
-	_gap(v, 8)
-	var tabs := HBoxContainer.new()
-	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
-	tabs.add_theme_constant_override("separation", 12)
-	v.add_child(tabs)
-	_albums = [_button(tabs, "LobbyAlbum", "Hotel Lobby", "DarkGhostButton", "album", 0),
-			_button(tabs, "DanceAlbum", "The After Hours", "DarkGhostButton", "album", 1)]
-	for tab in _albums:
-		tab.custom_minimum_size.x = 230
-	var back := _button(tabs, "BackButton", "Back", "DarkGhostButton", "back")
-	back.custom_minimum_size.x = 220
-	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-
-
-## Graphite photo mount: the picture shows through the frame's transparent window and
-## the caption sits on its brushed lower rail.
-func _print(parent: Control, caption: String, sub: String) -> Dictionary:
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 6)
-	parent.add_child(v)
-	var frame := Art.Plate.new("photo_frame", Vector2(460, 262))
-	frame.draw_art = false
-	v.add_child(frame)
-	var window := Rect2(0.029, 0.084, 0.941, 0.765)
-	var well := ColorRect.new()
-	well.color = P.GRAPHITE_DEEP
-	frame.place(well, window)
-	var empty := Label.new()
-	empty.theme_type_variation = "MutedDark"
-	empty.text = "No photo yet\nClear this room to develop it"
-	empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	frame.place(empty, window)
-	var picture := TextureRect.new()
-	picture.name = caption + "Photo"
-	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	frame.place(picture, window.grow(0.006))
-	var mount := TextureRect.new()
-	mount.texture = A.tex("photo_frame")
-	mount.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	mount.stretch_mode = TextureRect.STRETCH_SCALE
-	frame.place(mount, Rect2(0, 0, 1, 1))
-	var cap := _text("InkHeading", caption, HORIZONTAL_ALIGNMENT_CENTER)
-	frame.place(cap, Rect2(0.12, 0.865, 0.76, 0.11))
-	for c in [well, empty, picture, mount]:
-		(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sub_label := _label(v, "MutedDark", sub)
-	sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	return {"picture": picture, "empty": empty}
-
-
-func _build_ending() -> void:
-	var s := _screen("ending")
-	var center := _centered(s)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 24)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	center.add_child(row)
-	var v := _dialog(row, 700)
-	(v.get_parent() as Control).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_label(v, "Eyebrow", "NEXT STOP  ·  GRAND TOUR")
-	_end_title = _label(v, "Display", "Fan lane clear")
-	_end_title.add_theme_constant_override("line_spacing", -12)
-	_label(v, "Body", "Sell your bag and spend your hotel cash first. Press E at the rear doors for a one-way trip with your upgrades. Clear the room for a photo.", true)
-	_gap(v, 2)
-	var stats := HBoxContainer.new()
-	stats.add_theme_constant_override("separation", 10)
-	v.add_child(stats)
-	_end_cleaned = _stat(stats, "PIECES CLEANED HERE")
-	_end_cash = _stat(stats, "HOTEL CASH")
-	_end_relics = _stat(stats, "SHIFT MILESTONES")
-	_gap(v, 2)
-	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 10)
-	v.add_child(buttons)
-	var photos := _button(buttons, "PhotosButton", "Room photos", "", "photos")
-	photos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var resume := _button(buttons, "ResumeButton", "Keep cleaning", "GhostButton", "resume")
-	resume.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var quit := _button(buttons, "QuitButton", "Save and quit", "GhostButton", "quit")
-	quit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for b in [photos, resume, quit]:
-		b.focus_neighbor_top = NodePath(".")
-		b.focus_neighbor_bottom = NodePath(".")
-	photos.focus_neighbor_left = photos.get_path_to(quit)
-	quit.focus_neighbor_right = quit.get_path_to(photos)
-	# Party Crown trophy beside the card.
-	for b in [photos, resume, quit]:
-		b.add_theme_font_size_override("font_size", 18)
-	var crown := Art.ItemIcon.new("crown", 320)
-	crown.name = "PartyCrown"
-	crown.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(crown)
-
-
-func _stat(parent: Control, caption: String) -> Label:
-	var panel := PanelContainer.new()
-	panel.theme_type_variation = "StatPlate"
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	parent.add_child(panel)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 0)
-	panel.add_child(v)
-	var value := _label(v, "Stat", "")
-	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var cap := _label(v, "StatCaption", caption)
-	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	return value
-
-
 # -- Updates -------------------------------------------------------------------
 
 func _update_title(s: Dictionary) -> void:
@@ -645,7 +532,7 @@ func _update_title(s: Dictionary) -> void:
 	_campaign_resume.focus_mode = Control.FOCUS_ALL if saved else Control.FOCUS_NONE
 	if refocus:
 		_restoring_focus = true
-		_default_focus("title").grab_focus()
+		Controls.focus(_default_focus("title"))
 		_restoring_focus = false
 
 
@@ -751,30 +638,6 @@ func _link_shop_focus(rows: Array[Button]) -> void:
 	back.focus_neighbor_left = NodePath(".")
 
 
-func _update_photos(s: Dictionary) -> void:
-	_album_title.text = str(s.get("album_room", "Room photos"))
-	# The room on show is the lit one.
-	for i in _albums.size():
-		_albums[i].theme_type_variation = &"DarkPrimaryButton" if i == int(s.get("album_index", 0)) else &"DarkGhostButton"
-	for key in ["before", "after"]:
-		var tex: Variant = s.get(key + "_photo", null)
-		var p: Dictionary = _prints[key]
-		var picture: TextureRect = p.picture
-		picture.texture = tex as Texture2D if tex is Texture2D else null
-		(p.empty as Label).visible = picture.texture == null
-		if key == "before":
-			p.empty.text = "No arrival photo saved"
-		else:
-			var left := int(s.get("album_left", 0))
-			p.empty.text = "%s left to clean for this photo" % left if left > 0 else "No clear photo saved"
-
-
-func _update_ending(s: Dictionary) -> void:
-	_end_cleaned.text = "%s / %s" % [P.count(int(s.get("cleaned", 0))), P.count(int(s.get("total", 0)))]
-	_end_cash.text = P.money(int(s.get("cash", 0)))
-	var finds := int(bool(s.get("relic", false))) + int(bool(s.get("remote", false))) + int(bool(s.get("fan", false)))
-	_end_relics.text = "%d / 3" % finds
-
 # -- Mode switching and focus -------------------------------------------------------
 
 func _switch(mode: String) -> void:
@@ -788,21 +651,16 @@ func _switch(mode: String) -> void:
 	match mode:
 		"title", "confirm_new":
 			_context = "night"
-		"ending":
-			_context = "sunrise"
-		"settings", "photos":
+		"settings":
 			if old == "title":
 				_context = "night"
-			elif old == "ending":
-				_context = "sunrise"
 			elif old in GAME_MODES or old == "":
 				_context = "game" if old != "" else "night"
 		_:
 			_context = "game"
 	_backdrop.visible = _context != "game"
-	_backdrop.variant = "sunrise" if _context == "sunrise" else "night"
-	# Photos get the whole stage; pause, shop and settings keep the HUD dimmed behind.
-	hud.visible = _context == "game" and mode != "photos"
+	# Pause, shop and settings keep the HUD dimmed behind.
+	hud.visible = _context == "game"
 	_dim.visible = _context == "game" and mode != "play"
 
 	for m in _screens:
@@ -833,7 +691,7 @@ func _switch(mode: String) -> void:
 		target = _default_focus(mode)
 	if target:
 		_restoring_focus = true
-		target.grab_focus()
+		Controls.focus(target)
 		_restoring_focus = false
 
 
@@ -858,10 +716,6 @@ func _default_focus(mode: String) -> Control:
 				if b.visible and not (b as Button).disabled:
 					return b
 			return _shop_back
-		"photos":
-			return _screens.photos.find_child("BackButton", true, false)
-		"ending":
-			return _screens.ending.find_child("PhotosButton", true, false)
 	return null
 
 

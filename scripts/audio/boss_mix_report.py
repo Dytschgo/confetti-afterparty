@@ -4,6 +4,7 @@
 
 DIR holds what verify/focused/boss_mix.gd recorded. dB, RMS unless it says peak.
 """
+import json
 import sys
 from pathlib import Path
 import numpy as np
@@ -72,6 +73,14 @@ def measure(folder):
     out["thrust warning over held fire"] = rms(cut(warn, at, .2)) - rms(cut(rest, at, .2))
     out["thrust warning in its clearest octave"] = clearest(warn, rest, at, .2)
     out["held-fire warning, peak"] = 20 * np.log10(np.abs(warn[1]).max())
+    chime = Path(folder) / "last_chime.json"
+    if chime.exists():
+        notes = json.loads(chime.read_text(encoding="utf-8"))
+        warn, rest = load(folder, "last_chime_warn"), load(folder, "last_chime_rest")
+        at = onset(warn)
+        for key in ("chime_high", "chime_low"):
+            start = at + notes[key] - notes["chime_high"]
+            out[f"{key} over gunfire, 200 ms"] = rms(cut(warn, start, .2)) - rms(cut(rest, start, .2))
     if (Path(folder) / "reload_warn.wav").exists():
         warn, rest = load(folder, "reload_warn"), load(folder, "reload_rest")
         at = onset(warn)
@@ -94,5 +103,5 @@ def measure(folder):
 
 if __name__ == "__main__":
     columns = [measure(folder) for folder in sys.argv[1:]]
-    for key in columns[0]:
-        print(f"{key:38}" + "".join(f"{c[key]:9.1f}" for c in columns))
+    for key in dict.fromkeys(k for c in columns for k in c):
+        print(f"{key:38}" + "".join(f"{c[key]:9.1f}" if key in c else "        -" for c in columns))

@@ -59,7 +59,15 @@ func run(root, walkthrough: String, phase: String, perf_file: String) -> void:
 	game.cleaner_voice.line_started.connect(func(id: StringName): voice_lines.append(id))
 	Engine.time_scale = 1.0 if "--real-time" in OS.get_cmdline_user_args() else 3.0
 	await frames(5)
+	if not rehearsal and game.journey:
+		# The native title builds Supplies asynchronously, then the pause menu.
+		# Even a short Continue must let that work finish before shutdown.
+		if not expect(await wait_until(func(): return game.pages.shop != null and game.pages.menus != null \
+				and not game.pages.shop.visible, 300), "Supplies and pause menu ready on the title"):
+			return
 	match phase:
+		"fresh", "lobby":
+			await walkthrough_route(phase == "lobby")
 		"reopen":
 			await reopened()
 		"interrupt", "finish-unload", "paid-reopen":
@@ -70,10 +78,11 @@ func run(root, walkthrough: String, phase: String, perf_file: String) -> void:
 			await packed_reopen()
 		"packed-ending-reopen":
 			await packed_ending_reopen()
-		"packed-after-photo":
-			await packed_staged_after_photo()
+		"packed-cleared":
+			await packed_staged_clear()
 		_:
-			await walkthrough_route(phase == "lobby")
+			fail("Unsupported walkthrough phase: " + phase)
+			return
 	if not broken:
 		marks.desktop.godot_focus_at_end = get_window().has_focus()
 		marks.desktop.pointer_at_end = Input.mouse_mode
@@ -125,6 +134,18 @@ func wait_until(condition: Callable, ticks_max: int) -> bool:
 		await get_tree().physics_frame
 	return condition.call()
 
+func wait_for_cleaner(id: StringName) -> bool:
+	# The mixer plays in wall time even during an accelerated rehearsal.
+	# Allow the current clip to finish and the voices to take their turn.
+	var seconds: float = game.cleaner_voice.pace.PAIR_BREAK + 1.0
+	for speaker: AudioStreamPlayer in [game.narrator_voice.speaker, game.cleaner_voice.speaker]:
+		if speaker.playing:
+			seconds += speaker.stream.get_length()
+	var deadline := Time.get_ticks_msec() + ceili(seconds * 1000.0)
+	while game.cleaner_voice.pending_id == id and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	return voice_lines.has(id)
+
 func inject(event: InputEventFromWindow) -> void:
 	event.device = DRIVER_INPUT_DEVICE
 	event.window_id = get_window().get_window_id()
@@ -169,7 +190,7 @@ func select_campaign(saved: bool) -> bool:
 	var start := game.ui.get_button("StartButton") as Button
 	var resume := game.ui.get_button("ResumeButton") as Button
 	if not expect(game.mode == "title" and start != null and resume != null \
-			and start.text == "New Game" and not start.disabled and resume.text == "Resume Game" \
+			and start.text == "New game" and not start.disabled and resume.text == "Continue" \
 			and resume.disabled == (not saved), "campaign title matches saved progress"):
 		return false
 	return await click_button("ResumeButton" if saved else "StartButton")
@@ -178,12 +199,19 @@ func click_button(id: String) -> bool:
 	var button := game.ui.get_button(id) as Button
 	if (button == null or not button.is_visible_in_tree()) and game.pages != null and game.pages.menus != null:
 		button = game.pages.menus.get_button(id) as Button
+	return await click_control(button, id)
+
+func click_control(button: Button, id: String, select_row := false) -> bool:
 	if button == null or not button.is_visible_in_tree() or button.disabled:
 		fail("Missing or disabled menu button " + id)
 		return false
 	if rehearsal:
-		# The headless window has no area, so GUI picking drops pointer clicks. Press the same button.
-		button.pressed.emit()
+		# Headless has no GUI picking. A pointer selects a Supplies row by focus,
+		# whereas emitting its pressed signal would buy it like Enter.
+		if select_row:
+			button.grab_focus()
+		else:
+			button.pressed.emit()
 		await frames(5)
 		return true
 	var local: Vector2 = button.get_global_rect().get_center()
@@ -305,7 +333,7 @@ func stride(point: Vector2, tolerance: float) -> bool:
 
 func work_point(point: Vector2) -> bool:
 	var distance := position2().distance_to(point)
-	if distance < 0.37 or distance > (3.55 if game.ledger.level("vacuum") else 2.50) or bank_blocks_aim(position2(), point):
+	if distance < 0.37 or distance > (3.55 if game.ledger.level("vacuum") else 2.50) or blocked_aim(position2(), point):
 		var width := 11.6 if game.ledger.room == 1 else 8.2
 		var depth := 9.8 if game.ledger.room == 1 else 9.15
 		var station: Vector2 = game.venue.station()
@@ -315,7 +343,7 @@ func work_point(point: Vector2) -> bool:
 			var stand := (point + offset).clamp(Vector2(-width, -depth), Vector2(width, depth))
 			if stand.distance_to(station) < 1.22:
 				stand = Vector2(station.x + 1.46, station.y - 0.81)
-			if not bank_blocks_aim(stand, point) and await walk(stand):
+			if not blocked_aim(stand, point) and await walk(stand) and not blocked_aim(position2(), point):
 				positioned = true
 				break
 		if not positioned:
@@ -337,21 +365,22 @@ func work_point(point: Vector2) -> bool:
 	if not collected:
 		failed_pick = {"aim": str(game.floor_aim()), "cooldown": game.collect_wait,
 			"pressed": Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT), "focused": get_window().has_focus(),
-			"mode": game.mode, "photo_busy": game.photo_busy, "unloading": game.ledger.unload_elapsed}
+			"mode": game.mode, "unloading": game.ledger.unload_elapsed}
 	button_event(false, at)
 	return collected
 
-func bank_blocks_aim(standing_at: Vector2, point: Vector2) -> bool:
+func blocked_aim(standing_at: Vector2, point: Vector2) -> bool:
 	var eye := Vector3(standing_at.x, game.camera.global_position.y, standing_at.y)
 	var field = game.ledger.fields[game.ledger.room]
+	var target := Vector3(point.x, field.surface_height(point, game.ledger.loose_exclusion()), point.y)
+	if not field.clear_sight(eye, target):
+		return true
 	if packed_room():
 		# Loose paper is reachable only along a line of sight that clears the packed pile.
-		var surface := Vector3(point.x, field.surface_height(point, game.ledger.loose_exclusion()), point.y)
-		var hit: Variant = game.packed_aim(eye, surface - eye)
-		return hit != null and eye.distance_to(hit.position) < eye.distance_to(surface) - 0.05
+		var hit: Variant = game.packed_aim(eye, target - eye)
+		return hit != null and eye.distance_to(hit.position) < eye.distance_to(target) - 0.05
 	if game.ledger.room != 1 or game.ledger.bank == null:
 		return false
-	var target := Vector3(point.x, field.surface_height(point, game.ledger.loose_exclusion()), point.y)
 	return game.bank_aim(eye, (target - eye).normalized()) != null
 
 func station() -> bool:
@@ -414,11 +443,31 @@ func clear_range(first: int, end: int, stop: Callable, lane_only := false) -> bo
 	return expect(stop.call(), "Cleaning route stopped before target")
 
 func buy(id: String) -> bool:
-	if not await station():
+	if not expect(await station(), "reach the station before buying " + id):
 		return false
 	if game.mode != "shop":
 		await tap(KEY_B)
-	return await click_button("Upgrade_" + id)
+	var price: int = Ledger.UPGRADES[id][2][0]
+	var cash: int = game.ledger.cash
+	if not expect(game.mode == "shop" and game.ledger.level(id) == 0 and cash >= price, "ready to buy " + id):
+		return false
+	if game.journey:
+		var shop = game.pages.shop
+		if not expect(game.pages.mode == "shop" and shop != null and shop.is_visible_in_tree(), "B opens Supplies"):
+			return false
+		var row_id := "Buy_" + str(Ledger.Supplies.HOTEL.get(id, id))
+		var row := shop.find_child(row_id, true, false) as Button
+		if not await click_control(row, row_id, true):
+			return false
+		if not expect(row.has_focus() and game.ledger.cash == cash and game.ledger.level(id) == 0,
+				"select " + id + " without buying it"):
+			return false
+		if not await click_control(shop.find_child("BuyButton", true, false) as Button, "BuyButton"):
+			return false
+	elif not await click_button("Upgrade_" + id):
+		return false
+	return expect(game.ledger.level(id) == 1 and game.ledger.cash == cash - price,
+		"buy %s once for $%d" % [id, price])
 
 func walkthrough_route(lobby_only: bool) -> void:
 	if not expect(game.mode == "title" and game.ledger.revision == 0, "fresh title and isolated save"):
@@ -426,11 +475,11 @@ func walkthrough_route(lobby_only: bool) -> void:
 	await shot("00-title")
 	if not await select_campaign(false):
 		return
-	if not expect(await wait_until(func(): return game.mode == "play" and not game.photo_busy, 95), "start returns to gameplay"):
+	if not expect(await wait_until(func(): return game.mode == "play", 95), "start returns to gameplay"):
 		return
 	if not expect(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "automated gameplay leaves the pointer free"):
 		return
-	if not expect(await wait_until(func(): return voice_lines.has(&"start"), 90), "cleaner speaks after starting a fresh shift"):
+	if not expect(await wait_for_cleaner(&"start"), "cleaner speaks after starting a fresh shift"):
 		return
 	await shot("01-lobby-before")
 	await tap(KEY_ESCAPE)
@@ -484,30 +533,27 @@ func walkthrough_route(lobby_only: bool) -> void:
 		return
 	if not expect(game.ledger.level("width") == 1, "upgraded tool exercised"):
 		return
+	# In the connected hotel the last pickup opens the gate and pays the
+	# clear bonus together. Check the whole balance, including both finds.
+	var earned: int = lobby.points.size() * game.ledger.piece_value()
+	if game.journey:
+		earned += game.lobby.FINDS.size() * game.lobby.TIP
+	var spent: int = Ledger.FIRST_TOOL_COST + Ledger.UPGRADES["width"][2][0]
 	if not await clear_range(0, lobby.points.size(), func(): return game.ledger.gate_open()):
 		return
 	marks.gate_open = true
-	var banked: int = game.ledger.cash + game.ledger.pending
-	var bonus_paper: int = lobby.left * game.ledger.piece_value()
 	if not await clear_range(0, lobby.points.size(), func(): return lobby.left == 0):
 		return
-	if not expect(game.ledger.cash + game.ledger.pending == banked + bonus_paper + 150, "full-clear reward precisely $150 once"):
+	if not expect(game.ledger.cash + game.ledger.pending == earned - spent + 150, "full-clear reward precisely $150 once"):
 		return
-	if not expect(await wait_until(func(): return not game.photo_busy, 90), "full-clear photo completes"):
-		return
-	if not expect(game.ledger.cleared[0] and (rehearsal or (valid_photo(0, "before") and valid_photo(0, "after"))), "full-clear badge and both photos when rendered"):
+	if not expect(game.ledger.cleared[0], "full-clear badge"):
 		return
 	if not await unload():
 		return
-	await tap(KEY_P)
-	await shot("03-lobby-photos")
-	await tap(KEY_ESCAPE)
-	if not expect(game.mode == "play" and await walk(game.venue.door() + Vector2(0, 0.42)), "reach lobby exit"):
+	await shot("03-lobby-clear")
+	if not await enter_dance_floor():
 		return
-	await tap(KEY_E)
-	if not expect(game.ledger.room == 1 and await wait_until(func(): return not game.photo_busy, 100), "cross room gate through normal interaction"):
-		return
-	if not expect(await wait_until(func(): return voice_lines.has(&"dance"), 150), "cleaner reacts at the dance floor reveal"):
+	if not expect(await wait_for_cleaner(&"dance"), "cleaner reacts at the dance floor reveal"):
 		return
 	await shot("04-dance-before")
 	var dance = game.ledger.fields[1]
@@ -536,7 +582,7 @@ func walkthrough_route(lobby_only: bool) -> void:
 	await ticks(3)
 	await shot("06-fan-before")
 	await tap(KEY_E)
-	if not expect(game.fan_time > 0.0, "normal E interaction starts stage fan"):
+	if not expect(await wait_until(func(): return game.fan_time > 0.0, 90), "normal E interaction starts stage fan"):
 		return
 	look(1.24, -0.30)
 	await ticks(16)
@@ -550,11 +596,9 @@ func walkthrough_route(lobby_only: bool) -> void:
 	await shot("08-fan-lane")
 	if not await clear_range(dance.pile_begin, dance.points.size(), func(): return game.ledger.ending):
 		return
-	if not expect(game.ledger.lane_left() == 0 and game.mode == "ending", "sweep lane to ending"):
+	if not expect(game.ledger.lane_left() == 0 and game.ledger.ending, "sweep lane to ending"):
 		return
 	await shot("09-ending")
-	if not await click_button("ResumeButton"):
-		return
 	if not await frame_lane():
 		return
 	await shot("10-lane-clean")
@@ -567,6 +611,25 @@ func walkthrough_route(lobby_only: bool) -> void:
 	marks.finished_ms_wall = Time.get_ticks_msec() - initial_time
 	marks.time_scale = Engine.time_scale
 	marks.full_clear = true
+
+func enter_dance_floor() -> bool:
+	var approach: Vector2 = game.venue.doors.forward.approach() if game.journey else game.venue.door() + Vector2(0, 0.42)
+	if not expect(game.mode == "play" and await walk(approach, 0.15), "reach lobby exit"):
+		return false
+	if game.journey:
+		look_toward(game.venue.doors.forward.global_position + Vector3.UP * 1.6)
+		await ticks(2)
+	if not expect(game.near_door(), "face the lobby exit within reach"):
+		return false
+	await tap(KEY_E)
+	if game.journey:
+		if not expect(game.mode == "door" and game.pages.mode == "door" and game.pages.target == 1,
+				"E opens the dance floor report"):
+			return false
+		if not await click_button("TravelButton"):
+			return false
+	return expect(await wait_until(func(): return game.mode == "play" and game.ledger.room == 1 and not game.Card.busy(), 180),
+		"cross room gate through normal interaction")
 
 func frame_relic_drift() -> bool:
 	if not expect(await walk(Field.RELIC + Vector2(0.0, 2.2), 0.16), "reach the relic drift viewpoint"):
@@ -597,24 +660,15 @@ func reopened() -> void:
 		return
 	if not expect(game.mode == "play" and game.ledger.ending and game.ledger.relic, "resume cleared fan lane with relic"):
 		return
-	if not expect(game.ledger.cleared[0] and (rehearsal or (valid_photo(0, "before") and valid_photo(0, "after"))), "reopened badge and both photos when rendered"):
+	if not expect(game.ledger.cleared[0], "reopened badge"):
 		return
 	await shot("11-reopened")
-
-func valid_photo(index: int, label: String) -> bool:
-	var path: String = game.photo_path(index, label)
-	if not FileAccess.file_exists(path):
-		return false
-	var photo := Image.load_from_file(path)
-	return photo != null and photo.get_size() == Vector2i(960, 540)
 
 func reopen_unload(phase: String) -> void:
 	if phase == "interrupt":
 		if not expect(game.ledger.revision == 0, "unload route uses a second fresh save"):
 			return
 		if not await select_campaign(false):
-			return
-		if not expect(await wait_until(func(): return not game.photo_busy, 90), "initial photo completes"):
 			return
 		var field = game.ledger.fields[0]
 		if not await clear_range(0, field.points.size(), func(): return game.ledger.bag == 8):
@@ -992,7 +1046,7 @@ func packed_route() -> void:
 	await shot("p00-title")
 	if not await select_campaign(false):
 		return
-	if not expect(await wait_until(func(): return game.mode == "play" and not game.photo_busy, 95), "start returns to gameplay"):
+	if not expect(await wait_until(func(): return game.mode == "play", 95), "start returns to gameplay"):
 		return
 	if not expect(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "automated gameplay leaves the pointer free"):
 		return
@@ -1026,11 +1080,9 @@ func packed_route() -> void:
 	if not await unload():
 		return
 	packed_mark("gate-open")
-	if not expect(game.mode == "play" and await walk(game.venue.door() + Vector2(0, 0.42)), "reach lobby exit"):
+	if not await enter_dance_floor():
 		return
-	await tap(KEY_E)
-	if not expect(ledger.room == 1 and game.packed_view != null and game.bank_view == null \
-			and await wait_until(func(): return not game.photo_busy, 100), "the lobby gate opens the packed dance floor"):
+	if not expect(ledger.room == 1 and game.packed_view != null and game.bank_view == null, "the lobby gate opens the packed dance floor"):
 		return
 	var dance = ledger.fields[1]
 	var pile = ledger.packed
@@ -1093,7 +1145,7 @@ func packed_route() -> void:
 		return
 	await frames(3)
 	await tap(KEY_E)
-	if not expect(ledger.room == 1 and await wait_until(func(): return not game.photo_busy, 100) \
+	if not expect(ledger.room == 1 \
 			and game.packed_view.instanced_count() == pile.live_count, "re-entry rebuilds the cut pile from the live mask"):
 		return
 	if not await doorway_shots("p08-doorway-wide-after", "p09-doorway-cut-after"):
@@ -1142,7 +1194,7 @@ func packed_reopen() -> void:
 		return
 	if not await select_campaign(true):
 		return
-	if not expect(await wait_until(func(): return game.mode == "play" and not game.photo_busy, 95), "resume the saved shift"):
+	if not expect(await wait_until(func(): return game.mode == "play", 95), "resume the saved shift"):
 		return
 	await shot("p11-reopened")
 	packed_mark("reopen")
@@ -1191,15 +1243,13 @@ func packed_reopen() -> void:
 	await shot("p15-fan-lane")
 	if not await clear_range(dance.pile_begin, dance.points.size(), func(): return ledger.ending):
 		return
-	if not expect(ledger.lane_left() == 0 and game.mode == "ending" and not ledger.cleared[1], "the original lane sweep ends the shift"):
+	if not expect(ledger.lane_left() == 0 and ledger.ending and not ledger.cleared[1], "the original lane sweep ends the shift"):
 		return
 	if not expect(packed_sha() == packed_mask and ledger.packed.live_count == packed_live and packed_live > 0,
 			"the ending is independent of the %d packed pieces left" % packed_live):
 		return
 	packed_mark("ending")
 	await shot("p16-ending")
-	if not await click_button("ResumeButton"):
-		return
 	if not await frame_lane():
 		return
 	await shot("p17-lane-clean")
@@ -1225,15 +1275,12 @@ func packed_ending_reopen() -> void:
 	if not expect(game.mode == "play" and ledger.ending and ledger.relic and ledger.fan and ledger.lane_left() == 0 \
 			and not ledger.cleared[1] and game.packed_view.instanced_count() == ledger.packed.live_count, "resume the completed shift with its packed remainder"):
 		return
-	if not expect(rehearsal or (valid_photo(1, "before") and not FileAccess.file_exists(game.photo_path(1, "after"))),
-			"the dance floor has its before photo and no full-clear photo"):
-		return
 	if not await frame_lane():
 		return
 	await shot("p18-ending-reopened")
 	packed_mark("ending-reopen")
 
-func packed_staged_after_photo() -> void:
+func packed_staged_clear() -> void:
 	var ledger = game.ledger
 	if not expect(game.mode == "title" and ledger.revision == 0 and ledger.packed != null, "staged scenario starts from its own fresh trial save"):
 		return
@@ -1284,7 +1331,7 @@ func packed_staged_after_photo() -> void:
 	await frames(3)
 	if not await select_campaign(true):
 		return
-	if not expect(await wait_until(func(): return game.mode == "play" and not game.photo_busy, 95), "staged shift starts"):
+	if not expect(await wait_until(func(): return game.mode == "play", 95), "staged shift starts"):
 		return
 	await shot("s01-staged-near-clear")
 	var cash: int = ledger.cash
@@ -1294,18 +1341,9 @@ func packed_staged_after_photo() -> void:
 		return
 	if not expect(sweep.stuck.is_empty() and pile.live_count == 0, "held LMB takes the last packed IDs (%s)" % [sweep]):
 		return
-	if not expect(await wait_until(func(): return not game.photo_busy, 100), "full-clear photo completes"):
-		return
 	if not expect(ledger.cleared[1] and ledger.cash == cash + 350, "the last packed ID unlocks the dance full clear and $350 once"):
 		return
-	if not expect(rehearsal or (valid_photo(1, "before") and valid_photo(1, "after")), "staged before and after photos decode"):
-		return
 	await shot("s02-staged-cleared")
-	await tap(KEY_P)
-	if not expect(game.mode == "photos", "P opens the room photos after the full clear"):
-		return
-	await shot("s03-staged-photos")
-	await tap(KEY_ESCAPE)
 	var saved: Dictionary = ledger.latest()
 	if not expect(saved.get("cleared") == [true, true] and saved.get("cash") == ledger.cash, "the full clear is saved"):
 		return

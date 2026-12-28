@@ -116,7 +116,6 @@ var MINIGAME_BARKS: Dictionary = {}
 var CLEAR_LINES: Array[StringName] = []
 const MOMENTS := {
 	&"garden_bloom": "Leave the petals. Just for a minute.",
-	&"arena_encore": "I just did that bit.",
 }
 var CAPTIONS: Dictionary = MOMENTS.duplicate()
 var _general_history: Array = []

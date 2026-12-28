@@ -6,7 +6,6 @@ const Card = preload("res://ui/room_card.gd")
 const Controls = preload("res://game/controls.gd")
 const Boss = preload("res://game/factory/boss/boss_scene.tscn")
 const BossAudio = preload("res://game/factory/boss/boss_audio.gd")
-const BossUltras = preload("res://game/factory/boss/boss_ultra_manager.gd")
 const CleanerRig = preload("res://game/factory/boss/cleaner_rig.gd")
 const Campaign = preload("res://game/campaign.gd")
 const Ledger = preload("res://game/ledger.gd")
@@ -19,12 +18,14 @@ const VoiceLines = preload("res://game/voice_lines.gd")
 const Subtitles = preload("res://ui/shift_subtitles.gd")
 const Options = preload("res://game/options.gd")
 const Sounds = preload("res://game/sounds.gd")
+const UI = preload("res://ui/ui_theme.gd")
 
 var _mode := "valley"
 ## The hotel's own settings when a campaign is open, so a change made here is
 ## still there in the next room.
 var _settings: Dictionary = {}
-var _settings_dirty := false
+## A shop or pickup checkpoint also saves the host's changes.
+var _dirty_generation := -1
 var _low := false
 var _reduced := false
 var _volume := 0.75
@@ -34,8 +35,15 @@ var _save_dir := ""
 var _campaign_return := false
 var _campaign_journey: Journey
 var _campaign_jets := false
-var _valley_save_failed := false
-var _victory_save_failed := false
+var _pending_paper := -1
+var _pending_win := {}
+var _pending_action := ""
+var _valley_save_failed: bool:
+	get: return _save_prompt != null and _pending_paper >= 0
+var _victory_save_failed: bool:
+	get: return _save_prompt != null and _pending_paper < 0 and _pending_action.is_empty()
+var _save_prompt: CanvasLayer
+var _save_error: Label
 var _active: Node3D
 var _staged_boss: Node3D
 var _avatar_requested := false
@@ -80,6 +88,12 @@ func _ready() -> void:
 			_campaign_journey = _open_campaign_journey()
 	if _campaign_journey != null:
 		_settings = _campaign_journey.hotel.settings
+		preload("res://ui/skill_point_notice.gd").install_finale(self, _campaign_journey, func() -> bool:
+			if _switching or _save_prompt or not _active or _active._paused:
+				return false
+			if _active is Valley:
+				return _active.phase == "explore" and not _active.shopping
+			return _active._built and _active._state in [&"intro", &"victory"])
 	for key: String in Options.DEFAULTS:
 		if cfg.has(key):
 			_settings[key] = cfg[key]
@@ -96,9 +110,8 @@ func _ready() -> void:
 	await Card.beat("options", true)
 	if _campaign_journey != null:
 		var ready: Array[String] = []
-		# The fight brings an Ultra even when no socket holds one.
-		for id: String in _campaign_journey.kit.belt.equipped_ids() + BossUltras.loadout(_campaign_journey.kit.belt):
-			if not id.is_empty() and not id in ready:
+		for id: String in _campaign_journey.kit.belt.equipped_ids():
+			if _campaign_journey.kit.belt.skill_level(id) > 0:
 				ready.append(id)
 		await Card.casts(get_tree(), ready)
 	await Card.beat("casts", true)
@@ -125,7 +138,7 @@ func _setting_changed(id: String, value: Variant) -> void:
 	if not Options.DEFAULTS.has(id):
 		return
 	Options.change(get_tree(), _settings, id, value)
-	_settings_dirty = true
+	_mark_dirty()
 	_read_settings()
 	if id == "low_graphics":
 		_low = bool(value) # Read when the next area is built.
@@ -144,28 +157,52 @@ func _setting_changed(id: String, value: Variant) -> void:
 		_david.set_level(_volume * _narrator_gain)
 
 
-func _save_settings() -> void:
-	if _settings_dirty and _campaign_journey != null and _campaign_journey.checkpoint():
-		_settings_dirty = false
+func _mark_dirty() -> void:
+	if _campaign_journey:
+		_dirty_generation = _campaign_journey.records.generation
+
+
+func _save_settings() -> bool:
+	# The Works can have fresh pickups even after an earlier checkpoint
+	# saved all the host's changes. Give the close request a single owner.
+	if _active is Valley and not _active._save_campaign():
+		return false
+	if not _campaign_journey or _dirty_generation != _campaign_journey.records.generation:
+		return true
+	return _campaign_journey.checkpoint()
+
+
+## Both scenes close their menus before they signal an exit. Hold the
+## destination so a failed checkpoint can resume exactly where it stopped.
+func _save_before(action: String, closing := false) -> bool:
+	var place := int(action.trim_prefix("place")) if not closing and action.begins_with("place") else -1
+	var saved := _save_return(place) if place >= 0 and place < Journey.WORKS else _save_settings()
+	if saved:
+		return true
+	_pending_action = action
+	_offer_retry("Progress not saved" if _active is Valley else "Fight progress not saved")
+	return false
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and not Card.busy():
-		_save_settings()
+		if _save_prompt:
+			# One last attempt with the original result. Window close still exits.
+			get_tree().auto_accept_quit = true
+			_retry_finale(true)
+		elif not _switching and not _save_settings():
+			# A first failure on close needs a choice. The tree cannot add
+			# the dialog until it finishes propagating the close notification.
+			get_tree().auto_accept_quit = false
+			_pending_action = "quit"
+			_offer_retry.call_deferred("Progress not saved")
 
 
 ## Where the player is now, for the door in the Lobby. Written when they leave.
 func _note_place(place: int) -> void:
-	if _campaign_journey != null:
+	if _campaign_journey != null and _campaign_journey.last_finale != place:
 		_campaign_journey.last_finale = place
-		_settings_dirty = true
-
-
-## The hall to go back to, for the menus. Empty without one.
-func _hall_title() -> String:
-	if _campaign_journey == null or not _campaign_return or _campaign_journey.last_hall() == 0:
-		return ""
-	return _campaign_journey.title(_campaign_journey.last_hall())
+		_mark_dirty()
 
 
 func _start_valley(starting_confetti: int) -> void:
@@ -174,6 +211,7 @@ func _start_valley(starting_confetti: int) -> void:
 	Controls.scope = "rooms"
 	var valley := Valley.new()
 	if _campaign_journey:
+		valley.save_on_close = false
 		valley.attach_campaign(_campaign_journey, _campaign_jets)
 	valley.configure(starting_confetti, _low, _reduced)
 	valley.set_settings(_volume, _sensitivity)
@@ -181,7 +219,7 @@ func _start_valley(starting_confetti: int) -> void:
 	valley.exit_to_lobby.connect(_return_to_lobby)
 	valley.leave_requested.connect(_leave_game)
 	valley.hud.settings = _settings
-	valley.hud.hall = _hall_title()
+	valley.hud.journey = _campaign_journey if _campaign_return else null
 	valley.hud.setting_changed.connect(_setting_changed)
 	_active = valley
 	await Card.beat("valley", true)
@@ -226,7 +264,7 @@ func _process(delta: float) -> void:
 	if _nick == null or not is_instance_valid(_active):
 		return
 	var valley := _active as Valley
-	var paused := valley._paused or valley.shopping
+	var paused := valley._paused or valley.shopping or _save_prompt != null
 	_music.set_active(not paused)
 	_nick.set_active(not paused)
 	_david.set_active(not paused)
@@ -298,6 +336,9 @@ func _prepare_boss(valley: Valley) -> void:
 		_staged_boss = _make_boss(valley.collected_confetti)
 		_staged_boss.staged = true
 		add_child(_staged_boss)
+		# The portrait and the clock belong to the valley HUD. The hidden
+		# factory scenery is finished and can leave before the reveal.
+		valley.world.queue_free()
 	else:
 		_staged_boss.prepare_next()
 
@@ -313,12 +354,16 @@ func _exit_tree() -> void:
 
 
 func _on_valley_blackout(collected_confetti: int) -> void:
-	if _switching:
+	if _switching or _save_prompt:
 		return
 	if _campaign_return and not _save_dir.is_empty():
-		if _campaign_journey == null or not _campaign_journey.record_valley_cleared(collected_confetti):
-			_valley_save_failed = true
-			push_warning("FactoryHost: could not persist the Confetti Works checkpoint to " + _save_dir)
+		_pending_paper = collected_confetti
+		_retry_finale()
+		return
+	_enter_arena(collected_confetti)
+
+
+func _enter_arena(collected_confetti: int) -> void:
 	var ammo := collected_confetti if collected_confetti > 0 else Valley.LIMIT
 	call_deferred("_start_boss", ammo)
 
@@ -327,12 +372,14 @@ func _make_boss(confetti_ammo: int) -> Node3D:
 	var boss: Node3D = Boss.instantiate()
 	boss.configure(confetti_ammo, _low, _reduced)
 	if _campaign_journey != null:
-		boss.set_ultras(BossUltras.loadout(_campaign_journey.kit.belt))
+		boss.bring_belt(_campaign_journey.kit.belt, _campaign_journey)
 		boss.help = _campaign_journey.kit.boss_help
 		boss.losses = int(_campaign_journey.proprietor.get("losses", 0))
 		boss.crown_waits = not _campaign_journey.boss_defeated
+	elif _campaign_return:
+		# A failed save read must never turn a campaign into the testing arena.
+		boss.set_ultras([])
 	boss.settings = _settings
-	boss.last_hall = _hall_title()
 	boss.from_works = _campaign_journey != null and _campaign_return
 	boss.fight_lost.connect(_on_fight_lost)
 	boss.setting_changed.connect(_setting_changed)
@@ -348,6 +395,17 @@ func _make_boss(confetti_ammo: int) -> Node3D:
 
 func _start_boss(confetti_ammo: int) -> void:
 	_finish_avatar_load()
+	# Keep the opaque portrait up if a slow disk outlasts the blackout.
+	# Headless fixtures fast-forward the valley without drawing frames.
+	if _active is Valley and DisplayServer.get_name() != "headless":
+		if not _staged_boss:
+			_staged_boss = _make_boss(confetti_ammo)
+			_staged_boss.staged = true
+			add_child(_staged_boss)
+			_active.world.queue_free()
+		while not _staged_boss.prepared():
+			_staged_boss.prepare_next()
+			await get_tree().process_frame
 	_clear_active()
 	_note_place(Journey.FIGHT)
 	Controls.scope = "fight"
@@ -361,26 +419,33 @@ func _start_boss(confetti_ammo: int) -> void:
 		_active.staged = true
 		add_child(_active)
 		# One part per picture while the loading card shows.
-		while not _active.prepared():
+		while Card.live and not _active.prepared():
 			_active.prepare_next()
 			await Card.beat("fight", true)
-		_active.start_encounter()
+		if Card.live:
+			Card.live.uncovering.connect(_active.start_encounter, CONNECT_ONE_SHOT)
+		else:
+			_active.start_encounter()
+	if _campaign_journey:
+		_active.hud().menu_action.connect(_on_fight_choice)
 	_avatar = null
 
 
-## Counted for the offer to begin at the second half. Written with the next
-## checkpoint: leaving, winning or closing the window.
+## Count the loss once. A retry of the save must never grant the bonus again.
 func _on_fight_lost() -> void:
 	if _campaign_journey != null:
 		_campaign_journey.note_proprietor_loss()
-		_settings_dirty = true
+		_mark_dirty()
 
 
-func _on_boss_defeated(summary: Dictionary) -> void:
-	if _switching:
-		return
-	if _victory_save_failed:
-		_persist_victory(summary)
+func _on_fight_choice(action: StringName) -> void:
+	if action in [&"retry", &"half"]:
+		# The boss has reset the attempt. On failure freeze it before its first
+		# frame and return control to that same attempt after the save.
+		_save_before(action)
+
+
+func _on_boss_defeated(_summary: Dictionary) -> void:
 	_return_to_lobby()
 
 
@@ -399,95 +464,213 @@ func _open_campaign_journey() -> Journey:
 
 
 func _persist_victory(summary: Dictionary) -> void:
+	if _switching or _save_prompt:
+		return
+	_pending_win = summary.duplicate(true)
+	_retry_finale()
+
+
+func _save_win() -> bool:
+	if not _campaign_journey:
+		return false
+	if not _campaign_journey.boss_defeated:
+		if not _campaign_journey.record_proprietor_victory(_pending_win):
+			return false
+		get_tree().set_meta("factory_notice", "The Proprietor's Crown hangs above Lost & Found.")
+	else:
+		# Keep the old plaque until the better win has made it to disk.
+		var book := _campaign_journey.proprietor.duplicate(true)
+		if not _campaign_journey.note_proprietor_win(_pending_win):
+			return true
+		if not _campaign_journey.checkpoint():
+			_campaign_journey.proprietor = book
+			return false
+	return true
+
+
+func _retry_finale(closing := false) -> void:
+	if _switching:
+		return
 	if _campaign_journey == null:
 		_campaign_journey = _open_campaign_journey()
-	var first := _campaign_journey != null and not _campaign_journey.boss_defeated
-	if _campaign_journey == null:
-		_victory_save_failed = true
-	elif first:
-		_victory_save_failed = not _campaign_journey.record_proprietor_victory(summary)
-	elif _campaign_journey.note_proprietor_win(summary) or _victory_save_failed:
-		# A better win than the one on the plaque.
-		_victory_save_failed = not _campaign_journey.checkpoint()
-	if first and not _victory_save_failed:
-		get_tree().set_meta("factory_notice", "The Proprietor's Crown hangs above Lost & Found.")
-	if _victory_save_failed:
+	if not _pending_action.is_empty():
+		if not _save_before(_pending_action, closing):
+			return
+	elif _pending_paper >= 0:
+		if not _campaign_journey or not _campaign_journey.record_valley_cleared(_pending_paper):
+			push_warning("FactoryHost: could not persist the Confetti Works checkpoint to " + _save_dir)
+			_offer_retry("Confetti Works clear not saved")
+			return
+		if not closing:
+			_enter_arena(_pending_paper)
+	elif not _save_win():
 		push_warning("FactoryHost: could not persist Proprietor victory to " + _save_dir)
+		_offer_retry("Victory not saved")
+		return
+	_pending_paper = -1
+	_pending_win = {}
+	var action := _pending_action
+	_pending_action = ""
+	if _save_prompt:
+		_save_prompt.hide()
+		_save_prompt.queue_free()
+		_save_prompt = null
+		_save_error = null
+		_active.process_mode = PROCESS_MODE_INHERIT
+	if not closing and not action.is_empty():
+		if action in ["retry", "half"]:
+			_active._set_mouse_captured(true)
+		else:
+			_depart(action)
+
+
+## The blackout has no more input, and Fight Again would replace the winning
+## attempt. Keep the result here until it saves or the player explicitly leaves.
+func _offer_retry(title: String) -> void:
+	var message := "Check your save folder and try again."
+	if _campaign_journey:
+		message = _campaign_journey.save_message(message)
+	if _save_prompt:
+		_save_error.text = message
+		return
+	_active.process_mode = PROCESS_MODE_DISABLED
+	if DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_save_prompt = CanvasLayer.new()
+	_save_prompt.layer = 22
+	add_child(_save_prompt)
+	var shade := ColorRect.new()
+	shade.theme = UI.build()
+	shade.color = Color(UI.SHADE, 0.78)
+	_save_prompt.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := CenterContainer.new()
+	shade.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := PanelContainer.new()
+	panel.theme_type_variation = "Dialog"
+	center.add_child(panel)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 12)
+	panel.add_child(rows)
+	var heading := Label.new()
+	heading.theme_type_variation = "Heading"
+	heading.text = title
+	rows.add_child(heading)
+	_save_error = Label.new()
+	_save_error.theme_type_variation = "Body"
+	_save_error.text = message
+	rows.add_child(_save_error)
+	var retry := Button.new()
+	retry.name = "RetrySave"
+	retry.theme_type_variation = "DarkPrimaryButton"
+	retry.text = "Retry save"
+	retry.pressed.connect(_retry_finale)
+	rows.add_child(retry)
+	var leave := Button.new()
+	leave.name = "LeaveUnsaved"
+	leave.theme_type_variation = "GhostButton"
+	leave.text = "Main menu without saving"
+	leave.pressed.connect(_discard_finale)
+	rows.add_child(leave)
+	Controls.focus(retry)
+	# A quick choice can beat the defeat menu's deferred focus request.
+	_keep_prompt_focus.call_deferred(retry)
+
+
+func _keep_prompt_focus(retry: Button) -> void:
+	var focus := get_viewport().gui_get_focus_owner()
+	if _save_prompt and retry.is_visible_in_tree() and (not focus or not _save_prompt.is_ancestor_of(focus)):
+		Controls.focus(retry)
+
+
+func _discard_finale() -> void:
+	if _switching:
+		return
+	_switching = true
+	_save_prompt.hide()
+	_clear_active()
+	Card.go(get_tree(), Card.HOTEL, 0)
+
+
+func _can_leave_finale() -> bool:
+	if _switching or _valley_save_failed or not _pending_action.is_empty():
+		return false
+	if _victory_save_failed:
+		_retry_finale()
+	return not _victory_save_failed
 
 
 func _return_to_lobby() -> void:
-	_return_to(0)
+	_leave_game("place0")
 
 
-## The Lobby, or a hall the player has been in.
+## Travel checkpoints the whole journey and rolls back a refused leg. Save
+## the bonus with that trip, or on its own when we are already in the room.
+func _save_return(room: int) -> bool:
+	if not _campaign_journey and _campaign_return and not _save_dir.is_empty():
+		_campaign_journey = _open_campaign_journey()
+	var journey := _campaign_journey
+	if not journey:
+		return true
+	if journey.current == room:
+		if room >= 2:
+			# Only a hall replaces the finale as the Lobby's return shortcut.
+			_note_place(0)
+		return _save_settings()
+	if journey.current != 0 and not journey.travel(0, {}, false, journey.last_finale):
+		return false
+	return room == 0 or journey.travel(room)
+
+
+## The Lobby and After Hours share the hotel scene. The halls share the tour.
 func _return_to(room: int) -> void:
 	if _switching:
 		return
 	_switching = true
-	_save_settings()
 	_clear_active()
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	if _campaign_return and not _save_dir.is_empty():
-		# Reuse the live checkpoint. Reloading every cleared venue from disk
-		# here used to freeze the victory menu for several seconds.
-		var journey := _campaign_journey if _campaign_journey != null else _open_campaign_journey()
-		if journey != null:
-			if room and journey.current == room:
-				journey.last_finale = 0
-			elif journey.current != 0:
-				journey.travel(0, {}, false, journey.last_finale)
-			if room and journey.current != room:
-				journey.travel(room)
-			if journey.current == 0:
-				room = 0 # The way to the hall could not be saved.
-			if journey.current == room and (room >= 2 or journey.hotel.room == 0):
-				if room >= 2:
-					journey.audio.opening = true
-				get_tree().set_meta("journey_session", journey)
-				if _victory_save_failed:
-					get_tree().set_meta("factory_notice", "Victory could not be saved — check your save folder.")
-				elif _valley_save_failed and not journey.valley_cleared and not journey.boss_defeated:
-					get_tree().set_meta("factory_notice", "The Confetti Works checkpoint could not be saved.")
-				if room >= 2:
-					Card.go(get_tree(), Card.HALL, room)
-					return
+	var journey := _campaign_journey
+	var hall := room >= 2
+	if journey and journey.current == room and (hall or journey.hotel.room == room):
+		if hall:
+			journey.audio.opening = true
+		get_tree().set_meta("journey_session", journey)
+		Card.go(get_tree(), Card.HALL if hall else Card.HOTEL, room)
+		return
 	Card.go(get_tree(), Card.HOTEL, 0)
 
 
-## From the fight back to the paper and the Help Stand. The host starts anew
-## behind the card, as it does from a hall.
-func _back_to_works() -> void:
+## From the fight back to the paper and the Help Stand, or the other way. The
+## host starts anew behind the card, as it does from a hall.
+func _go_on(place: int) -> void:
 	_switching = true
-	_save_settings()
 	get_tree().set_meta("factory_launch", {
-		"mode": "valley", "low": _low, "reduced": _reduced, "volume": _volume,
+		"mode": "boss" if place == Journey.FIGHT else "valley", "low": _low, "reduced": _reduced, "volume": _volume,
 		"sensitivity": _sensitivity, "cleaner_gain": _cleaner_gain, "narrator_gain": _narrator_gain,
 		"subtitles": _subtitles, "confetti": 0, "save_dir": _save_dir,
 		"journey": _campaign_journey, "campaign_return": true})
 	_clear_active()
-	Card.go(get_tree(), Card.FACTORY, Card.WORKS)
+	Card.go(get_tree(), Card.FACTORY, Card.FIGHT if place == Journey.FIGHT else Card.WORKS)
 
 
 ## Main menu, Quit game or the last hall. The campaign is opened again from its save, just as
 ## it is when the player leaves from a hall.
 func _leave_game(id: String) -> void:
-	if _switching:
-		return
-	if id == "works":
-		if _victory_save_failed:
-			_persist_victory(_active._victory_summary)
-		_back_to_works()
-		return
-	if id == "hall":
-		if _victory_save_failed:
-			_persist_victory(_active._victory_summary)
-		_return_to(_campaign_journey.last_hall())
+	if _can_leave_finale() and _save_before(id):
+		_depart(id)
+
+
+func _depart(id: String) -> void:
+	if id.begins_with("place"):
+		var place := int(id.trim_prefix("place"))
+		if place >= Journey.WORKS:
+			_go_on(place)
+		else:
+			_return_to(place)
 		return
 	_switching = true
-	if _victory_save_failed:
-		_persist_victory(_active._victory_summary)
-	_save_settings()
 	_clear_active()
 	if DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

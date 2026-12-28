@@ -230,6 +230,32 @@ def garden():
 
 
 def hardware():
+    # Roller track, in metres. The wheel centres are 0.100 above the
+    # centreline (0.070 tread + 0.030 radius). Shoes sink into the sand.
+    k = kit(ink, gold, edge, aqua, foam)
+    k.cyl(V(), .03, 8.22, 1, X, 16)
+    k.rbox((0,-.022,0), (8.24,.028,.125), 0, .009)
+    for j in range(-12,13):
+        x = j*.32
+        k.rbox((x,-.012,.044), (.081,.036,.066), 1, .008, seg=1)
+        k.cyl(V((x,-.008,.077)), .012, .008, 2 if j%3 else 4, Z, 8)
+    for s in (-1,1):
+        k.lathe(X*(s*4.08), [(.037,-.054),(.055,-.045),(.055,.028),(.045,.04)],
+                3, 16, X*s)
+    assert max(abs(p.x) for p in k.v) < 4.2 and max(p.y for p in k.v) < .058
+    save(k, "RollerTrack")
+
+    # Unit height. Telescoping suspension strut with a double ferrule and
+    # polished piston, mounted behind the pearl's plane of travel.
+    k = kit(ink, gold, edge, aqua)
+    k.cyl(V(), .016, .97, 2, UP, 12)
+    for s in (-1,1):
+        k.lathe(V(), [(.021,.21),(.027,.23),(.027,.415),(.038,.45),(.041,.493)],
+                1, 12, UP*s)
+        k.cyl(UP*(s*.38), .029, .06, 3, UP, 12)
+        k.cyl(UP*(s*.481), .047, .038, 0, UP, 12)
+    save(k, "SuspensionStay")
+
     # Rounded shelf unit, scaled to each Rect2 by the stage.
     k = kit(ink, aqua, gold, edge, foam)
     k.rbox(V(), (.988, .945, .94), 0, .065)
@@ -265,6 +291,11 @@ def hardware():
         k.torus(UP*y, r, .011, 1 if y < .3 else 2, UP, 24)
     k.torus(UP*.303, .08, .014, 5)
     k.cyl(UP*.302, .05, .008, 4, UP)
+    for j in range(8):
+        a = tau*j/8
+        radial = X*cos(a) + Z*sin(a)
+        k.tube([UP*y+radial*r for y,r in [(.138,.085),(.195,.069),(.249,.055)]],
+               [.006,.004,.003], 2, 5)
     save(k, "JetNozzle")
 
 

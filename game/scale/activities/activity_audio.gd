@@ -2,6 +2,7 @@ extends Node
 ## An attempt owns its mix. Read the simulation after each step so that a
 ## rebound, missed gate, coast or retry sounds the same on every input device.
 const Record = preload("res://game/campaign/activity_record.gd")
+const KartAudio = preload("res://game/scale/activities/neon/kart_audio.gd")
 enum Mode { NONE, BOAT, KART, GLIDER, RAIL, SUB, CAMERA, PEARL, TABLE, LUGGAGE,
 	DEPARTURES, FREIGHT, JUNCTION, ECLIPSE, TWINS, GLASS, PRESS, CRANE }
 const SITES := {
@@ -17,7 +18,7 @@ const WAKE := preload("res://assets/audio/arcade/wake.wav")
 const HOIST := preload("res://assets/audio/arcade/hoist.wav")
 const RAIL := preload("res://assets/audio/arcade/rail.wav")
 const BEDS := {
-	Mode.KART: [preload("res://assets/audio/arcade/kart.wav"), AIR],
+	Mode.KART: [KartAudio.BLOCK, KartAudio.ROAD, KartAudio.HEADERS, KartAudio.SCRUB],
 	Mode.BOAT: [preload("res://assets/audio/arcade/launch.wav"), WAKE],
 	Mode.GLIDER: [preload("res://assets/audio/arcade/turbine.wav"), AIR],
 	Mode.RAIL: [RAIL, AIR],
@@ -44,6 +45,7 @@ const COMET := preload("res://assets/audio/arcade/comet.wav")
 var mode := Mode.NONE
 var score := 0
 var _volume := 0.0
+var _kart: KartAudio
 var _beds: Array[AudioStreamPlayer] = []
 var _cues: Dictionary[AudioStream, AudioStreamPlayer] = {}
 var _held := {}
@@ -55,14 +57,16 @@ var _lever := -1
 var _switches := PackedInt32Array()
 var _cable := 0.0
 var _trolley := Vector2.ZERO
-var _rings := Vector2.ZERO
+var _missed_locks := 0
 var _locks := 0
 
 func setup(room: int, site: int, game) -> void:
 	if not SITES.has(room):
 		return
 	mode = SITES[room][site]
-	if mode == Mode.CAMERA:
+	if mode == Mode.KART:
+		_kart = KartAudio.new(self)
+	elif mode == Mode.CAMERA:
 		_film = game.film
 	elif mode == Mode.SUB:
 		_hull = game.hull
@@ -73,7 +77,7 @@ func setup(room: int, site: int, game) -> void:
 	elif mode == Mode.CRANE:
 		_cable = game.cable
 	elif mode == Mode.ECLIPSE:
-		_rings = game.ring_angles
+		_missed_locks = game.misses
 	for sound: AudioStream in BEDS.get(mode, []):
 		var source := _player(sound)
 		_beds.append(source)
@@ -169,13 +173,15 @@ func advance(game, delta: float, volume: float) -> void:
 	elif mode == Mode.ECLIPSE:
 		if game.lock_count > _locks:
 			_cue(LOCK, 0.27, 1.0 if game.last_lock==0 else 1.5)
-		elif _rings != game.ring_angles and not scored:
+		elif game.misses > _missed_locks and not scored:
 			_cue(TILE, 0.22, 1.16)
 		_locks = game.lock_count
-		_rings = game.ring_angles
-	if game.won or game.get("failed") == true:
+		_missed_locks = game.misses
+	if (game.crashed if mode == Mode.GLIDER else game.won) or game.get("failed") == true:
+		if _kart:
+			_kart.fade(delta, _volume)
 		for i in _beds.size():
-			_bed(i, delta, 0.0, 0.75)
+			_bed(i, delta, 0.0, _beds[i].pitch_scale if _kart else 0.75)
 		_held.clear()
 		return
 	var pace := 0.0
@@ -216,29 +222,23 @@ func advance(game, delta: float, volume: float) -> void:
 				_bed(0, delta, pace * 0.124, 0.68 + pace * (0.49 if game.carrying else 0.87))
 		Mode.KART:
 			var race = game.race
-			var me = race.karts[0]
-			pace = clampf(absf(me.pace()) / race.TOP, 0.0, 1.5)
-			_bed(0, delta, 0.060 + 0.100 * minf(1.0, pace), 0.62 + pace * 1.05 + me.surge * 0.22)
-			_bed(1, delta, minf(1.2, pace) * (0.08 + 0.05 * absf(me.steer) + 0.14 * me.surge), 0.66 + pace * 0.5)
+			_kart.advance(self, race, delta, _volume)
 			# Three low beats and a high one for the start.
-			var beat: int = maxi(0, 4 - ceili(-race.clock)) if race.clock > -3.0 else 0
+			var beat: int = clampi(4 - ceili(-race.clock), 0, 4)
 			if _count(&"beat", beat):
-				_cue(PLUNGER if beat < 4 else LOCK, 0.42, 1.0 if beat < 4 else 1.4)
+				_cue(KartAudio.GRID if beat < 4 else KartAudio.GREEN, 0.22)
 			if _count(&"jump", race.launches):
-				_cue(PLUNGER, 0.42, 1.25)
+				_cue(KartAudio.CHASSIS, 0.13, 1.08)
 			if _count(&"land", race.landings):
-				_cue(COUPLING, 0.50, 0.72)
+				_cue(KartAudio.CHASSIS, 0.36, 0.91)
 			if _count(&"can", race.picked):
-				_cue(LOCK, 0.30, 1.7)
+				_cue(KartAudio.LATCH, 0.34)
 			if _count(&"bump", race.bumps):
-				_cue(IMPACT, 0.30 + 0.35 * race.bump_force, 1.25 - 0.3 * race.bump_force)
+				_cue(KartAudio.CHASSIS, 0.24 + 0.27 * race.bump_force, 1.06 - 0.16 * race.bump_force)
 			if _count(&"scrape", race.scrapes):
-				_cue(IMPACT, 0.22 + 0.3 * race.scrape_force, 0.85)
-			if _edge(&"slide", me.drift != 0):
-				_cue(BRAKE, 0.16, 1.5)
+				_cue(KartAudio.CHASSIS, 0.14 + 0.21 * race.scrape_force, 0.94)
 			if _count(&"kick", race.boosts):
-				_cue(SURGE, 0.46, 0.95)
-				_cue(IMPACT, 0.20, 0.55)
+				_cue(KartAudio.VALVE, 0.17)
 		Mode.BOAT:
 			if _edge(&"ring", game.ring_flash > 0.3):
 				_cue(LOCK, 0.3, 1.25)

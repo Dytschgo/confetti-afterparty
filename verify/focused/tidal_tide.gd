@@ -3,6 +3,7 @@ extends SceneTree
 ## the gate, the way out and back, the one prize, saves in both states, and
 ## the goal lines. Headless, a few seconds.
 const Fixture = preload("res://verify/focused/fixture.gd")
+const Facts = preload("res://verify/fixtures/old_save_facts.gd")
 const Hall = preload("res://game/scale/grand_tour.gd")
 const Recipe = preload("res://game/scale/deliveries/tidal_recipe.gd")
 const Crossing = preload("res://game/scale/maps/tidal/crossing.gd")
@@ -28,8 +29,8 @@ func _open_hall(first: bool) -> void:
 		j.open(profile,hotel)
 		j.begin()
 		j.visited = 2047
-		hotel.settings["low_graphics"] = true
-		hotel.settings["volume"] = 0.0
+	j.hotel.settings["low_graphics"] = true
+	j.hotel.settings["volume"] = 0.0
 	j._select(9)
 	set_meta("journey_session",j)
 	hall = Hall.new()
@@ -97,6 +98,14 @@ func _run() -> void:
 	t.check(is_equal_approx(Recipe.reach(0,Vector2(-12.95,0)),0.0) and is_equal_approx(Recipe.reach(1,Vector2(12.95,0)),0.34*sin(2.1)),"the tides start at opposite sills")
 	await _open_hall(true)
 	var sea = hall.tidal_crossing
+	# Neither earnings upgrade is available before the vacuum. The clam
+	# should fill the spare choice with a real upgrade, never free Find.
+	var hand: Array[String] = sea.offers()
+	var eligible: Array[String] = j.kit.eligible_free_upgrades()
+	t.check(hand.size()==3 and "find" not in hand and hand==sea.offers()
+			and hand.all(func(id: String) -> bool: return id in eligible and hand.count(id)==1),
+			"hand-only fallback offers three distinct useful upgrades")
+	t.check(j.kit.grant_free_upgrade("vacuum"),"fit the vacuum for all three categories")
 	var total: int = hall.field.total
 	t.check(sea != null and sea.openness == 0.0 and not sea.taken,"the gate is shut on arrival")
 	t.check(hall.room.find_child("ExitMarquee",true,false) != null,"a sign names the exit")
@@ -109,11 +118,12 @@ func _run() -> void:
 	_live(0.1)
 	t.check(hall.deliveries.active() and hall.field.released == 1,"the first tide starts by itself")
 	t.check(hall._campaign_goal(hall.link.goal()).begins_with("Tide 1 of 4"),"the goal names the tide")
-	_live(28.0)
+	var duration: float = hall.deliveries.show_node.seconds(0)
+	_live(duration*0.5+hall.deliveries.show_node.warning(0))
 	t.check(sea.openness == 0.0,"the gate stays shut while water runs")
 	var save: Dictionary = JSON.parse_string(JSON.stringify(hall._room_snapshot()))
 	t.check(not save.has("tide_chest"),"no prize in the save yet")
-	_live(27.0)
+	_live(duration*0.5+4.0)
 	t.check(not hall.deliveries.active() and sea.openness == 1.0,"low tide opens the gate")
 	t.check(hall._campaign_goal(hall.link.goal()).begins_with("Open the giant clam"),"the goal leads to the clam")
 	_put(Vector2(0.3,2.0))
@@ -138,14 +148,22 @@ func _run() -> void:
 		_put(Vector2(0,-5.7))
 	_put(Vector2(0,-5.7))
 	t.check(sea.prompt(hall.eye) == "E  Open the giant clam","the clam asks for E")
+	# Save the floor milestones earned by _bare separately from the pearl.
+	hall.dirty = true
+	t.check(hall._checkpoint(), "the walk and its cleaning progress save before claiming a pearl")
+	var low_tide: Dictionary = j.tour.saved_field.duplicate(true)
 	var before: Dictionary = j.kit.levels.duplicate()
-	var skills: String = JSON.stringify(j.kit.belt.snapshot()) if j.kit.belt.has_method("snapshot") else ""
+	var skills: Dictionary = j.kit.belt.training.duplicate()
+	var points: int = j.skill_points()
 	hall.link.interact()
 	_live(2.0)
 	var card = hall.finds.current
 	t.check(card != null and card.ids.size() == 3 and not hall.playing,"the clam offers three upgrades")
 	var offered: Array[String] = card.ids.duplicate()
-	t.check(offered[0] in Crossing.GIFTS[0] and offered[1] in Crossing.GIFTS[1] and offered[2] in Crossing.GIFTS[2],"one for the machine, one for the way, one for the skills")
+	eligible = j.kit.eligible_free_upgrades()
+	t.check(offered[0] in Crossing.GIFTS[0] and offered[1] in Crossing.GIFTS[1] and offered[2] in ["tips","luck"]
+			and offered.all(func(id: String) -> bool: return id in eligible and offered.count(id)==1),
+			"the clam offers three distinct fittings for the machine, faster trips and earnings")
 	card.dismiss()
 	await process_frame
 	await process_frame
@@ -155,12 +173,14 @@ func _run() -> void:
 	card = hall.finds.current
 	t.check(card.ids == offered,"the same three are offered again")
 	var worth: int = j.kit.cash
-	card.select(1)
-	var had: int = j.kit.level(offered[1])
+	card.select(2)
+	var had: int = j.kit.level(offered[2])
 	card.take()
-	t.check(j.kit.level(offered[1]) == had+1 and j.kit.cash == worth,"the chosen one is fitted for free")
-	var now: String = JSON.stringify(j.kit.belt.snapshot()) if j.kit.belt.has_method("snapshot") else ""
-	t.check(sea.taken and (j.kit.levels != before or now != skills),"the clam gives one upgrade")
+	t.check(j.kit.level(offered[2]) == had+1 and j.kit.cash == worth,"the earnings upgrade is fitted for free")
+	var expected := before.duplicate()
+	expected[offered[2]] = had+1
+	t.check(sea.taken and j.kit.levels == expected,"the clam gives exactly the chosen upgrade")
+	t.check(j.kit.belt.training == skills and j.skill_points() == points,"pearl rewards leave the skill tree and points intact")
 	await process_frame
 	await process_frame
 	t.check(hall.playing,"play goes on after the card")
@@ -214,4 +234,59 @@ func _run() -> void:
 		sea = hall.tidal_crossing
 		t.check(hall.field.live_count == left and hall.field.released == hall.field.waves,"a save with %s keeps its paper" % age[0])
 		t.check(sea != null and sea.openness == 1.0 and sea.wanted(),"a save with %s finds the gate open" % age[0])
+	await _motor_pearl(low_tide)
+	hall.free()
+	await Fixture.drain_audio(self, 0.3)
 	t.finish(self)
+
+# Reuse the open crossing with two paid tuning steps and service still unclaimed.
+func _motor_pearl(low_tide: Dictionary) -> void:
+	var path := t.work_dir("motor")
+	if path.is_empty():
+		return
+	j = Facts.open(path)
+	if not t.check(j!=null and j.begin() and Facts.clean(j,0,1.0) and j.hotel.reward_clear()==150,
+			"earn the Lobby bonus before buying the vacuum"):
+		return
+	j.kit.unload()
+	var start: int = j.kit.cash
+	if not t.check(j.buy("vacuum") and j.buy("motor") and j.buy("motor") and j.kit.cash==start-153,
+			"pay $108 for the vacuum and $20 + $25 for tuning"):
+		return
+	# These three purchases put Motor I among the clam's real choices.
+	if not t.check(j.travel(1) and Facts.clean(j,1,1.0) and j.hotel.reward_clear()==350
+			and j.buy("bag") and j.buy("walk") and j.buy("sprint")
+			and j.kit.service_ready(j.hotel_clean()) and j.kit.service_refund()==153,"leave $153 of service unclaimed"):
+		return
+	j.visited = 2047
+	j.rooms["9"] = low_tide
+	await _open_hall(false)
+	var sea = hall.tidal_crossing
+	_put(Vector2(0,1.7))
+	if not t.check(sea.wanted() and _walk(Vector2(0,-5.7)).y < -5.4 and sea.at_clam(hall.eye),"reach the unclaimed clam at low tide"):
+		return
+	hall.link.interact()
+	_live(2.0)
+	var card = hall.finds.current
+	if not t.check(card!=null and "motor" in card.ids,"the clam offers Motor I"):
+		return
+	var cash: int = j.kit.cash
+	card.select(card.ids.find("motor"))
+	card.take()
+	t.check(sea.taken and j.kit.level("motor")==1 and j.kit.motor_steps==2 and j.kit.cash==cash,"the pearl fits Motor I for free")
+	var disk := Facts.open(path)
+	if not t.check(disk!=null and disk.current==9 and disk.tour.saved_field.get("tide_chest",false)
+			and disk.kit.level("motor")==1 and disk.kit.motor_steps==2 and disk.kit.cash==cash,
+			"the clam saves the gift, both paid steps and unchanged cash"):
+		return
+	var quote := disk.kit.service_refund()
+	t.check(quote==153,"the saved pearl leaves the $153 quote unchanged (got $%d)" % quote)
+	if not t.check(disk.kit.claim_service(disk.hotel_clean()) and disk.checkpoint(),"claim service and save"):
+		return
+	var refund := disk.kit.cash-cash
+	if not t.check(refund==153,"refund only the $153 paid (got $%d)" % refund):
+		return
+	disk = Facts.open(path)
+	t.check(disk!=null and disk.hotel_clean() and disk.kit.level("motor")==3 and disk.kit.motor_steps==0
+			and not disk.kit.claim_service(true) and disk.kit.cash==cash+153,
+			"Motor III and the single refund survive another reload")

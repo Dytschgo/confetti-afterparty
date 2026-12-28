@@ -313,5 +313,5 @@ func _ember_route() -> void:
 		if t.check(_foundry_copy(base,"moving",false),"moving Q through original Foundry"):
 			await process_frame
 			t.check(_bay_copy(base),"moving Q through gated Foundry")
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)

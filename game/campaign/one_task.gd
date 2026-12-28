@@ -9,13 +9,14 @@ const Controls = preload("res://game/controls.gd")
 const SMALL := ["the","a","an","to","of","in","is","it","at","on","for","and","or","with","your","you","all","this","that",
 	"up","now","here","there","from","by","into","its","are","comes","come","coming","arriving"]
 ## Words that start an instruction. A receipt or a fact starts with something else.
-const VERBS := ["aim","board","brake","call","chain","choose","claim","clean","clear","collect","drive","enter","equip","find",
-	"follow","get","go","hang","hold","leave","load","look","move","open","pick","play","press","pump","return","ride","sell",
-	"stamp","step","sweep","take","uncover","unload","unlock","use","vacuum","visit","walk","watch","win","wait"]
+const VERBS := ["aim","board","brake","call","chain","choose","claim","clean","clear","collect","drive","enter","equip","face","find",
+	"follow","get","go","grab","hang","hold","leave","load","look","move","open","pick","play","press","pump","return","ride","sell",
+	"sprint","stamp","step","sweep","take","turn","uncover","unload","unlock","use","vacuum","visit","walk","watch","win","wait"]
 ## The same act in other words.
 const SAME := {"visit":"go", "walk":"go", "follow":"go", "enter":"go", "return":"go", "board":"go", "ride":"go",
 	"clean":"clear", "sweep":"clear", "vacuum":"clear", "uncover":"clear", "chain":"clear",
-	"sell":"unload", "look":"watch", "pump":"press", "claim":"take", "collect":"take", "pick":"take", "get":"take"}
+	"sell":"unload", "look":"watch", "pump":"press", "claim":"take", "collect":"take", "pick":"take", "get":"take",
+	"grab":"take", "sprint":"go"}
 
 
 static func words(text: String) -> PackedStringArray:
@@ -42,22 +43,31 @@ static func repeats(a: String, b: String) -> bool:
 	return shared >= 2 and shared*3 >= mini(one.size(),two.size())*2
 
 
-## Every instruction in a text, each as [verb, its words].
+## Every instruction as [action, target]. A reward or progress reading after
+## a colon is separate. On an exit sign that part names the destination.
 static func orders(text: String) -> Array:
 	var list := []
-	for part in RegEx.create_from_string("\\s+·\\s+|:\\s").sub(text,"|",true).split("|"):
-		var said := RegEx.create_from_string("^[A-Z]\\s{2,}").sub(part.strip_edges(),"").to_lower().split(" ",false)
-		if said.size() > 1 and said[0] in VERBS and not "+" in said[1]:
-			list.append([SAME.get(said[0],said[0]),words(part)])
+	for line in text.split("·"):
+		var parts := line.replace(":\n",": ").split(": ")
+		for i in parts.size():
+			var said := RegEx.create_from_string("^[A-Z]\\s{2,}").sub(parts[i].strip_edges(),"").to_lower().split(" ",false)
+			if said.size() < 2 or said[0] not in VERBS or "+" in said[1]:
+				continue
+			var act: String = SAME.get(said[0],said[0])
+			var target := words(" ".join(said.slice(1)))
+			if act == "go" and "door" in target and i+1 < parts.size():
+				target = words(parts[i+1])
+			list.append([act,target])
 	return list
 
 
-## True when both give an instruction and they are not the same act.
+## The same verb can still lead to a different job or room. A progress
+## counter is also a goal, even when it starts with the name of the job.
 static func differs(goal: String, other: String) -> bool:
-	var mine := orders(goal)
-	if mine.is_empty():
+	if goal.is_empty() or other.is_empty():
 		return false
+	var mine := orders(goal)
 	for order in orders(other):
-		if not mine.any(func(own: Array) -> bool: return own[0] == order[0]):
+		if order not in mine:
 			return true
 	return false

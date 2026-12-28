@@ -144,5 +144,5 @@ func _run_winter() -> void:
 		var keep := _compare(path.path_join("keep"),false)
 		t.check(not boost.is_empty() and not keep.is_empty() and boost.power>keep.power and boost.split_375k>0
 			and keep.split_375k>0 and boost.held>keep.held,"two earned routes compared at the same 375k split")
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)

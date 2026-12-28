@@ -202,5 +202,5 @@ func _late_run() -> void:
 		var low := _late_case(base.path_join("low-%d"%stage),stage,true)
 		t.check(not normal.is_empty() and normal==low,"identical live columns across presets for machine %d"%stage)
 		await process_frame
-	await create_timer(0.45).timeout
+	await Fixture.drain_audio(self, 0.45)
 	t.finish(self)

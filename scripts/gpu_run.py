@@ -4,6 +4,10 @@
     python scripts/gpu_run.py -- --script res://verify/focused/room_gallery.gd -- \
         --save-dir=C:/tmp/save --out=C:/tmp/shots --room=7
 
+Use --package EXE before the first -- for a staged Windows export. It runs
+without the editor's --path and requires --save-dir=<absolute subdirectory
+of the staged EXE folder> after Godot's own --.
+
 The game window opens on a Windows desktop of its own that is never shown. It
 cannot come to the front, take the keyboard or hold the mouse of whoever is at
 the PC. There is no switch for a visible window, on purpose.
@@ -107,7 +111,21 @@ def main():
     args = sys.argv[1:]
     split = args.index("--") if "--" in args else len(args)
     own, godot = args[:split], args[split + 1:]
-    if not any(a.startswith("--script") for a in godot) and not any("save-dir=" in a for a in godot):
+    command = [GODOT, "--path", str(ROOT)]
+    if "--package" in own:
+        index = own.index("--package") + 1
+        if own.count("--package") != 1 or index >= len(own):
+            sys.exit("Nothing started: give --package EXE once before the first --.")
+        package = Path(own[index]).resolve()
+        if package.suffix.lower() != ".exe" or not package.is_file():
+            sys.exit("Nothing started: --package requires a staged Windows EXE.")
+        # Release templates ignore --script. Only user arguments reach the game's save selection.
+        user = godot[godot.index("--") + 1:] if "--" in godot else []
+        saves = [Path(a.removeprefix("--save-dir=")) for a in user if a.startswith("--save-dir=")]
+        if len(saves) != 1 or not saves[0].is_absolute() or package.parent not in saves[0].resolve().parents:
+            sys.exit("Nothing started: use -- --save-dir=<absolute directory under the staged EXE folder>.")
+        command = [str(package)]
+    elif not any(a.startswith("--script") for a in godot) and not any("save-dir=" in a for a in godot):
         # The game alone would open the player's real save.
         sys.exit(__doc__ + "\nNothing started: give a --script or a --save-dir after the first --.")
     seconds = float(own[own.index("--seconds") + 1]) if "--seconds" in own else 90
@@ -122,7 +140,7 @@ def main():
                 time.sleep(0.25)
     turn.close()
     audio = [] if "--audible" in own else ["--audio-driver", "Dummy"]
-    run = Hidden([GODOT, "--path", str(ROOT), *audio, *godot])
+    run = Hidden([*command, *audio, *godot])
     failed = threading.Event()
 
     def relay():

@@ -31,7 +31,9 @@ var packed_carry := 0
 var bank_recipe: Variant = CampaignBank.RECIPE_VERSION
 var seed_value := 4819
 const Supplies = preload("res://game/campaign/supplies.gd")
+const Foil = preload("res://game/campaign/foil.gd")
 var kit: Supplies
+var static_group := PackedInt32Array()
 
 var cash := 0:
 	get:
@@ -201,7 +203,8 @@ func radius() -> float:
 	if kit:
 		if shock_active:
 			return kit.shock_reach()
-		return kit.sweep_radius() + kit.belt.radius_bonus()
+		var total: int = fields[room].points.size()
+		return kit.floor_radius(total-fields[room].left,total) + kit.belt.radius_bonus()
 	return 0.61 if not level("vacuum") else 0.74 + 0.32 * level("width")
 
 func cadence() -> float:
@@ -212,14 +215,43 @@ func cadence() -> float:
 func can_lift(point: Vector2, eye: Vector3) -> bool:
 	return _pickup_limit() > 0 and fields[room].has_exposed(point, radius(), room == 1 and not fan, loose_exclusion(), eye)
 
-func take(point: Vector2, eye := Vector3.INF) -> PackedInt32Array:
+func take(point: Vector2, eye := Vector3.INF, extra_radius := 0.0) -> PackedInt32Array:
+	static_group.clear()
 	var limit := _pickup_limit()
 	if limit <= 0:
 		return PackedInt32Array()
-	var field = fields[room]
-	var ids: PackedInt32Array = field.exposed(point, radius(), limit, room == 1 and not fan,
+	var field: Field = fields[room]
+	var ids: PackedInt32Array = field.exposed(point, radius()+extra_radius, limit, room == 1 and not fan,
 		level("vacuum") == 0, loose_exclusion(), eye)
+	if room==1 and kit and kit.collection and kit.level("vacuum") and not shock_active and not field.cling.is_empty():
+		_cling(field,ids,eye)
 	return _commit_pickup(ids)
+
+func _cling(field: Field, ids: PackedInt32Array, eye: Vector3) -> void:
+	# One static cluster per sweep. Start on a real exposed scrap. The
+	# fan, blocked sightlines and the last available bag slot still apply.
+	var first := -1
+	for id in ids:
+		if field.cling[id]:
+			first = id
+			break
+	if first<0:
+		return
+	var joined := PackedInt32Array([first])
+	var cap := mini(capacity()-bag,ids.size()+6)
+	var near := field.exposed(field.points[first],0.91,32,not fan,false,loose_exclusion(),eye)
+	for id in near:
+		if id==first or not field.cling[id]:
+			continue
+		if not ids.has(id):
+			if ids.size()>=cap:
+				continue
+			ids.append(id)
+		joined.append(id)
+		if joined.size()==7:
+			break
+	if joined.size()>1:
+		static_group = joined
 
 func take_bank(hits: Array[CampaignBank.Hit]) -> PackedInt32Array:
 	var limit := _pickup_limit()
@@ -276,6 +308,8 @@ func _pickup_limit() -> int:
 
 func _commit_pickup(ids: PackedInt32Array) -> PackedInt32Array:
 	var removed: PackedInt32Array = fields[room].remove(ids, ids.size())
+	if kit and kit.collection:
+		Foil.pickup(kit,room,fields[room].alive.size()-fields[room].left,removed.size())
 	if kit and kit.trying():
 		kit.demo -= removed.size()
 		kit.sell_direct(removed.size())
@@ -288,7 +322,7 @@ func _commit_pickup(ids: PackedInt32Array) -> PackedInt32Array:
 
 # Both scene controllers use this timer on the shared campaign bag. The
 # countdown is transient. A checkpoint during it still owns the whole bag.
-const UNLOADING := "Unloading • stay in range"
+const UNLOADING := "Unloading"
 const CANCELLED := "Unload cancelled — paper kept"
 
 func unload_progress() -> float:

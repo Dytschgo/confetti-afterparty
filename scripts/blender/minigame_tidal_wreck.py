@@ -571,6 +571,46 @@ def bathysphere():
     ram.scale.z = .124
 
 
+def grille():
+    # A folding hotel grille in the doorway's local frame. Its three inset
+    # enamel lock faces light independently, while the keyholes stay dark.
+    b = Batch()
+    for i in range(-4, 5):
+        x = X * (.28 * i)
+        b.turn(x, Y, [(0,.043),(.25,.043),(.31,.022),(1.07,.022),(1.16,.042),
+                      (1.31,.042),(1.39,.022),(1.97,.022),(2.05,.044),(2.2,.044)], GOLD, n=10)
+        for y in (.25,1.07,1.39,1.97):
+            b.rod(x+Y*(y-.023), x+Y*(y+.023), .047, EDGE, n=10)
+        if i == 4:
+            continue
+        for y, span in ((.65,.29),(1.68,.21)):
+            # Repeating diamond lights between the fluted uprights.
+            p = x+X*.14+Y*y
+            for s in (-1,1):
+                for d in (-1,1):
+                    b.rod(p+X*(.14*s),p+Y*(span*d),.013,BRONZE,n=6)
+            b.orb(p+Y*span,(.033,.055,.033),GOLD,METAL,8,5)
+    for y in (.12,1.23,2.1):
+        b.box(Y*y,(2.39,.155,.117),SEA,PAINT,.019)
+        for s in (-1,1):
+            b.box(Y*(y+s*.077),(2.395,.028,.143),GOLD,METAL,.008)
+            for i in range(-4,5):
+                b.rod(V((i*.28,y,.056*s)), V((i*.28,y,.072*s)),.023,EDGE)
+    for i in (-1,0,1):
+        p = X*(i*.56)+Y*1.23
+        b.turn(p,Z,[(-.105,.159),(-.074,.187),(.074,.187),(.105,.159)],BRONZE,n=24)
+        for s in (-1,1):
+            b.ring(p+Z*(s*.103),Z,.15,.018,EDGE,n=24)
+            b.rod(p+Z*(s*.124),p+Z*(s*.136),.041,BLACK,n=16)
+            b.box(p+Z*(s*.13)-Y*.043,(.035,.076,.012),BLACK)
+    assert all(abs(v[0]) <= CELL*.5 and 0 <= v[2] <= 2.201 for v in b.v)
+    gate = b.emit("DeskGrille",spots("G")[0])
+    for i in range(3):
+        b = Batch()
+        b.turn(O,Z,[(-.123,.122),(-.102,.139),(.102,.139),(.123,.122)],TEAL,PAINT,24)
+        b.emit(f"Lock{i}",X*((i-1)*.56)+Y*1.23,gate)
+
+
 def relics():
     b = Batch()
     b.box(Y*.033,(.726,.066,.406),WOOD,PAINT,.015)
@@ -748,6 +788,7 @@ helm()
 salon()
 bathysphere()
 relics()
+grille()
 OUT.parent.mkdir(exist_ok=True)
 bpy.ops.export_scene.gltf(filepath=str(OUT),export_format="GLB",export_yup=True,
                           export_vertex_color="ACTIVE",export_texcoords=False,
