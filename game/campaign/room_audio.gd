@@ -60,6 +60,16 @@ func _leave(tree: SceneTree) -> void:
 	gallery.queue_free()
 	gallery = null
 
+## These players live beside the rooms so a change of scene never cuts them
+## off. Only on quit, stop them before the host drains the mixer.
+func shutdown() -> void:
+	if is_instance_valid(_score):
+		_score.set_process(false) # Otherwise the crossfade starts both tracks again.
+		for player: AudioStreamPlayer in _score.get_children():
+			player.stop()
+	if is_instance_valid(gallery):
+		gallery.clear()
+
 func arrive(sound: Node) -> void:
 	if opening:
 		opening = false

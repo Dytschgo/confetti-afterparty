@@ -139,6 +139,30 @@ func _hang(id: int) -> void:
 	game.hunt.placement.emit(id)
 
 
+func _close_ballroom() -> void:
+	# The entire show runs in one frame. The finale and pending spatial
+	# notes belong to the hall, but the journey score lives beside it.
+	var pending: Array[WeakRef] = []
+	var owners: Array[WeakRef] = [weakref(game), weakref(game.music), weakref(game.voices)]
+	for kind in ["AudioStreamPlayer", "AudioStreamPlayer3D"]:
+		for player in root.find_children("*", kind, true, false):
+			if player.has_stream_playback():
+				pending.append(weakref(player.get_stream_playback()))
+			if game.is_ancestor_of(player):
+				player.stop()
+	journey.audio.shutdown()
+	game.process_mode = Node.PROCESS_MODE_DISABLED
+	game.queue_free()
+	# Fixed frames can outrun Dummy. Observe the mixer's last references.
+	var held := func(ref: WeakRef) -> bool: return ref.get_ref() != null
+	var deadline := Time.get_ticks_msec() + 4000
+	while (owners.any(held) or pending.any(held)) and Time.get_ticks_msec() < deadline:
+		await process_frame
+	t.check(not owners.any(held), "the hall, journey score and portrait commentary were freed")
+	t.check(_filters() == 0, "leaving takes the veil off the music bus")
+	t.check(not pending.is_empty() and not pending.any(held), "the mixer released all %d ballroom and journey playbacks" % pending.size())
+
+
 func _run() -> void:
 	_old_floor()
 	_slides()
@@ -155,6 +179,12 @@ func _run() -> void:
 		wait += 1
 	game.playing = false
 	var show = game.hunt.ballroom
+	# The first journey score attaches deferred. Exercise its actual track
+	# before advancing the portraits synchronously.
+	var deadline := Time.get_ticks_msec() + 4000
+	while show.score.beat() < 0 and Time.get_ticks_msec() < deadline:
+		await process_frame
+	t.check(show.score.beat() >= 0, "the shared Sunrise recording is playing")
 	var morning = show.morning
 	var floor_light: ShaderMaterial = game.view.ground_material
 	t.check(morning != null and _filters() == 1, "the hall has its morning and one veil on the music")
@@ -204,8 +234,7 @@ func _run() -> void:
 			game.field.live_count -= game.field.remaining[c]
 			game.field.remaining[c] = 0
 	t.check(show.pile_goal().is_empty(), "and the word is gone with the pile")
-	game.queue_free()
-	await process_frame
-	await process_frame
-	t.check(_filters() == 0, "leaving takes the veil off the music bus")
+	t.check(show.voice.has_stream_playback() and show.voice.stream.resource_path == "res://assets/audio/arena/encore.wav",
+			"the ballroom finale has a playback at teardown")
+	await _close_ballroom()
 	t.finish(self)

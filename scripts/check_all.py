@@ -242,7 +242,7 @@ _FIELD_CONSUMERS = {f"focused/{name}" for name in """
     journey controls arcade_win_commit beta_ui options old_saves place_choice collection_route
     collection_activities collection_economy economy_sp economy_cash route_aurora_and_activities
     skill_training wave7_boosts_keys_voices wave11_swappable_skills_annihilator
-    paper_finishes paper_scan portrait_hunt shock_pull deliveries_live ride_collector roller_contact
+    paper_finishes paper_scan portrait_hunt shock_pull deliveries deliveries_live ride_collector roller_contact
     works_winter ocean_sailing neon_encore foundry_crucible orbital_link orbital_strikes
     tidal_tide tidal_jobs express_schedule aurora_sky factory_host works_help works_reentry boss_second_half
 """.split()}

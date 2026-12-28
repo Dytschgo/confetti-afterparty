@@ -33,12 +33,14 @@ class QuickChecks(unittest.TestCase):
             self.runner.assert_not_called()
         return out.getvalue()
 
-    def selection(self, *args):
+    def selection(self, *args, jobs=None):
         self.cli(*args, code=1)  # Preserve the runner's failure status.
         self.runner.assert_called_once()
         options, = self.runner.call_args.args
         self.assertNotIn("--all", options)
         self.assertIn("--no-retry", options)
+        if jobs is not None:
+            self.assertEqual(options[options.index("--jobs") + 1], str(jobs))
         names = options[options.index("--only") + 1].split(",")
         self.assertEqual(len(names), len(set(names)))
         self.assertTrue(set(names) < self.catalog.keys())
@@ -62,9 +64,9 @@ class QuickChecks(unittest.TestCase):
         self.assertEqual(len(expected), 10)
         for groups in (("quick",), ("quick", "smoke", "economy", "quick")):
             self.runner.reset_mock()
-            self.assertEqual(self.selection(*groups), expected)
+            with patch.object(check.sys, "platform", "win32"):
+                self.assertEqual(self.selection(*groups, jobs=3), expected)
             options, = self.runner.call_args.args
-            self.assertEqual(options[options.index("--jobs") + 1], "1")
             self.assertEqual(options[options.index("--cpu-percent") + 1], "15")
             self.assertNotIn("--import", options)
         self.runner.reset_mock()
@@ -74,11 +76,19 @@ class QuickChecks(unittest.TestCase):
                      ("quick", "--cpu-percent", "0"), ("quick", "--cpu-percent", "101")):
             self.cli(*args)
 
+    def test_group_worker_limits_and_overrides(self):
+        for platform, args, jobs in (
+                ("win32", ("smoke",), 3), ("win32", ("settings-load",), 3),
+                ("win32", ("settings", "settings"), 2), ("win32", ("quick", "--jobs", "1"), 1),
+                ("linux", ("quick",), 1), ("linux", ("smoke", "--jobs", "4"), 4)):
+            with self.subTest(args=args, platform=platform), patch.object(check.sys, "platform", platform):
+                self.runner.reset_mock()
+                self.assertEqual(self.selection(*args, jobs=jobs), set(check.GROUPS[args[0]]))
+
     def test_settings_and_runner_options(self):
         args = ("--jobs", "3", "--cpu-percent", "12", "--logs", "private logs", "--import", "--list")
-        self.assertEqual(self.selection("settings", "settings", *args), {"options", "campaign_menus"})
+        self.assertEqual(self.selection("settings", "settings", *args, jobs=3), {"options", "campaign_menus"})
         options, = self.runner.call_args.args
-        self.assertEqual(options[options.index("--jobs") + 1], "3")
         self.assertEqual(options[options.index("--cpu-percent") + 1], "12")
         self.assertEqual(options[options.index("--logs") + 1], "private logs")
         self.assertIn("--list", options)
@@ -98,12 +108,24 @@ class QuickChecks(unittest.TestCase):
         def paths(base):
             self.budget.assert_called_once_with(8)
             return ["ui/settings_panel.gd"]
-        with patch.object(check, "changed_paths", return_value=["ui/settings_panel.gd"]):
-            self.selection("changed", "--list")
+        with patch.object(check.sys, "platform", "win32"), \
+                patch.object(check, "changed_paths", return_value=["ui/settings_panel.gd"]):
+            self.selection("changed", "--list", "--jobs", "4", jobs=4)
         self.budget.assert_not_called()
         self.runner.reset_mock()
         with patch.object(check.sys, "platform", "win32"), patch.object(check, "changed_paths", side_effect=paths):
-            self.selection("changed", "--cpu-percent", "8")
+            self.selection("changed", "--cpu-percent", "8", jobs=2)
+
+    def test_changed_workers_follow_the_actual_selection(self):
+        for platform, path, expected, jobs in (
+                ("win32", "game/options.gd", check.GROUPS["settings-load"], 3),
+                ("win32", "verify/focused/piles.gd", ("piles",), 1),
+                ("linux", "game/options.gd", check.GROUPS["settings-load"], 1)):
+            with self.subTest(path=path, platform=platform), patch.object(check.sys, "platform", platform), \
+                    patch.object(check, "changed_paths", return_value=[path, path + ".uid"]) as git:
+                self.runner.reset_mock()
+                self.assertEqual(self.selection("changed", "--base", "main", jobs=jobs), set(expected))
+                git.assert_called_once_with("main")
 
     def test_changed_settings_and_loading(self):
         damaged = {f"damaged_settings_{n}" for n in (1, 2, 3)}
@@ -113,6 +135,22 @@ class QuickChecks(unittest.TestCase):
         self.assertEqual(set(check.changed_cases(["verify/focused/damaged_settings.gd"])), damaged)
         self.assertTrue(damaged <= set(check.changed_cases(["game/ledger.gd"])))
         self.assertEqual(set(check.changed_cases(["verify/focused/economy_sp.gd"])), set(check.ECONOMY))
+
+    def test_shared_audio_and_quit_loading_pick_one_close_timing(self):
+        shutdown = {"quit_loading_8_100", "connected_mix", "connected_speech", "works_help"}
+        self.assertEqual(self.selection("shutdown", "shutdown"), shutdown)
+        self.assertEqual(check.changed_cases([r"game\campaign\room_audio.gd.uid"]), sorted(shutdown | {"music"}))
+        self.assertEqual(check.changed_cases(["verify/focused/quit_loading.gd"]), ["quit_loading_8_100"])
+
+    def test_mixed_shutdown_changes_keep_other_groups_and_warn_only_for_unknown_paths(self):
+        paths = ["game/campaign/room_audio.gd", "verify/focused/quit_loading.gd.uid", "verify/focused/works_help.gd",
+                 "game/sounds.gd", "game/unknown.gd"]
+        expected = set(check.GROUPS["shutdown"]) | set(check.GROUPS["audio"])
+        errors = io.StringIO()
+        with patch.object(check, "focused_matches", return_value=[[]]) as selector, contextlib.redirect_stderr(errors):
+            self.assertEqual(check.changed_cases(paths), sorted(expected))
+        selector.assert_called_once_with(["game/unknown.gd"])
+        self.assertIn("No quick check for 'game/unknown.gd'.", errors.getvalue())
 
     def test_git_diffs_include_both_sides_and_untracked_paths(self):
         data = [b"ui/old name.gd\0ui/settings_panel.gd\0", b"game/controls.gd\0",
@@ -160,8 +198,11 @@ class QuickChecks(unittest.TestCase):
         rows = [{"label": "options", "broken": [], "warnings": ["review"]},
                 {"label": "journey", "broken": ["timeout"], "retry": {"label": "journey", "broken": []}},
                 {"label": "damaged_settings_1", "broken": ["failed"]}]
-        with patch.object(Path, "read_text", return_value=json.dumps(rows)):
-            self.assertEqual(self.selection("failed", "logs with spaces/summary.json"), {"journey", "damaged_settings_1"})
+        with patch.object(check.sys, "platform", "win32"), patch.object(Path, "read_text", return_value=json.dumps(rows)):
+            for args, jobs in (((), 1), (("--jobs", "2"), 2)):
+                self.runner.reset_mock()
+                self.assertEqual(self.selection("failed", "logs with spaces/summary.json", *args, jobs=jobs),
+                                 {"journey", "damaged_settings_1"})
 
     def test_clean_or_invalid_summaries_never_reach_the_runner(self):
         clean = {"label": "options", "broken": []}

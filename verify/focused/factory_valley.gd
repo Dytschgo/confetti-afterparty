@@ -6,6 +6,12 @@ const Lock = preload("res://game/factory/valley/lock.gd")
 const Hand = preload("res://verify/focused/lock_hand.gd")
 const Mill = preload("res://game/factory/valley/mill.gd")
 const DT := 1.0 / 60.0
+# Recorded at 762c6ca6 before filtering distant lanes and drifts. Each trace
+# covers every column's first ID, its depth after the pull and the ordered takes.
+const PULL_TRACE := {
+	Vector3(4, 0, 41): "99bbc786f12bd1f0c6fca07bccae2c96fe97c07fee6ca21f5c7177ae382309d6",
+	Vector3(48, 9, -58): "babefb4a70df7c0066bd433c9b13a1d29c5330687690cfb73109cacb24512726",
+}
 var t := Fixture.new("factory-valley")
 
 
@@ -180,7 +186,7 @@ func _banks(scene: Valley) -> void:
 	var paper := scene.banks
 	t.check(paper.left() == scene.Paper.TOTAL and paper.swept() == 0, "a hundred million pieces, like the last halls: %d" % paper.left())
 	t.check(paper.aim(Vector3(0, 1.7, 40), Vector3.UP, 14.0) == Vector3.INF, "sky is never a target")
-	for spot: Vector3 in [Vector3(4, 0, 41), Vector3(48, 9, -58)]:
+	for spot: Vector3 in PULL_TRACE:
 		var field := paper._on(spot).field
 		var eye := spot + Vector3(0, 4.0, 0)
 		var aim := paper.aim(eye, Vector3.DOWN, 14.0)
@@ -193,6 +199,12 @@ func _banks(scene: Valley) -> void:
 			if field.remaining[c] != depth[c]:
 				outside = outside or field.centers[c].distance_to(Vector2(spot.x, spot.z)) > 1.3
 		t.check(got == 20000 and before - field.live_count == got and not outside, "one pull takes one circle")
+		var trace := HashingContext.new()
+		trace.start(HashingContext.HASH_SHA256)
+		trace.update(field.first.to_byte_array())
+		trace.update(field.remaining.to_byte_array())
+		trace.update(field.taken.to_byte_array())
+		t.check(trace.finish().hex_encode() == PULL_TRACE[spot], "exact column IDs, depths and pickup order at %s" % spot)
 	# A long budget clears a whole track, and no more than was asked for.
 	var from := Vector3(-30, 0, 13)
 	var before := paper.left()

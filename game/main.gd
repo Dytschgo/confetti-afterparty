@@ -1965,7 +1965,12 @@ func shutdown(exit_code := 0) -> void:
 	set_process_input(false)
 	if hotel_cast:
 		hotel_cast.clear()
-	for controller: Node in [sound, cleaner_voice, narrator_voice, room_music]:
+	var local_audio := [sound, cleaner_voice, narrator_voice]
+	if journey:
+		journey.audio.shutdown()
+	else:
+		local_audio.append(room_music)
+	for controller: Node in local_audio:
 		controller.set_process(false)
 		for child in controller.get_children():
 			if child is AudioStreamPlayer:

@@ -84,6 +84,25 @@ func _focused(name_id: String) -> bool:
 	return button and button.name == name_id and button.is_visible_in_tree() and not button.disabled
 
 
+func _audio_routes() -> bool:
+	# Read the packed layout independently. Never apply it here: the game must
+	# have started with these routes, and player settings own gains and mutes.
+	var layout := ResourceLoader.load("res://default_bus_layout.tres", "", ResourceLoader.CACHE_MODE_IGNORE) as AudioBusLayout
+	var buses := [&"Master", &"UI", &"World", &"Voice", &"Music", &"Ambience"]
+	if not layout or AudioServer.bus_count != buses.size() or AudioServer.get_bus_effect_count(0) != 1:
+		return false
+	for i in buses.size():
+		if AudioServer.get_bus_name(i) != buses[i] or layout.get("bus/%d/name" % i) != buses[i]:
+			return false
+		if i > 0 and (AudioServer.get_bus_send(i) != &"Master" or layout.get("bus/%d/send" % i) != &"Master"):
+			return false
+	var packed := layout.get("bus/0/effect/0/effect") as AudioEffectHardLimiter
+	var live := AudioServer.get_bus_effect(0, 0) as AudioEffectHardLimiter
+	return packed and live and layout.get("bus/0/effect/0/enabled") and AudioServer.is_bus_effect_enabled(0, 0) \
+			and not AudioServer.is_bus_bypassing_effects(0) and is_equal_approx(packed.ceiling_db, -1.8) \
+			and is_equal_approx(live.ceiling_db, packed.ceiling_db)
+
+
 func _art(tree) -> bool:
 	for id: String in tree.nodes:
 		if id == "find":
@@ -108,11 +127,16 @@ func _run() -> void:
 			and not FileAccess.file_exists("res://scripts/verify_windows_game.py")
 			and not FileAccess.file_exists("res://verify/packaged/windows_game.gd.txt"), phase + " isolated Windows release pack"):
 		return
+	# The explicit campaign save below does not prove where a double-click would write.
+	if OS.get_user_data_dir() == home.path_join(phase).path_join("Confetti Afterparty/Local Playtest"):
+		print("PACK LOCAL PROFILE ", phase)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var game = get_tree().current_scene
 	if not _check(game and game.mode == "title" and game.journey and game.journey.collection
 			and game.ledger.save_dir == save.path_join("collection06-v3"), "title uses the isolated Collection save"):
+		return
+	if not _check(_audio_routes(), phase + " packaged audio routes and active -1.8 dB Master limiter"):
 		return
 	if rendered:
 		var driver := RenderingServer.get_current_rendering_driver_name()

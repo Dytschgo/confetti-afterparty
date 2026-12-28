@@ -519,14 +519,21 @@ def _paths(paths):
     for raw in paths:
         if not isinstance(raw, (str, PurePath)):
             raise ValueError(f"invalid changed path {raw!r}")
-        path = PurePosixPath(str(raw).replace("\\", "/").casefold().removesuffix(".uid"))
+        name = str(raw).replace("\\", "/").casefold()
+        path = PurePosixPath(name.removesuffix(".uid"))
         if not path.parts or path.is_absolute() or ".." in path.parts or ":" in str(path) or "\0" in str(path):
             raise ValueError(f"expected a repository-relative path, got {raw!r}")
         if path.parts[0] == "docs" or path.suffix in {".md", ".rst"}:
             continue
+        # The Windows runner copies this driver beside a private EXE after export.
+        # Neither external file has a Godot .uid sidecar.
+        if not name.endswith(".uid") and str(path) in (
+                "scripts/verify_windows_game.py", "verify/packaged/windows_game.gd.txt"):
+            continue
         # Reviewed commands are checked independently even after manifest edits.
         # New labels still run. Keep unknown tools on the exhaustive fallback.
-        if re.fullmatch(r"scripts/((test_)?(check|check_all|check_budget|check_cases|full_plan|full_manifest|release)\.py"
+        if re.fullmatch(r"scripts/((test_)?(check|check_all|check_budget|check_cases|full_plan|full_manifest"
+                        r"|release|release_imports|playtest)\.py"
                         r"|test_(full_runner|stage_slots|runner_dispatch|release_full)\.py|check_times\.json)", str(path)):
             continue
         result.add(str(path))

@@ -26,6 +26,7 @@ func _initialize() -> void:
 			and not DirAccess.dir_exists_absolute(folder) and DirAccess.make_dir_recursive_absolute(folder) == OK,
 			"private headless scratch directory"):
 		_sunrise()
+		_landings()
 		_deliveries()
 	Field.basis_store = prior
 	t.finish(self)
@@ -113,12 +114,53 @@ func _sunrise() -> void:
 	t.check(old != null and old.first != field.first and old.live_count == 0,
 		"the same seed and total with an older fringe retain their own capacities")
 
+func _landings() -> void:
+	var area := Field.Plan.Surface.new()
+	area.floor_bounds = Rect2(3,6,2,3)
+	t.check(not Field.WalkGrid.new().setup(area) and not Field.WalkGrid.new().validate_start(area),
+		"both checks reject a landing outside the padded grid")
+	area.floor_bounds = Rect2(-1.17,6.65,2.4,2.62)
+	var full := Field.WalkGrid.new()
+	var probe := Field.WalkGrid.new()
+	t.check(full.setup(area) and probe.validate_start(area) and probe._origin == full._origin
+		and probe._width == full._width and probe._height == full._height
+		and probe._open.is_empty() and probe._station.is_empty(),
+		"check the same landing on fractional bounds without filling or flooding the grid")
+	area.furniture.append(Rect2(0.2,7.9,0.1,0.2))
+	t.check(not Field.WalkGrid.new().setup(area) and not Field.WalkGrid.new().validate_start(area),
+		"both checks reject furniture within the player's radius of the landing")
+
+func _cleared_map(field: Field, saved: Dictionary) -> void:
+	var clear := saved.duplicate()
+	var raw := Marshalls.base64_to_raw(clear.columns)
+	raw.fill(0)
+	clear.columns = Marshalls.raw_to_base64(raw)
+	clear.live = 0
+	clear.waves = [Field.WAVES_VERSION,field.waves]
+	var probe := Field.new()
+	t.check(probe.validate_clear(field.total,field.seed_value,clear) and probe.paths == null
+		and probe.cols == field.cols and probe.rows == field.rows and probe.min_x == field.min_x
+		and probe.min_z == field.min_z and probe.released == field.waves and field.paths.walkable(Field.WalkGrid.START),
+		"cleared Express keeps the playable grid bounds and deliveries without building routes")
+	for change: Dictionary in [{"map":"sunrise"},{"fringe":Field.HALL_FRINGE},
+			{"waves":[Field.WAVES_VERSION,field.waves+1]},{"columns":"short"},{"live":1}]:
+		t.check(not Field.new().validate_clear(field.total,field.seed_value,clear.merged(change,true)),
+			"cleared Express rejects invalid "+str(change.keys()[0]))
+	clear.erase("waves")
+	t.check(Field.new().validate_clear(field.total,field.seed_value,clear),
+		"cleared maps saved before deliveries still open")
+	raw[-1] = 1
+	clear.columns = Marshalls.raw_to_base64(raw)
+	t.check(not Field.new().validate_clear(field.total,field.seed_value,clear),
+		"zero live pieces cannot hide a nonzero last byte")
+
 func _deliveries() -> void:
 	var stage := Field.Plan.EXPRESS
 	var field := _compare(stage)
 	if not field:
 		return
 	var moved := field.snapshot()
+	_cleared_map(field,moved)
 	var invalid := moved.duplicate()
 	invalid.waves = [Field.WAVES_VERSION,field.waves+1]
 	t.check(not Field.new().setup_hall(stage,0,invalid,true,true) and store.hits == 1,

@@ -11,30 +11,46 @@ Each finished build is on the [releases page](https://github.com/Dytschgo/confet
 
 ## Build and test locally
 
-Start with a clean, committed checkout and the editor and templates installed. Use the intended version in place of the example below.
+While editing, run `python -B scripts/check.py changed`, then `python -B scripts/playtest.py` for a [local Windows build](../README.md#try-your-edits-on-windows). Never distribute the playtest EXE.
 
-During development, use `python -B scripts/check.py quick` for smoke and economy checks. Run `python -B scripts/check.py full --base REV` to include checks for changes since the merge base with `REV`. Add `--list` to preview the selection.
+For a tested beta, commit your changes and start from a clean checkout with the editor and templates installed. Use your intended version below. **Keep `--dry-run` for a local ZIP. A plain `beta` build publishes to GitHub.**
 
 ```powershell
 python scripts/test_check_all.py
 python scripts/test_windows_package.py
 pwsh -NoProfile -File scripts/test-focused-selection.ps1
-python scripts/release.py beta 0.10.0-beta.1 --dry-run
+python -B scripts/release.py beta 0.10.0-beta.1 --dry-run
 ```
 
 The dry run reads local Git refs without fetching, pushing or creating a GitHub release. It checks for private text, builds from a fresh archive of the committed tree and prints the temporary directory. The editor uses an isolated profile with copies of the installed Windows templates.
+
+The archive can reuse only verified asset imports from the local release cache when the Godot binaries and import inputs match. Godot still runs `--editor --import`. The build reruns the tests, export and packaged checks.
 
 Betas default to the [smart full test](focused-tests.md#smart-full-test) with `check_all.py --full --no-retry`. The archive has no Git history, so it runs the clean baseline. Before export, the build checks `checks/summary.json` and `checks/coverage.json` against the expected cases. Each build uses fresh results and isolated saves.
 
 For **every ordinary and long case**, use `python scripts/release.py beta 0.10.0-beta.1 --dry-run --exhaustive`. This runs `check_all.py --all --no-retry`. Neither mode accepts a short gate or a partial run.
 
-Both modes default to three workers on Windows. Import, tests, export and packaged checks share the [15% CPU hard cap](focused-tests.md#cpu-and-workers). Adjust it with `--cpu-percent` and set concurrency with `--jobs`. The full test targets under 10 minutes on the reference PC. Only the test runner is timed. An overrun alone does not block export.
+Both modes default to three workers on Windows. The `--jobs` limit also applies to the three packaged startup checks. Use `--jobs 1` to run them one at a time. Import, tests, export and packaged checks share the [15% CPU hard cap](focused-tests.md#cpu-and-workers). Adjust it with `--cpu-percent`. Only the test runner is timed. An overrun alone does not block export.
 
 The package checker inspects the Windows executable immediately after export. The runner starts the packaged campaign, factory and boss headlessly with Dummy audio, separate application data and explicit disposable save paths. It checks the console, engine logs, packaged scenes and the campaign's new save directory. A logged engine error stops the build even when Godot exits successfully.
 
 After those three starts, every tested build runs `python scripts/verify_windows_game.py "<path to ConfettiAfterparty.exe>"`. The check plays a new game on a byte-identical copy, buys skills, then uses Continue in a fresh process with the same temporary save. Both phases must pass before the ZIP is created. The release saves the playthrough output in `windows-game.txt` next to the test logs. Set `$env:CONFETTI_TEST_VERBOSE = '1'` before building to capture verbose case logs for [ObjectDB warning review](focused-tests.md).
 
 The local ZIP contains `ConfettiAfterparty.exe`, `build.json` and the font notices under `licenses/`. The metadata records the version, release commit, source revision, executable SHA-256, test status and route coverage. The temporary directory retains the logs and test results outside the ZIP. A build made with `--skip-tests "reason"` is marked untested and cannot use the tested ZIP shortcut.
+
+### Force a fresh import
+
+To bypass and refresh the release cache, replace the dry-run command above with this PowerShell block. It restores the previous setting after the build.
+
+```powershell
+$previousColdImport = $env:CONFETTI_COLD_IMPORT
+try {
+    $env:CONFETTI_COLD_IMPORT = '1'
+    python -B scripts/release.py beta 0.10.0-beta.1 --dry-run
+} finally {
+    $env:CONFETTI_COLD_IMPORT = $previousColdImport
+}
+```
 
 ## Publish a version
 

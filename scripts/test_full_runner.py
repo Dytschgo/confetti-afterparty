@@ -142,12 +142,31 @@ class FullRunner(unittest.TestCase):
 
     def test_windows_full_worker_defaults_and_overrides_match_help(self):
         with patch.object(sys, "platform", "win32"):
+            local_help = " ".join(self.cli("--help", main=check.main).split())
+            self.assertIn("Windows defaults to 3 for full, up to 3 for groups and changed, and 1 for failed", local_help)
+            runner_help = " ".join(self.cli("--help").split())
+            self.assertIn("default 3 for the full suite on Windows, 1 otherwise", runner_help)
             for main, full in ((check.main, "full"), (checks.main, "--full")):
-                help_text = " ".join(self.cli("--help", main=main).split())
-                self.assertIn("default 3 for the full suite on Windows, 1 otherwise", help_text)
                 self.assertIn("3 workers", self.cli(full, "--list", main=main))
                 self.assertIn("1 worker.", self.cli(full, "--list", "--jobs", "1", main=main))
                 self.assertIn("2 workers", self.cli(full, "--list", "--jobs", "2", main=main))
+
+    def test_windows_quick_and_smoke_share_the_budget_and_never_retry(self):
+        def run(*args):
+            self.budget.assert_called_once_with(15)
+            row = self.passing(*args)
+            if row["label"] == "piles":
+                row["broken"].append("failed assertion")
+            return row
+
+        self.run_case.side_effect = run
+        with patch.object(sys, "platform", "win32"), \
+                patch.object(checks, "ThreadPoolExecutor", wraps=checks.ThreadPoolExecutor) as pool:
+            self.cli("quick", "smoke", "--logs", str(self.logs), main=check.main, code=1)
+        pool.assert_called_once_with(3)
+        self.assertCountEqual([c.args[0] for c in self.run_case.call_args_list], check.GROUPS["quick"])
+        self.report.assert_called_once()
+        self.assertEqual(check.failed_cases(self.logs / "summary.json"), ["piles"])
 
     def test_windows_budget_covers_git_import_and_workers_and_records_wall_time(self):
         (self.root / ".git").mkdir()

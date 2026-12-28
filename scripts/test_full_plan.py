@@ -269,6 +269,28 @@ class FullPlanTests(unittest.TestCase):
             with self.subTest(unknown=unknown):
                 self.assertEqual(self.affected(*tooling, "ui/journey_overlay.gd", unknown), self.plan["deferred"].keys())
 
+    def test_only_reviewed_build_tools_leave_the_plan_unchanged(self):
+        tools = ("scripts/release_imports.py", "scripts/test_release_imports.py",
+                 "scripts/playtest.py", "scripts/test_playtest.py",
+                 "scripts/verify_windows_game.py", "verify/packaged/windows_game.gd.txt")
+        for path in tools:
+            with self.subTest(path=path):
+                self.assertEqual(full_plan.build(self.catalog, [path]), self.plan)
+        self.assertEqual(full_plan.build(self.catalog, map(PureWindowsPath, tools)), self.plan)
+        for change in ("game/options.gd", "verify/fixtures/stage_slots.gd"):
+            with self.subTest(change=change):
+                expected = full_plan.build(self.catalog, [change])
+                self.assertEqual(full_plan.build(self.catalog, [*tools, change]), expected)
+        for unknown in ("scripts/release_imports_extra.py", "scripts/test_release_import.py",
+                        "scripts/playtest_runner.py", "scripts/test_playtests.py",
+                        "scripts/test_verify_windows_game.py", "scripts/verify_windows_game_extra.py",
+                        "scripts/verify_windows_game.py.uid",
+                        "verify/packaged/other.gd.txt", "verify/packaged/windows_game.gd",
+                        "verify/packaged/windows_game.gd.txt.uid", "verify/fixtures/windows_game.gd.txt",
+                        "game/windows_game.gd"):
+            with self.subTest(unknown=unknown):
+                self.assertEqual(self.affected(*tools, "game/options.gd", unknown), self.plan["deferred"].keys())
+
     def test_paths_are_additive_and_order_independent(self):
         paths = ["game/options.gd", "ui/skill_tree.gd", "docs/rooms/example.md"]
         a = full_plan.build(self.catalog, paths)

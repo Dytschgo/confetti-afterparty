@@ -49,6 +49,7 @@ const REST := 0.8
 
 class Part:
 	var cells := PackedInt32Array()
+	var outline: PackedVector2Array # The veil and the arrow use the same floor points.
 	var limit := 0
 	var landed := false
 	var done := false
@@ -274,15 +275,19 @@ func goal() -> String:
 func waypoint() -> Vector2:
 	if parts.is_empty():
 		return Vector2.INF
-	if _clock < 0.0 and host.deliveries and host.deliveries.active():
+	var newest: bool = host.deliveries and host.deliveries.active()
+	if _clock < 0.0 and newest:
 		return STAGE # The goal says to watch it.
 	var here := Vector2(host.eye.global_position.x,host.eye.global_position.z)
 	var best := Vector2.INF
-	var newest: bool = host.deliveries and host.deliveries.active()
-	for i in parts.size():
-		if parts[i].done or parts[i].fired == 0 and not parts[i].landed:
+	# During the show only the last eligible section wins. Afterwards keep
+	# landing order so equally near sections still favour the first one.
+	for step in parts.size():
+		var i: int = parts.size()-1-step if newest else step
+		var part := parts[i]
+		if part.done or part.fired == 0 and not part.landed:
 			continue
-		var path := Recipe.outline(figure,i)
+		var path := part.outline
 		var near := Vector2.INF
 		for p in path:
 			if p.distance_squared_to(here) < near.distance_squared_to(here):
@@ -291,6 +296,8 @@ func waypoint() -> Vector2:
 			near = here
 		if newest or near.distance_squared_to(here) < best.distance_squared_to(here):
 			best = near
+			if newest:
+				break
 	return best if best.is_finite() and best.distance_to(here) > 3.0 else Vector2.INF
 
 func _done() -> int:
@@ -338,8 +345,9 @@ func _part(wave: int, index: int) -> Part:
 	ink.set_shader_parameter(&"one_way",Recipe.FIGURES[wave][index][0] == Recipe.Kind.HALF)
 	part.ink = ink
 	part.volley = _volley(wave,index)
+	part.outline = Recipe.outline(wave,index)
 	var veil := MeshInstance3D.new()
-	veil.mesh = _curtain(Recipe.outline(wave,index))
+	veil.mesh = _curtain(part.outline)
 	veil.material_override = ink
 	veil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	veil.hide()

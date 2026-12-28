@@ -186,6 +186,22 @@ class RunnerDispatch(unittest.TestCase):
             self.cli({"journey": ("focused/journey", [checks.SAVE])}, "--full", "--logs", str(self.root / "logs"))
         self.assertFalse(self.basis(self.engine.call_args.args[1]).exists())
 
+    def test_only_full_offers_deliveries_a_field_basis(self):
+        catalog = {"deliveries": checks.cases()["deliveries"]}
+        self.engine.return_value = ("FOCUSED deliveries PASS: 1 checks, 0 failures", [])
+        for mode in (("--full",), ("--only", "deliveries"), ("--all",), ()):
+            with self.subTest(mode=mode):
+                self.engine.reset_mock()
+                self.cli(catalog, *mode)
+                self.engine.assert_called_once()
+                args, home = self.engine.call_args.args[1:3]
+                expected = ["--save-dir=" + (home / "save").as_posix()]
+                if mode == ("--full",):
+                    basis = self.basis(args)
+                    self.assertEqual(basis.parent, home.parent)
+                    expected.append("--field-basis=" + basis.as_posix())
+                self.assertEqual(args[args.index("--") + 1:], expected)
+
     def test_strict_and_reference_scripts_keep_exact_arguments_even_in_full(self):
         catalog = {name: ("focused/" + name, [checks.SAVE]) for name in
                    ("first_sale", "short_press", "concurrent_save", "field_basis", "speed_same", "collection_maps")}

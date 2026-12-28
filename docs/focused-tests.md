@@ -17,6 +17,7 @@ python -B scripts/check_all.py --only options --no-retry
 
 - **Settings** runs `options` and `campaign_menus`. Use `settings-load` for defaults, loading or recovery. It adds all three `damaged_settings` parts. Use `saves` for profile storage, migration and recovery.
 - **Feature groups** can be combined. Try `rooms` for interrupted loads, `boss` for combat, or `audio` for sound. Both `sp` and `cash` run the paired economy checks and build the report. Use `--logs` with a new folder to keep it.
+- **Shutdown** checks an early close during Foundry loading, the live mix, speech across rooms and audio cleanup at the Works entrance. For `room_audio.gd`, `changed` runs `shutdown` plus `music`. For `quit_loading.gd` alone it runs only `quit_loading_8_100`.
 - **Changed** picks a small set of checks for files you edited. It reports unmapped paths and exits 2 if nothing matches. Pick a group or an exact `--only` case for gaps. The broader PowerShell `-Changed` below can select every focused case.
 - **Smoke** samples menus, cleaning, sales, shopping, saves, activities, combat and music.
 - **Quick** combines smoke with both strict economy checks and their report. It needs no campaign walk. Overlapping groups run each case once.
@@ -49,7 +50,7 @@ Use `--logs` with a **new** folder to keep `coverage.json` (selection, reasons a
 
 ### CPU and workers
 
-On Windows, `full`, `--full` and beta builds default to **three workers**. Other Python checks and fresh `economy.py` captures default to one. The command, Godot and all children share one **15% CPU hard cap**. Use `--jobs N` to change concurrency and `--cpu-percent N` (1–100) to change the shared cap. Headless Godot uses Dummy audio and skips normal rendering. There is no GPU hard cap. Check rendered frames separately with the [optional Windows captures](#optional-windows-captures).
+Outside Windows, `check.py` defaults to one worker for every command. On Windows, `full`, `--full` and beta builds default to **three workers**. For groups and `changed`, `check.py` uses up to three concurrent workers by default. `failed`, other Python checks and fresh `economy.py` captures default to one. The command, Godot and all children share one **15% CPU hard cap**. Use `--jobs N` to change concurrency and `--cpu-percent N` (1–100) to change the shared cap. Headless Godot uses Dummy audio and skips normal rendering. There is no GPU hard cap. Check rendered frames separately with the [optional Windows captures](#optional-windows-captures).
 
 The [Windows job](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_cpu_rate_control_information) applies to one invocation. Existing host limits can reduce the available CPU further. If Windows cannot enforce the cap, the command stops before launching Godot. Other platforms limit worker count only. Help, listings and `economy.py --reuse` skip CPU setup. Run `python -B scripts/test_check_budget.py` to check job inheritance on Windows without starting Godot.
 

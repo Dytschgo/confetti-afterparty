@@ -590,12 +590,24 @@ func _deliveries(where: String) -> bool:
 		if "attended" in g.deliveries.show_node:
 			g.deliveries.show_node.attended = false
 		if wave == 0:
-			# Leave while the paper is still in the air.
-			await _until(func() -> bool: return g.deliveries.clock > 0.5,30)
+			# The show clock can outlast the landing, and later loads also count as held.
+			if not t.check(await _until(func() -> bool: return g.deliveries.clock > 0.5 and g.field._landing_at > 0,30),
+					where+": the first delivery starts landing"):
+				return false
+			var in_air := 0
+			for n: int in g.field._held[wave]:
+				in_air += n
+			if not t.check(g.deliveries.wave == wave and g.field.released == wave+1
+					and g.field.landing() and in_air > 0,
+					"%s: the first delivery is partway down before quitting (%d in the air)" % [where,in_air]):
+				return false
+			var floor_at_quit: int = g.field.floor_left()
 			if not await _restart(where+" during a delivery"):
 				return false
 			g = current_scene
-			if not t.check(g.field.live_count == live and g.field.released == 1,where+": paper in the air is not lost by quitting"):
+			if not t.check(g.field.live_count == live and g.field.released == 1
+					and not g.field.landing() and g.field.floor_left() == floor_at_quit+in_air,
+					where+": paper in the air is not lost by quitting"):
 				return false
 		elif not t.check(await _until(func() -> bool: return not g.deliveries.active(),30+g.deliveries.show_node.seconds(wave)),"%s: delivery %d ends" % [where,wave+1]):
 			return false

@@ -194,7 +194,7 @@ func setup_hall(stage: int, lap: int, saved: Dictionary, use_towers: bool, colle
 	return access.valid
 
 func _configure(amount: int, recipe_seed: int, saved: Dictionary, furnish: bool, use_towers: bool,
-		use_fringe: bool, new_map: bool) -> bool:
+		use_fringe: bool, new_map: bool, validate_only := false) -> bool:
 	if total or amount < 1000000 or amount > MAX_TOTAL:
 		return false
 	if not saved.is_empty():
@@ -232,9 +232,13 @@ func _configure(amount: int, recipe_seed: int, saved: Dictionary, furnish: bool,
 			floor_area = Plan.surface(stage,true)
 			if not _fit_grid() or (not saved.is_empty() and saved.get("map")!=Plan.Identity.HALLS[stage]):
 				return false
-			paths = WalkGrid.new()
-			if not paths.setup(floor_area):
-				return false
+			if validate_only:
+				if not WalkGrid.new().validate_start(floor_area):
+					return false
+			else:
+				paths = WalkGrid.new()
+				if not paths.setup(floor_area):
+					return false
 		elif recipe!=HALL_FRINGE or stage<=Plan.SUNRISE:
 			return false
 		else:
@@ -270,7 +274,7 @@ func _saved_columns(saved: Dictionary) -> PackedByteArray:
 # there is no need to rebuild the original hills to prove the room is empty.
 # Derive the grid from the recipe and check every byte, never just "live".
 func validate_clear(amount: int, recipe_seed: int, saved: Dictionary) -> bool:
-	if saved.get("live") != 0 or not _configure(amount, recipe_seed, saved, true, true, false, false):
+	if saved.get("live") != 0 or not _configure(amount, recipe_seed, saved, true, true, false, false, true):
 		return false
 	var raw := _saved_columns(saved)
 	return not raw.is_empty() and raw.count(0) == raw.size()
@@ -710,6 +714,16 @@ func land_all() -> void:
 func landing() -> bool:
 	return _landing_at < _landing.size()
 
+# Keep one unfinished sweep only once the eye has stayed put. A landing
+# can refill an earlier column, and slides can do so without changing any
+# counter. Compare the packed arrays themselves before trusting the cursor.
+var _gather_here := Vector2.INF
+var _gather_open := -INF
+var _gather_order := PackedVector2Array()
+var _gather_at := 0
+var _gather_depth := PackedInt32Array()
+var _gather_centers := PackedVector2Array()
+
 ## The last scraps come in from anywhere. Takes up to limit pieces, starting
 ## with the columns nearest the eye.
 func gather(eye: Vector3, limit: int) -> int:
@@ -718,22 +732,45 @@ func gather(eye: Vector3, limit: int) -> int:
 	if limit <= 0:
 		return 0
 	var here := Vector2(eye.x,eye.z)
-	var order: Array[Vector2] = []
-	for c in cell_count:
-		if remaining[c] and centers[c].y >= open_min_z:
-			order.append(Vector2(centers[c].distance_squared_to(here),c))
-	order.sort()
+	var stationary := here == _gather_here and open_min_z == _gather_open
+	var reuse := stationary and not _gather_order.is_empty() \
+			and remaining == _gather_depth and centers == _gather_centers
+	if not reuse:
+		_gather_here = here
+		_gather_open = open_min_z
+		_gather_at = 0
+		_gather_order = PackedVector2Array()
+		# Keep the exact Vector2 ordering, including the cell index at ties.
+		for c in cell_count:
+			if remaining[c] and centers[c].y >= open_min_z:
+				_gather_order.append(Vector2(centers[c].distance_squared_to(here),c))
+		_gather_order.sort()
+	# Release the old snapshot before writing to the live counts.
+	_gather_depth = PackedInt32Array()
 	var budget := limit
-	for item in order:
-		var c := int(item.y)
-		var n := mini(remaining[c],budget)
-		remaining[c] -= n
+	var end := _gather_order.size()
+	var cursor := end
+	for i in range(_gather_at,end):
+		var c := int(_gather_order[i].y)
+		var depth := remaining[c]
+		var n := mini(depth,budget)
+		remaining[c] = depth-n
 		taken.append(c)
-		taken.append(first[c]+remaining[c])
+		taken.append(first[c]+depth-n)
 		taken.append(n)
 		budget -= n
 		if budget == 0:
+			# A partial column is still the nearest on the next visit.
+			cursor = i+1 if n == depth else i
 			break
+	if stationary and cursor < end:
+		_gather_at = cursor
+		_gather_depth = remaining.duplicate()
+		if not reuse:
+			_gather_centers = centers.duplicate()
+	else:
+		_gather_order = PackedVector2Array()
+		_gather_centers = PackedVector2Array()
 	var result := limit-budget
 	if result:
 		live_count -= result

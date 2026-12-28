@@ -60,8 +60,45 @@ func _look(hall: Hall) -> void:
 	for i in 40:
 		hall.deliveries.show_node._watch(0.1)
 
+# Original forward scan, rebuilding the floor points for every eligible section.
+func _reference_waypoint(show, here: Vector2, newest: bool) -> Vector2:
+	if show.parts.is_empty():
+		return Vector2.INF
+	if show._clock < 0.0 and newest:
+		return show.STAGE
+	var best := Vector2.INF
+	for i in show.parts.size():
+		var part = show.parts[i]
+		if part.done or part.fired == 0 and not part.landed:
+			continue
+		var path := Recipe.outline(show.figure,i)
+		var near := Vector2.INF
+		for p in path:
+			if p.distance_squared_to(here) < near.distance_squared_to(here):
+				near = p
+		if Recipe.FIGURES[show.figure][i][0] not in [Recipe.Kind.RING,Recipe.Kind.HALF] and Geometry2D.is_point_in_polygon(here,path):
+			near = here
+		if newest or near.distance_squared_to(here) < best.distance_squared_to(here):
+			best = near
+	return best if best.is_finite() and best.distance_to(here) > 3.0 else Vector2.INF
+
+func _arrows(hall: Hall, show, phase: String) -> void:
+	var before := hall.eye.global_position
+	var misses := []
+	# Include the tour's view, both wings, a tie behind the stage and the 3 m cutoff.
+	for here: Vector2 in [Vector2(0,7.5),Recipe.CENTRE,Vector2(0,-6.2),Vector2(-18,-0.5),
+			Vector2(20.2,2),Vector2(0,-20),Vector2(0.4,-19.2),Vector2(0.4,-19.201)]:
+		hall.eye.global_position = Vector3(here.x,before.y,here.y)
+		var expected := _reference_waypoint(show,here,hall.deliveries.active())
+		var actual: Vector2 = show.waypoint()
+		if actual != expected:
+			misses.append([here,expected,actual])
+	hall.eye.global_position = before
+	t.check(misses.is_empty(),"%s: exact arrows at each position (here, expected, actual) %s" % [phase,misses])
+
 func _encores(hall: Hall) -> void:
 	var show = hall.deliveries.show_node
+	_arrows(hall,show,"before the first encore")
 	hall.deliveries.tick(0.05)
 	t.check(show.parts.size() == Recipe.FIGURES[0].size(),"the first encore lights its sections")
 	t.check(show.warning(0) >= 3.0 and show.warning(0) <= show.seconds(0),"the call gives three seconds of warning")
@@ -78,6 +115,7 @@ func _encores(hall: Hall) -> void:
 	t.check("tip pot" in show.goal() and sign.banner.text == "CLEAN THE LIGHT","then the goal and the sign say the same: "+show.goal())
 	_run_clock(hall,Recipe.start(0,0)+Recipe.LANDS*Recipe.BEAT+0.3)
 	t.check(show.parts[0].landed and not show.parts[1].landed,"sections land one after another")
+	_arrows(hall,show,"first ring")
 	hall.eye.position = Vector3(-18,1.64,0)
 	t.check(show.waypoint().distance_to(Recipe.CENTRE) < Recipe.RINGS[0]+0.1,"the way leads from the wing to the lit ring")
 	hall.eye.position = Vector3(0,1.64,3)
@@ -85,6 +123,7 @@ func _encores(hall: Hall) -> void:
 	var cash: int = hall.tour.cash
 	_clean(hall,show.parts[0])
 	_look(hall)
+	_arrows(hall,show,"between sections")
 	t.check(show.pot == show._tip()*2 and show.parts[0].done and hall.tour.cash == cash,"a section cleared in time puts a double tip in the pot")
 	t.check(show.tip_pot._sum.text == "$"+show._money(show.pot) and show.tip_pot._want > 0.0,"and the jar shows it")
 	# With nothing left to sweep, the next section comes early and on the beat.
@@ -111,6 +150,7 @@ func _encores(hall: Hall) -> void:
 	again.setup(hall,true,false,hall.field.released)
 	var done: Array = again.parts.map(func(p): return p.done)
 	t.check(done.count(true) == 2 and done[0] and done[2],"a loaded save lights only what is left %s" % [done])
+	_arrows(hall,again,"reloaded rings")
 	t.check(again.pot == 4*show._tip(),"and keeps the pot")
 	cash = hall.tour.cash
 	for i in 40:
@@ -144,6 +184,13 @@ func _encores(hall: Hall) -> void:
 	for wave in 2:
 		most += show.TIP[wave]*2*Recipe.FIGURES[wave].size()
 	t.check(most <= 5000000,"all tips together stay below 5 million scraps' worth")
+	if t.check(hall.deliveries.start(),"the star follows the rings"):
+		_arrows(hall,show,"second call")
+		for i in Recipe.FIGURES[1].size():
+			_run_clock(hall,Recipe.start(1,i)+0.2)
+			_arrows(hall,show,"star section %d in flight" % i)
+		_run_clock(hall,Recipe.length(1))
+		_arrows(hall,show,"landed star")
 
 func _prizes(hall: Hall) -> void:
 	hall.field.land_all()

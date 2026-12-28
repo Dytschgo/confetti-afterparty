@@ -165,8 +165,17 @@ func _coming_back(j: Journey) -> void:
 			break
 	t.check(host._active != null and host._active.get_state().reserve_ammo == 35_000_000,
 		"coming back to the fight brings the same paper")
+	# The entrance cue and footfall have just started. Freeing the host
+	# queues their stops, but a fixed frame need not include a mixer tick.
+	var pending: Array[WeakRef] = []
+	for player in host.find_children("*", "AudioStreamPlayer", true, false):
+		if player.has_stream_playback():
+			pending.append(weakref(player.get_stream_playback()))
 	host.queue_free()
 	await process_frame
+	await Tests.drain_audio(self, 0.3)
+	t.check(not pending.is_empty() and pending.all(func(ref: WeakRef) -> bool: return ref.get_ref() == null),
+		"the mixer released the boss entrance playbacks")
 
 
 func _saved_again() -> Journey:

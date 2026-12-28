@@ -4,9 +4,9 @@ The party's over. Pick up confetti by hand in the Hotel Lobby, earn enough for a
 
 ## Play on Windows
 
-**[Download Confetti Afterparty 0.10.0-beta.16 for Windows (ZIP)](https://github.com/Dytschgo/confetti-afterparty/releases/download/v0.10.0-beta.16/ConfettiAfterparty-0.10.0-beta.16-windows.zip)**
+**[Download Confetti Afterparty 0.10.0-beta.17 for Windows (ZIP)](https://github.com/Dytschgo/confetti-afterparty/releases/download/v0.10.0-beta.17/ConfettiAfterparty-0.10.0-beta.17-windows.zip)**
 
-[What's new](docs/beta-16.md) · [GitHub prerelease](https://github.com/Dytschgo/confetti-afterparty/releases/tag/v0.10.0-beta.16) · [All releases](https://github.com/Dytschgo/confetti-afterparty/releases)
+[What's new](docs/beta-17.md) · [GitHub prerelease](https://github.com/Dytschgo/confetti-afterparty/releases/tag/v0.10.0-beta.17) · [All releases](https://github.com/Dytschgo/confetti-afterparty/releases)
 
 If the prerelease isn't up yet, check **All releases** for the latest available build.
 
@@ -83,19 +83,15 @@ $godot = $env:CONFETTI_GODOT ?? "$env:LOCALAPPDATA\ConfettiBuildTools\Godot_v4.6
 python -B scripts/check.py quick --import
 ```
 
-Launch with `& $godot --path .` or open [project.godot](project.godot) in the editor and run the project. A normal launch uses the same saves as the Windows build. For a local export, create `dist/ConfettiAfterparty` and use the **Windows Desktop** preset in [export_presets.cfg](export_presets.cfg).
+Launch with `& $godot --path .` or open [project.godot](project.godot) in the editor and run the project. A normal launch uses the same saves as the Windows beta.
 
-After import, use `quick` for smoke and economy checks, `settings` for menu changes or `settings-load` for saved settings and recovery. Use `changed` for a small selection based on your edits. Add `--list` to preview a selection without starting Godot.
+### Try your edits on Windows
 
-```powershell
-python -B scripts/check.py --list
-python -B scripts/check.py settings
-python -B scripts/check.py changed --list
-python -B scripts/check.py full --list
-python -B scripts/check.py full
-```
+1. **Check your edits.** Run `python -B scripts/check.py changed`. To [pick a group](docs/focused-tests.md#everyday-edits), replace `changed` with `settings` for menus, `settings-load` for recovery or `quick` for smoke and economy checks. After changing assets or import settings, run `python -B scripts/check.py quick --import` to refresh local imports.
+2. **Play locally.** Run `python -B scripts/playtest.py` to build your current game files, including uncommitted edits. The first build imports assets from scratch. Later builds reuse verified imports from a separate playtest cache when the inputs match. It checks the Windows package and plays **New game** and **Continue**. Open the verified EXE at the printed path, `dist/Local-Playtest-N/ConfettiAfterparty-LOCAL-ONLY.exe`, to play with a separate **Local Playtest** profile. This build skips the full suite and publishes nothing. Do not distribute it.
+3. **Build a [tested beta ZIP](docs/releases.md#build-and-test-locally).** Commit your changes. From a clean checkout, run `python -B scripts/release.py beta VERSION --dry-run` with your beta version. **Omitting `--dry-run` here publishes to GitHub.**
 
-The [smart full test](docs/focused-tests.md#smart-full-test) runs a fresh campaign and adds checks for affected features. Use `full --base REV` to include committed changes. On Windows, `full`, `--full` and [beta builds](docs/releases.md) default to three workers sharing a 15% CPU hard cap. Other local checks default to one. For every case and variant, run `python -B scripts/check_all.py --all --no-retry`.
+For a fresh campaign and checks for affected features, run `python -B scripts/check.py full`. Add `--base REV` to include committed changes or `--list` to preview the selection without starting Godot. For every case and variant, run `python -B scripts/check_all.py --all --no-retry`. See [focused tests](docs/focused-tests.md#smart-full-test) for rerunning failures, worker counts and the shared 15% Windows CPU cap.
 
 Use the [local balance report](docs/progression-economy.md#run-the-local-balance-report) to compare skill builds, shopping routes and proposed reward or price changes.
 

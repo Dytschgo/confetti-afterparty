@@ -1,8 +1,27 @@
 extends SceneTree
 ## Held-back paper: counts, landing, saving in every state, and the last scraps.
 const Field = preload("res://game/scale/field.gd")
+const Fixture = preload("res://verify/focused/fixture.gd")
 var checks := 0
 var failures := 0
+
+# Only the waiting reload repeats a recipe. Its cold reference is the initial
+# build or the previous midair reload, which saves that wave as landed.
+class WaitingReloads:
+	var store: RefCounted
+	var waiting := false
+	var hits := 0
+
+	func restore(field) -> bool:
+		if not waiting or not store.restore(field):
+			return false
+		hits += 1
+		return true
+
+	# Field calls this before applying the save. Never publish a played floor.
+	func publish(field) -> void:
+		if field.released < field.waves:
+			store.publish(field)
 
 func check(ok: bool, what: String) -> bool:
 	checks += 1
@@ -21,9 +40,20 @@ func _again(field, stage: int):
 	var saved: Dictionary = JSON.parse_string(JSON.stringify(field.snapshot()))
 	var other = Field.new()
 	check(other.setup_hall(stage,0,saved,true,true), "stage %d reloads" % stage)
+	check(other.waves == field.waves and other.released == field.released
+			and other.first == field.first and other.rise == field.rise and other.centers == field.centers
+			and other._weight == field._weight and other.links == field.links and other.access != field.access
+			and other._held.slice(field.released) == field._held.slice(field.released),
+			"stage %d restores the columns and future loads after %d releases" % [stage,field.released])
 	return other
 
 func _initialize() -> void:
+	var opted_in := not Fixture.arg("field-basis").is_empty()
+	var reloads := WaitingReloads.new()
+	reloads.store = Field.basis_store
+	check((reloads.store != null) == opted_in, "only an opted-in run shares columns")
+	if reloads.store:
+		Field.basis_store = reloads
 	for stage in [3,4,5,6,7,8]:
 		var field = Field.new()
 		if not check(field.setup_hall(stage,0,{},true,true), "stage %d builds" % stage):
@@ -37,7 +67,9 @@ func _initialize() -> void:
 					all += field.recipe.share(w,p)
 				check(all <= 1.0001, "stage %d shares fit at %s" % [stage,p])
 			var before: int = field.floor_left()
+			reloads.waiting = true
 			var back = _again(field,stage)
+			reloads.waiting = false
 			check(back.remaining == field.remaining and back.held_count == field.held_count, "stage %d wave %d waits after a reload" % [stage,wave])
 			check(field.release_wave(), "stage %d wave %d starts" % [stage,wave])
 			field.land(0.5)
@@ -45,7 +77,8 @@ func _initialize() -> void:
 			back = _again(field,stage)
 			check(not back.landing() and back.live_count == field.live_count, "stage %d wave %d saved in the air" % [stage,wave])
 			field.land(1.0)
-			check(not field.landing() and back.remaining == field.remaining, "stage %d wave %d lands the same either way" % [stage,wave])
+			check(not field.landing() and back.remaining == field.remaining and back.held_count == field.held_count,
+					"stage %d wave %d lands the same either way" % [stage,wave])
 			check(field.floor_left() > before, "stage %d wave %d brings paper" % [stage,wave])
 		check(not field.release_wave() and field.held_count == 0 and _sum(field) == field.total, "stage %d ends with everything" % stage)
 		for c in field.cell_count:
@@ -59,6 +92,10 @@ func _initialize() -> void:
 		var old: Dictionary = field.snapshot()
 		old.erase("waves")
 		var plain = Field.new()
-		check(plain.setup_hall(stage,0,old,true,true) and plain.waves == 0 and plain.live_count == 0, "stage %d opens an older save" % stage)
+		check(plain.setup_hall(stage,0,old,true,true) and plain.waves == 0 and plain.live_count == 0
+				and plain.released == 0 and plain.held_count == 0, "stage %d opens an older save" % stage)
+	Field.basis_store = reloads.store
+	if reloads.store:
+		print("Reused pristine columns for %d waiting reloads" % reloads.hits)
 	print("FOCUSED deliveries %s: %d checks, %d failures" % ["PASS" if failures == 0 else "FAIL",checks,failures])
 	quit(1 if failures else 0)

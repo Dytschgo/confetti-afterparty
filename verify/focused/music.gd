@@ -134,6 +134,7 @@ func check_game_wiring(path: String) -> void:
 	main.ledger.pitch = 0.0
 	main.update_pose()
 	var club_track: AudioStreamPlayer = game_music._players[1]
+	var playback := club_track.get_stream_playback() if club_track.has_stream_playback() else null
 	var track_before := club_track.get_playback_position()
 	press(KEY_E)
 	var at_exit: float = main.journey.pace().seconds
@@ -142,7 +143,18 @@ func check_game_wiring(path: String) -> void:
 		"E presents the Lobby report while the club mix stays active")
 	await frames_for(1.45)
 	t.check(main.journey.pace().seconds == at_exit, "the graph animation cannot advance the play clock")
-	t.check(game_music._active and club_track.playing and not club_track.stream_paused and club_track.get_playback_position() > track_before and game_music._gain > 0.0, "the same club track advances through the whole report")
+	# Fixed frames can finish the graph between Dummy mixer callbacks.
+	# Yield to the mixer without stepping the report or the play clock again.
+	var deadline := Time.get_ticks_msec() + 750
+	var track_after := club_track.get_playback_position()
+	while track_after == track_before and Time.get_ticks_msec() < deadline:
+		OS.delay_msec(1)
+		track_after = club_track.get_playback_position()
+	t.check(main.mode == "door" and main.room_music == game_music and game_music._room == 1
+		and game_music._active and game_music._gain > 0.0 and game_music._players[1] == club_track
+		and club_track.playing and not club_track.stream_paused and playback != null
+		and club_track.get_stream_playback() == playback and track_after > track_before,
+		"the same club track advances through the whole report")
 	press(KEY_ENTER)
 	t.check(main.ledger.room == 0 and game_music._room == 0, "walking through the door switches to the lobby track")
 	t.check(main.mode == "play" and main.journey.current == 0 and game_music._active,

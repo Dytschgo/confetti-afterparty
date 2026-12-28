@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -464,7 +465,7 @@ if '--check' not in user:
         play = scripts / "verify_windows_game.py"
         log = self.root / "windows-game.txt"
         before = self.root / "started"
-        def startup(game, work):
+        def startup(game, work, *, jobs=None):
             self.assertEqual((game, work), (exe, self.root))
             before.touch()
         good = "PACK PASS fresh\nPACK PASS resume\nPASS Windows game, fresh and resumed"
@@ -489,11 +490,150 @@ sys.exit({code})
                         release.verify_export(source, self.root, exe, True)
                 self.assertEqual(log.read_text().strip(), output)
 
+    def test_packaged_startup_workers_share_the_budget_and_keep_private_profiles(self):
+        modes = ("campaign", "factory", "boss")
+        exe = self.root / "dist" / "game with spaces.exe"
+        exe.parent.mkdir()
+        exe.write_bytes(b"original game")
+        adjacent = exe.parent / "override.cfg"
+        adjacent.write_text("do not use or change")
+
+        def launch(command, *, stdout, env, cwd, **kwargs):
+            home = Path(stdout.name).parent
+            name = home.name
+            save, log = home / "save", home / "startup.godot.log"
+            flags = [] if name == "campaign" else [f"--{name}-playtest"]
+            game = Path(command[0])
+            self.assertNotEqual(cwd, exe.parent)
+            self.assertEqual(game, cwd / exe.name)
+            self.assertFalse(game.samefile(exe))
+            self.assertEqual(game.read_bytes(), exe.read_bytes())
+            driver, override = cwd / "Startup.gd", cwd / "override.cfg"
+            self.assertEqual(set(cwd.iterdir()), {game, driver, override})
+            self.assertEqual(override.read_text(), f'[autoload]\nStartupSmoke="{driver.as_posix()}"\n')
+            self.assertEqual(driver.read_text(), release.STARTUP_DRIVER)
+            for path in (game, driver, override):
+                self.assertFalse(path.stat().st_mode & 0o222)
+            self.assertEqual(command, [str(game), "--headless", "--audio-driver", "Dummy", "--log-file", str(log),
+                                       "--verbose", "--", "--save-dir=" + save.as_posix(),
+                                       "--collection-06", *flags])
+            self.assertEqual(Path(stdout.name), work / name / "startup.txt")
+            self.assertEqual((env["APPDATA"], env["LOCALAPPDATA"]), (str(home / "appdata"), str(home / "local")))
+            self.assertFalse(save.exists())
+            save.mkdir()
+            scene = "Loading resource: res://.godot/exported/123/export-abc-"
+            proof = f"STARTUP PASS {name} 400 frames, mixer drained\n"
+            stdout.write((scene + "main.scn\n" + proof).encode())
+            if flags:
+                track = "valley" if name == "factory" else "boss_phase1"
+                log.write_text(scene + f"factory_host.scn\nLoading resource: res://assets/audio/room_music/{track}.ogg\n" + proof)
+
+            def wait(limit):
+                self.assertEqual(limit, 90)
+                if name in modes[:workers]:
+                    together.wait()
+                finished[name] = threading.get_ident()
+                return 0
+            return SimpleNamespace(wait=wait)
+
+        for jobs, workers in ((None, 3), (1, 1), (2, 2), (8, 3)):
+            work = self.root / str(jobs)
+            work.mkdir()
+            together = threading.Barrier(workers, timeout=5)
+            finished = {}
+            with self.subTest(jobs=jobs), patch.object(sys, "platform", "win32"), \
+                 patch.object(subprocess, "Popen", launch), patch.object(release, "run", return_value=""), \
+                 patch.object(release.shutil, "copyfile", wraps=release.shutil.copyfile) as copy, \
+                 contextlib.redirect_stdout(io.StringIO()):
+                release.verify_export(self.root, work, exe, False, jobs=jobs)
+                copy.assert_called_once()
+                self.assertFalse(copy.call_args.args[1].parent.exists())
+                self.assertEqual(exe.read_bytes(), b"original game")
+                self.assertEqual(adjacent.read_text(), "do not use or change")
+                self.assertCountEqual(finished, modes)
+                self.assertEqual(len(set(finished.values())), workers)
+                if jobs == 1:
+                    self.assertEqual(tuple(finished), modes)
+        self.budget.assert_not_called()
+
+    def test_packaged_startup_reports_failures_in_mode_order_and_blocks_playthrough(self):
+        boss = threading.Event()
+
+        def fail(exe, args, home, log, limit, cwd):
+            if home.name == "campaign":
+                self.assertTrue(boss.wait(5))  # Factory fails first, freeing its worker for boss.
+                return "", [f"did not finish in {limit} s"]
+            if home.name == "factory":
+                raise OSError("factory launch failed")
+            boss.set()
+            return "", ["exit code 1"]
+
+        exe = self.root / "test.exe"
+        exe.write_bytes(b"game")
+        with patch.object(release, "engine", fail), patch.object(release, "run", return_value="") as run, \
+             contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(SystemExit, r"(?s)campaign.*did not finish in 90 s"):
+                release.verify_export(self.root, self.root, exe, True, jobs=2)
+        run.assert_called_once_with(sys.executable, "scripts/check_windows_package.py", exe, cwd=self.root)
+
+    def test_startup_launch_error_drains_submitted_work_and_stops_serial_runs(self):
+        for jobs, starts in ((1, 1), (2, 3)):
+            work = self.root / str(jobs)
+            work.mkdir()
+            (work / "test.exe").write_bytes(b"game")
+            with self.subTest(jobs=jobs), patch.object(release, "engine", side_effect=OSError("launch failed")) as engine:
+                with self.assertRaisesRegex(OSError, "launch failed"):
+                    release.startup(work / "test.exe", work, jobs=jobs)
+                self.assertEqual(engine.call_count, starts)
+                self.assertFalse(engine.call_args.args[0].parent.exists())
+
+    def test_startup_rejects_a_different_copy_before_launch(self):
+        exe = self.root / "test.exe"
+        exe.write_bytes(b"game")
+        with patch.object(release.shutil, "copyfile", side_effect=lambda src, dst: dst.write_bytes(b"oops")), \
+             patch.object(release, "engine") as engine, self.assertRaisesRegex(SystemExit, "differs from input"):
+            release.startup(exe, self.root, jobs=3)
+        engine.assert_not_called()
+
+    def test_startup_confirmation_cannot_hide_a_timeout_failed_exit_or_resource_leak(self):
+        exe = self.root / "test.exe"
+        exe.write_bytes(b"game")
+        proof = ("Loading resource: res://.godot/exported/123/export-abc-main.scn\n"
+                 "STARTUP PASS campaign 400 frames, mixer drained\n")
+        leak = "ERROR: 2 resources still in use at exit."
+        for mode, error in (("timeout", "did not finish in 90 s"), ("exit", "exit code 1"), ("leak", leak)):
+            work = self.root / mode
+            work.mkdir()
+            process = Mock(pid=123)
+            process.wait.side_effect = ([subprocess.TimeoutExpired("game", 90), 0] if mode == "timeout"
+                                        else [int(mode == "exit")])
+
+            def launch(command, *, stdout, **kwargs):
+                home = Path(stdout.name).parent
+                (home / "save").mkdir()
+                stdout.write(proof.encode())
+                if mode == "leak":
+                    (home / "startup.godot.log").write_text(leak)
+                return process
+
+            with self.subTest(mode=mode), patch.object(subprocess, "Popen", side_effect=launch) as start, \
+                 patch.object(subprocess, "run") as kill, self.assertRaisesRegex(SystemExit, error):
+                release.startup(exe, work, jobs=1)
+            start.assert_called_once()
+            self.assertEqual(process.wait.call_args_list[0].args, (90,))
+            if mode == "timeout":
+                if os.name == "nt":
+                    kill.assert_called_once_with(["taskkill", "/PID", "123", "/T", "/F"], capture_output=True)
+                else:
+                    process.kill.assert_called_once()
+                process.wait.assert_called_with(10)
+
     def test_startup_requires_scene_save_and_clean_output_in_every_mode(self):
         scene = "Loading resource: res://.godot/exported/123/export-abc-main.scn"
-        def run(mode):
+        def run(mode, error):
             folder = self.root / mode
             folder.mkdir()
+            (folder / "test.exe").write_bytes(b"game")
             homes = set()
             def fake(exe, args, home, log, limit, cwd):
                 self.assertNotIn(home, homes)
@@ -508,15 +648,32 @@ sys.exit({code})
                 if home.name == "boss" and mode == "bad":
                     return scene, ["Parse Error: broken resource"]
                 track = "boss_phase1" if home.name == "boss" and mode != "wrong-room" else "valley"
+                confirmation = f"STARTUP PASS {home.name} 400 frames, mixer drained"
+                if mode == "unconfirmed" and home.name == "factory":
+                    confirmation = ""
+                if mode == "wrong-mode" and home.name == "boss":
+                    confirmation = confirmation.replace("boss", "factory")
+                if mode == "early":
+                    confirmation = confirmation.replace("400", "399")
+                if mode == "conflict":
+                    confirmation += "\nSTARTUP FAIL audio restarted"
+                if mode == "changed" and home.name == "boss":
+                    (folder / "test.exe").write_bytes(b"changed during launch")
                 return (scene + "\n" + scene.replace("-main.scn", "-factory_host.scn") +
-                        f"\nLoading resource: res://assets/audio/room_music/{track}.ogg"), []
-            with patch.object(release, "engine", fake):
-                release.startup(folder / "test.exe", folder)
-            self.assertEqual(len(homes), 3)
-        for failure in ("missing", "nosave", "bad", "wrong-room"):
-            with self.assertRaises(SystemExit):
-                run(failure)
-        run("good")
+                        f"\nLoading resource: res://assets/audio/room_music/{track}.ogg\n{confirmation}"), []
+            expected = self.assertRaisesRegex(SystemExit, error) if error else contextlib.nullcontext()
+            with patch.object(release, "engine", fake), expected:
+                release.startup(folder / "test.exe", folder, jobs=2)
+            self.assertEqual(homes, {folder / name for name in ("campaign", "factory", "boss")})
+        for mode, error in (("missing", "campaign did not load the packaged main scene"),
+                            ("nosave", "campaign did not open its disposable save"),
+                            ("bad", "Parse Error: broken resource"), ("wrong-room", "boss did not reach its own room"),
+                            ("unconfirmed", "factory did not confirm"), ("wrong-mode", "boss did not confirm"),
+                            ("early", "campaign did not confirm"), ("conflict", "campaign did not confirm"),
+                            ("changed", "EXE changed during startup"),
+                            ("good", None)):
+            with self.subTest(mode=mode):
+                run(mode, error)
 
     def test_default_beta_budget_failure_stops_before_preflight(self):
         self.budget.side_effect = SystemExit("budget unavailable")

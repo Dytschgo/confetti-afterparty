@@ -807,6 +807,8 @@ func shutdown() -> void:
 	_closing = true
 	playing = false
 	var tree := get_tree()
+	if journey:
+		journey.audio.shutdown()
 	for player_type in ["AudioStreamPlayer", "AudioStreamPlayer3D"]:
 		for player in find_children("*",player_type,true,false):
 			player.stop()

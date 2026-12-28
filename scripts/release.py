@@ -7,12 +7,15 @@
 
 Everything is built from a clean checkout of the commit, so a file that exists
 only on this PC breaks the release here and not on the next PC.
+Set CONFETTI_COLD_IMPORT=1 to rebuild and refresh the local import cache.
 GitHub gets one commit per release, without the local working history.
 """
 import argparse, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time, zipfile
 from pathlib import Path
 import check_budget
+import release_imports
 from check_all import FULL_TARGET_SECONDS, GODOT, LONG, THEN, cases, default_jobs, engine, errors
+from verify_windows_game import digest as exe_digest
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "Dytschgo/confetti-afterparty"
@@ -79,13 +82,71 @@ def check_engine(exe, args, home, name, cwd, timeout):
     return text
 
 
-def startup(exe, work):
-    for name, way in [("campaign", []), ("factory", ["--factory-playtest"]), ("boss", ["--boss-playtest"])]:
+# A release template ignores --script. This external autoload leaves the
+# packaged main scene and its inputs alone until the startup window is over.
+STARTUP_DRIVER = """extends Node
+
+const FRAMES := 400
+
+func _players() -> Array[Node]:
+    var players: Array[Node] = []
+    for kind in ["AudioStreamPlayer", "AudioStreamPlayer2D", "AudioStreamPlayer3D"]:
+        players.append_array(get_tree().root.find_children("*", kind, true, false))
+    return players
+
+func _ready() -> void:
+    var tree := get_tree()
+    # process_frame fires before _process. Count complete frames from the first one.
+    await tree.process_frame
+    for frame in FRAMES:
+        await tree.process_frame
+    if not tree.current_scene or DisplayServer.get_name() != "headless" or AudioServer.get_driver_name() != "Dummy":
+        push_error("Expected a live headless scene with Dummy audio")
+        tree.quit(1)
+        return
+
+    # The journey score lives beside the current scene. Stop its crossfade
+    # and the room's own controllers from starting more voices during drain.
+    var pending: Array[WeakRef] = []
+    for player in _players():
+        if player.has_stream_playback():
+            pending.append(weakref(player.get_stream_playback()))
+        player.stop()
+    for branch in tree.root.get_children():
+        if branch != self:
+            branch.process_mode = Node.PROCESS_MODE_DISABLED
+    var sounds = load("res://game/sounds.gd")
+    await sounds.drain(tree)
+    # Observe mixer ownership without retaining the playbacks ourselves.
+    var deadline := Time.get_ticks_msec() + 4000
+    var held := func(ref: WeakRef) -> bool: return ref.get_ref() != null
+    while pending.any(held) and Time.get_ticks_msec() < deadline:
+        await tree.process_frame
+    if pending.any(held) or _players().any(func(player): return player.has_stream_playback()):
+        push_error("Startup playback still held or restarted during mixer drain")
+        tree.quit(1)
+        return
+
+    var args := OS.get_cmdline_user_args()
+    var mode := "campaign"
+    if "--factory-playtest" in args:
+        mode = "factory"
+    elif "--boss-playtest" in args:
+        mode = "boss"
+    print("STARTUP PASS ", mode, " ", FRAMES, " frames, mixer drained")
+    tree.quit()
+"""
+
+
+def startup(exe, work, *, jobs=None):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def start(name, way):
         home = work / name
         home.mkdir()
         save = home / "save"  # Must not exist until the game opens the new profile.
-        text = check_engine(exe, ["--verbose", "--quit-after", "400", "--",
-            "--save-dir=" + save.as_posix(), "--collection-06", *way], home, "startup", exe.parent, 90)
+        text = check_engine(game, ["--verbose", "--", "--save-dir=" + save.as_posix(),
+            "--collection-06", *way], home, "startup", game.parent, 90)
         scenes = ["main"] if not way else ["main", "factory_host"]
         for scene in scenes:
             if not re.search(r"Loading resource: res://\.godot/exported/[^/]+/export-[0-9a-f]+-" + scene + r"\.scn\b", text):
@@ -97,13 +158,47 @@ def startup(exe, work):
         track = {"factory": "valley", "boss": "boss_phase1"}.get(name)
         if track and f"Loading resource: res://assets/audio/room_music/{track}.ogg" not in text:
             sys.exit(f"STOPPED: {name} did not reach its own room. See {home}")
+        # The console and engine log may both contain the same confirmation.
+        confirmations = {line for line in text.splitlines() if line.startswith("STARTUP ")}
+        if confirmations != {f"STARTUP PASS {name} 400 frames, mixer drained"}:
+            sys.exit(f"STOPPED: {name} did not confirm startup and mixer drain. See {home}")
+
+    modes = [("campaign", []), ("factory", ["--factory-playtest"]), ("boss", ["--boss-playtest"])]
+    if jobs is None:
+        jobs = default_jobs(True)
+    # Only the private copy sees override.cfg. All workers share these three
+    # files read-only and keep separate profiles, saves and both engine logs.
+    with tempfile.TemporaryDirectory(prefix="confetti-startup-") as folder:
+        stage = Path(folder).resolve()
+        game = stage / exe.name
+        expected = exe_digest(exe)
+        shutil.copyfile(exe, game)
+        if exe_digest(game) != expected:
+            sys.exit("STOPPED: staged startup EXE differs from input")
+        driver = stage / "Startup.gd"
+        driver.write_text(STARTUP_DRIVER, encoding="utf-8")
+        override = stage / "override.cfg"
+        override.write_text(f'[autoload]\nStartupSmoke="{driver.as_posix()}"\n', encoding="utf-8")
+        for path in (game, driver, override):
+            path.chmod(0o555)
+        if jobs == 1:
+            for name, way in modes:
+                start(name, way)
+        else:
+            # Join every launch before raising the first failure in mode order.
+            with ThreadPoolExecutor(min(jobs, len(modes))) as pool:
+                launches = [pool.submit(start, name, way) for name, way in modes]
+            for launch in launches:
+                launch.result()
+        if exe_digest(game) != expected or exe_digest(exe) != expected:
+            sys.exit("STOPPED: EXE changed during startup")
 
 
-def verify_export(source, work, exe, tests):
+def verify_export(source, work, exe, tests, *, jobs=None):
     step("inspect Windows package")
     print(run(sys.executable, "scripts/check_windows_package.py", exe, cwd=source))
     step("start the finished game three ways")
-    startup(exe, work)
+    startup(exe, work, jobs=jobs)
     if tests:
         log = work / "windows-game.txt"
         step(f"play the packaged game from New Game and Continue. Log: {log}")
@@ -210,11 +305,11 @@ def player_zip(pack, source, exe, info):
             z.writestr(name, content)
 
 
-def build(commit, version, tests, *, jobs, cpu_percent, exhaustive=False):
-    revision = run("git", "rev-parse", "HEAD")
-    work = Path(tempfile.mkdtemp(prefix="confetti-release-"))
-    source, out = work / "source", work / "out"
-    out.mkdir()
+def import_archive(commit, work, *, cold=False):
+    """Import the committed project into a fresh release workspace."""
+    source, editor = work / "source", work / "editor"
+    source.mkdir()
+    editor.mkdir()
     step("clean checkout in %s" % work)
     # Only committed files. The archive needs no shared Git index, worktree
     # registration or pruning, even if the process is interrupted.
@@ -222,19 +317,29 @@ def build(commit, version, tests, *, jobs, cpu_percent, exhaustive=False):
         subprocess.run(["git", "archive", "--format=zip", "-0", commit], cwd=ROOT, stdout=archive, check=True)
         with zipfile.ZipFile(archive) as z:
             z.extractall(source)
-    try:
-        editor = work / "editor"
-        templates = Path(os.environ["APPDATA"]) / "Godot/export_templates/4.6.3.stable"
-        dest = editor / "appdata/Godot/export_templates/4.6.3.stable"
-        dest.mkdir(parents=True)
-        for name in ("windows_release_x86_64.exe", "windows_debug_x86_64.exe", "version.txt"):
-            if (templates / name).is_file():
-                shutil.copyfile(templates / name, dest / name)
-        layout = source / "default_bus_layout.tres"
-        original = layout.read_bytes()
-        step("import")
+            imports = release_imports.prepare(z, GODOT, step)
+    templates = Path(os.environ["APPDATA"]) / "Godot/export_templates/4.6.3.stable"
+    dest = editor / "appdata/Godot/export_templates/4.6.3.stable"
+    dest.mkdir(parents=True)
+    for name in ("windows_release_x86_64.exe", "windows_debug_x86_64.exe", "version.txt"):
+        if (templates / name).is_file():
+            shutil.copyfile(templates / name, dest / name)
+    layout = source / "default_bus_layout.tres"
+    original = layout.read_bytes()
+    step("import")
+    with release_imports.reuse(source, imports, step, cold=cold):
         check_engine(GODOT, ["--path", source, "--editor", "--import", "--quit"], editor, "import", source, 900)
         layout.write_bytes(original)
+    return source, editor
+
+
+def build(commit, version, tests, *, jobs, cpu_percent, exhaustive=False):
+    revision = run("git", "rev-parse", "HEAD")
+    work = Path(tempfile.mkdtemp(prefix="confetti-release-"))
+    out = work / "out"
+    out.mkdir()
+    try:
+        source, editor = import_archive(commit, work)
         coverage = None
         if tests:
             step("all ordinary and long cases, no retries" if exhaustive else "adaptive full suite, no retries")
@@ -244,7 +349,7 @@ def build(commit, version, tests, *, jobs, cpu_percent, exhaustive=False):
         check_engine(GODOT, ["--path", source, "--export-release", "Windows Desktop", exe], editor, "export", source, 900)
         if not exe.is_file() or exe.stat().st_size < 100_000_000:
             sys.exit("STOPPED: the export made no complete game")
-        verify_export(source, work, exe, tests)
+        verify_export(source, work, exe, tests, jobs=jobs)
         with exe.open("rb") as f:
             digest = hashlib.file_digest(f, "sha256").hexdigest().upper()
         if revision != run("git", "rev-parse", "HEAD"):
@@ -254,7 +359,8 @@ def build(commit, version, tests, *, jobs, cpu_percent, exhaustive=False):
             "revision": revision, "sha256": digest, "tested": tests, "coverage": coverage})
         return work, pack, digest
     finally:
-        shutil.rmtree(source)
+        if (work / "source").is_dir():
+            shutil.rmtree(work / "source")
 
 
 def tested_zip(pack, version, parent, *, exhaustive=False):

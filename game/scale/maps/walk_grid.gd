@@ -21,18 +21,27 @@ var _prior_from := Vector2.INF
 var _prior_goal := Vector2.INF
 var _prior_waypoint := Vector2.INF
 
-func setup(area: Surface) -> bool:
+func _layout(area: Surface) -> int:
 	_area = area
 	_origin = Vector2i((area.floor_bounds.position/STEP).floor())-Vector2i.ONE
 	var size := Vector2i((area.floor_bounds.end/STEP).ceil())-_origin+Vector2i(2,2)
 	_width = size.x
 	_height = size.y
+	return _cell(START)
+
+# Only the snapped landing can make setup fail. A cleared save needs
+# that same sample, but will never ask for a route from it.
+func validate_start(area: Surface) -> bool:
+	var start := _layout(area)
+	return start>=0 and _stand(_point(start))
+
+func setup(area: Surface) -> bool:
+	var start := _layout(area)
 	_open.resize(_width*_height)
 	for i in _open.size():
 		var p := _point(i)
 		if _stand(p):
 			_open[i] = 1
-	var start := _cell(START)
 	if start<0 or not _open[start]:
 		return false
 	_station = _flood(start)

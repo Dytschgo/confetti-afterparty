@@ -35,12 +35,30 @@ func _run() -> void:
 	while Time.get_ticks_msec()-from < at:
 		await process_frame
 	saw = "card" if Card.live else "open"
-	print("FOCUSED quit_loading PASS: closed after %d ms (%s, %s)" % [at, saw, Card.marks[-1][0] if Card.marks else ""])
+	var report := "FOCUSED quit_loading PASS: closed after %d ms (%s, %s)" % [at, saw, Card.marks[-1][0] if Card.marks else ""]
 	from = Time.get_ticks_msec()
 	root.propagate_notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
 	if auto_accept_quit:
 		quit()
 	while Time.get_ticks_msec()-from < 12000:
 		await process_frame
+		# The card forwards the close when it opens. During the game's own
+		# drain, even the players shared across rooms must have stopped.
+		if not Card.busy() and not report.is_empty():
+			_check_close(report)
+			report = ""
 	printerr("FAIL: still running 12 s after the window was closed")
 	quit(1)
+
+
+func _check_close(report: String) -> void:
+	var playing := PackedStringArray()
+	for controller in [journey.audio._score, journey.audio.gallery]:
+		if is_instance_valid(controller):
+			for player: AudioStreamPlayer in controller.get_children():
+				if player.has_stream_playback():
+					playing.append(player.stream.resource_path)
+	if playing.is_empty():
+		print(report)
+	else:
+		printerr("FAIL: still playing during shutdown: ", ", ".join(playing))

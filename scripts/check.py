@@ -39,6 +39,7 @@ GROUPS = {
     "boss": ("factory_boss", "boss_decisions", "boss_fairness"),
     "melee": tuple(CASES["boss_melee"]),
     "audio": ("music", "foley", "collector_audio", "voice_checks"),
+    "shutdown": ("quit_loading_8_100", "connected_mix", "connected_speech", "works_help"),
     "saves": ("journey", "concurrent_save", "beta_migration", *DAMAGED),
     "smoke": SMOKE,
     "quick": (*SMOKE, *ECONOMY),
@@ -62,6 +63,11 @@ PATH_GROUPS = {
     "default_bus_layout.tres": ("audio",),
 }
 
+# full_plan reads PATH_GROUPS as impact topics. Keep local-only selections separate.
+LOCAL_CASES = {
+    "game/campaign/room_audio.gd": ("music", *GROUPS["shutdown"]),
+}
+
 
 def group_cases(groups):
     return list(dict.fromkeys(name for group in groups for name in GROUPS[group]))
@@ -81,6 +87,7 @@ def changed_cases(paths):
     paths = {path.replace("\\", "/").removesuffix(".uid") for path in paths}
     quick = set().union(*GROUPS.values())
     matches = {path: group_cases(groups) for path, groups in PATH_GROUPS.items() if path in paths}
+    matches.update({path: names for path, names in LOCAL_CASES.items() if path in paths})
     # A single script can represent dozens of launches or entire walks.
     scripts = {}
     for name, (script, _) in check_all.cases().items():
@@ -132,10 +139,17 @@ def main(argv=None):
     parser.add_argument("targets", nargs="*", help="groups, full, changed, or failed <summary.json>")
     parser.add_argument("--base", help="include committed changes since the merge base with this revision")
     parser.add_argument("--list", action="store_true", help="show groups or preview a selection without Godot")
-    check_budget.add_arguments(parser, full_jobs=check_all.default_jobs(True))
+    check_budget.add_arguments(parser, workers=False)
+    parallel_jobs = check_all.default_jobs(True)
+    defaults = f"default {check_budget.DEFAULT_JOBS}"
+    if parallel_jobs != check_budget.DEFAULT_JOBS:
+        defaults = (f"Windows defaults to {parallel_jobs} for full, up to {parallel_jobs} for groups and changed, "
+                    f"and {check_budget.DEFAULT_JOBS} for failed")
+    parser.add_argument("--jobs", type=check_budget._jobs, metavar="N",
+                        help=f"concurrent cases sharing the budget ({defaults})")
     parser.add_argument("--logs", help="retain results in a new directory")
     parser.add_argument("--import", dest="refresh", action="store_true", help="refresh Godot imports first")
-    args = parser.parse_args(argv, namespace=argparse.Namespace(jobs=None))
+    args = parser.parse_args(argv)
     targets = args.targets
     if args.base is not None and targets not in (["changed"], ["full"]):
         parser.error("--base requires changed or full")
@@ -148,8 +162,7 @@ def main(argv=None):
         print("changed         staged, unstaged and untracked files, optionally --base REV")
         print("failed FILE     broken cases from a check_all.py summary.json")
         return 0
-    jobs = args.jobs or check_all.default_jobs(targets == ["full"])
-    options = ["--no-retry", "--jobs", str(jobs), "--cpu-percent", str(args.cpu_percent)]
+    options = ["--no-retry", "--cpu-percent", str(args.cpu_percent)]
     if args.list:
         options.append("--list")
     if args.refresh:
@@ -159,7 +172,7 @@ def main(argv=None):
     if targets == ["full"]:
         if args.base is not None:
             options.append(f"--base={args.base}")
-        return check_all.main(["--full", *options])
+        return check_all.main(["--full", "--jobs", str(args.jobs or parallel_jobs), *options])
 
     try:
         if targets == ["changed"]:
@@ -186,7 +199,9 @@ def main(argv=None):
         parser.error("No cases selected")
     if not args.list:
         print("Selected: " + ", ".join(names), flush=True)
-    return check_all.main(["--only", ",".join(names), *options])
+    limit = check_budget.DEFAULT_JOBS if targets[0] == "failed" else parallel_jobs
+    jobs = args.jobs or min(limit, len(names))
+    return check_all.main(["--only", ",".join(names), "--jobs", str(jobs), *options])
 
 
 if __name__ == "__main__":

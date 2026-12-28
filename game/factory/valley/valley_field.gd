@@ -16,6 +16,8 @@ const DRIFTS := [
 	[-48.0, 14.0, 4.6, 0.6], [46.0, 14.4, 5.0, 0.66], [41.0, -76.5, 4.4, 0.8], [57.0, -65.0, 3.6, 0.7],
 ]
 const CREST := 2.6
+const LANE_EDGE := 3.4
+const LANE_SWAY := 0.3
 ## The thin paper from the door to the trunk and on to the core, in each mill.
 const ROUTES := [
 	[Vector2(-3.0, 3.4), Vector2(0.5, 1.5), Vector2(5, -1.4)],
@@ -50,10 +52,8 @@ func lay(terrace: bool, amount: int) -> bool:
 	_candidates.resize(cell_count)
 	_weigh_floor(Vector2.ZERO)
 	var sum := 0.0
-	var peak := 0.0
 	for w in _weight:
 		sum += w
-		peak = maxf(peak, w)
 	if sum <= 0.0:
 		return false
 	var acc := 0.0
@@ -79,6 +79,10 @@ func lay(terrace: bool, amount: int) -> bool:
 func thin(pieces: int) -> void:
 	var gone := clampi(pieces, 0, live_count)
 	if gone == 0:
+		return
+	if gone == live_count:
+		remaining.fill(0)
+		live_count = 0
 		return
 	var keep := live_count - gone
 	var share := float(keep) / live_count
@@ -149,13 +153,6 @@ static func _flat(p: Vector3) -> Vector2:
 	return Vector2(p.x, p.z)
 
 
-static func _lane(p: Vector2, line: PackedVector2Array) -> float:
-	var best := INF
-	for i in line.size() - 1:
-		best = minf(best, p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p, line[i], line[i + 1])))
-	return sqrt(best)
-
-
 # Reads only the plan above. Safe on any thread.
 func _weigh_band(band: int, _key_site: Vector2) -> void:
 	var from := band * BAND_ROWS * cols
@@ -173,6 +170,8 @@ func _weigh_band(band: int, _key_site: Vector2) -> void:
 		var close := area.grow(TILE_REACH)
 		var boxes: Array[Rect2] = []
 		var rounds: Array[Vector3] = []
+		var segments := PackedVector2Array()
+		var drifts: Array[Array] = []
 		if not spaces.is_empty():
 			for box in _boxes:
 				if close.intersects(box):
@@ -180,18 +179,30 @@ func _weigh_band(band: int, _key_site: Vector2) -> void:
 			for ring in _rounds:
 				if close.grow(ring.z).has_point(Vector2(ring.x, ring.y)):
 					rounds.append(ring)
+			# A lane farther than its edge plus its sway cannot lower this
+			# patch. Keep both endpoints, even when the segment is axis-aligned.
+			var reach := area.grow(LANE_EDGE + LANE_SWAY)
+			for line in _lanes:
+				for i in line.size() - 1:
+					if reach.intersects(Rect2(line[i], Vector2.ZERO).expand(line[i + 1]), true):
+						segments.append(line[i])
+						segments.append(line[i + 1])
+			for drift: Array in DRIFTS:
+				if area.grow(drift[2]).has_point(Vector2(drift[0], drift[1])):
+					drifts.append(drift)
 		for row in range(from, end, cols):
 			for c in range(row + left, mini(row + left + PATCH, row + cols)):
 				var p := Vector2(min_x + (c % cols + 0.5) * PITCH, min_z + (c / cols + 0.5) * PITCH)
 				spots[c - from] = p
 				if not spaces.is_empty():
-					weights[c - from] = _relief(p, spaces, boxes, rounds)
+					weights[c - from] = _relief(p, spaces, boxes, rounds, segments, drifts)
 	_bands[band] = [spots, weights]
 
 const TILE_REACH := 2.4
 
 
-func _relief(p: Vector2, spaces: Array[Rect2], boxes: Array[Rect2], rounds: Array[Vector3]) -> float:
+func _relief(p: Vector2, spaces: Array[Rect2], boxes: Array[Rect2], rounds: Array[Vector3],
+		segments: PackedVector2Array, drifts: Array[Array]) -> float:
 	var edge := 0.0
 	for space in spaces:
 		var inside := space.size * 0.5 - (p - space.get_center()).abs()
@@ -205,15 +216,16 @@ func _relief(p: Vector2, spaces: Array[Rect2], boxes: Array[Rect2], rounds: Arra
 	var torn := 0.16 + 0.10 * sin(5.3 * p.x + 2.1 * p.y) + 0.06 * sin(11.7 * p.y - 7.9 * p.x)
 	if edge <= torn:
 		return 0.0
-	var way := INF
-	for line in _lanes:
-		way = minf(way, _lane(p, line))
-	way += 0.3 * sin(0.9 * p.x + 0.8 * p.y)
+	var nearest_sq := INF
+	for i in range(0, segments.size(), 2):
+		var foot := Geometry2D.get_closest_point_to_segment(p, segments[i], segments[i + 1])
+		nearest_sq = minf(nearest_sq, p.distance_squared_to(foot))
+	var way := sqrt(nearest_sq) + LANE_SWAY * sin(0.9 * p.x + 0.8 * p.y)
 	var rim := smoothstep(0.1, 1.7, edge)
-	var aside := smoothstep(0.7, 3.4, way)
+	var aside := smoothstep(0.7, LANE_EDGE, way)
 	var roll := 0.62 + 0.20 * sin(0.63 * p.x + 0.44 * p.y + 0.7 * sin(1.3 * p.y)) + 0.10 * cos(1.06 * p.y - 0.43 * p.x) + 0.05 * sin(2.7 * p.x + 1.7 * p.y)
 	var h := (0.10 + 0.55 * aside) * roll
-	for drift: Array in DRIFTS:
+	for drift in drifts:
 		var d := p.distance_to(Vector2(drift[0], drift[1])) / float(drift[2])
 		if d < 1.0:
 			h = maxf(h, float(drift[3]) * (1.0 - d * d) * (0.95 + 0.05 * sin(3.1 * p.x + 2.3 * p.y)) * lerpf(0.25, 1.0, aside))
