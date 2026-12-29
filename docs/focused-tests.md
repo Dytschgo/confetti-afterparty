@@ -17,6 +17,7 @@ python -B scripts/check_all.py --only options --no-retry
 
 - **Settings** runs `options` and `campaign_menus`. Use `settings-load` for defaults, loading or recovery. It adds all three `damaged_settings` parts. Use `saves` for profile storage, migration and recovery.
 - **Feature groups** can be combined. Try `rooms` for interrupted loads, `boss` for combat, or `audio` for sound. Both `sp` and `cash` run the paired economy checks and build the report. Use `--logs` with a new folder to keep it.
+- **Passives** `python -B scripts/check.py passives` checks all six triggers, HUD names and sounds during cleaning and combat. The Works check runs in `beta_journey`.
 - **Shutdown** checks an early close during Foundry loading, the live mix, speech across rooms and audio cleanup at the Works entrance. For `room_audio.gd`, `changed` runs `shutdown` plus `music`. For `quit_loading.gd` alone it runs only `quit_loading_8_100`.
 - **Changed** picks a small set of checks for files you edited. It reports unmapped paths and exits 2 if nothing matches. Pick a group or an exact `--only` case for gaps. The broader PowerShell `-Changed` below can select every focused case.
 - **Smoke** samples menus, cleaning, sales, shopping, saves, activities, combat and music.

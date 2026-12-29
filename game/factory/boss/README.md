@@ -9,7 +9,10 @@ Blender exports the boss, cranes, industrial ruins and hazards via `scripts/blen
 | File | Role |
 | --- | --- |
 | `boss_scene.gd` / `boss_scene.tscn` | Encounter state, campaign loadout, camera and lock, Nick's moves, damage, menus and signals |
-| `proprietor_director.gd` | One attempt's observations, positioning, weighted attack selection, commitment to a response and recovery windows |
+| `proprietor_director.gd` | Positioning, weighted openers, live follow-ups, feints, signature and recovery windows |
+| `proprietor_memory.gd` | Delayed recognition of visible actions, fading habits and dodge direction |
+| `proprietor_forms.gd` | Authored poses, contact frames and footwork for the 13 additional moves |
+| `boss_attempt.gd` | Phase clocks, landed attacks, casts and conversions of punish opportunities |
 | `cleaner_rig.gd` | Nick the Cleaner: mounts `cleaner_avatar.glb` (primitive fallback on the same pivots), seats Curtain Call on `WeaponMount`, animates locomotion, the eight-way dodge roll, the jump and every action pose (including the four-beat reload), live hose, tank glow and splash |
 | `boss_arena.gd` | Wet cobblestone plaza, compass inlay, ruins, chimneys, clockwheel, peaks, storm sky, eclipse, lightning, collision |
 | `proprietor_rig.gd` | The 12 m articulated Proprietor of the valley citadel |
@@ -27,19 +30,23 @@ Blender exports the boss, cranes, industrial ruins and hazards via `scripts/blen
 ```gdscript
 const BossScene = preload("res://game/factory/boss/boss_scene.gd")
 var boss := BossScene.new()          # or preload("res://game/factory/boss/boss_scene.tscn").instantiate()
+boss.maximum_health = 9000.0        # Optional. The threshold follows at 50%.
 boss.configure(confetti_ammo, low_graphics, reduced_motion)   # ammo <= 0 means 1,000,000,000
 boss.set_effects_volume(0.8)         # One level for all boss audio
 # Alternatively, boss.set_audio_settings(0.8, 0.6, 0.9) for effects, music and speech,
 # or boss.set_audio_preferences(volume, cleaner_gain, narrator_gain, subtitles_enabled)
 boss.boss_defeated.connect(_on_win)  # summary: Dictionary
 boss.exit_to_lobby.connect(_on_quit)
+boss.attempt_finished.connect(_on_attempt)
 add_child(boss)
 ```
 
-The scene emits exactly one of these signals, then stops simulating. The host should free it.
+The scene emits one of these two exit signals, then stops simulating. The host should free it.
 
 - `boss_defeated(summary)` fires when the player leaves the victory screen. It also fires if the player wins, picks Fight Again, and later quits.
 - `exit_to_lobby()` fires when the player quits from pause or defeat without ever winning.
+
+`attempt_finished(stats)` reports each played attempt once on a win, loss, restart or exit. A purchased second try continues the same attempt. Read `attempt_stats()` for the live values or `attempt_reports` for finished attempts in this scene. The log prints each result as a single `PROPRIETOR_ATTEMPT` JSON record. The [encounter guide](../../../docs/proprietor-fight.md#attempt-records) defines the measurements.
 
 For a campaign entrance, set `staged = true` before adding the scene. Keep the Works portrait or loading card opaque while calling `prepare_next()` once per frame until `prepared()`. Call `start_encounter()` on uncover. The reader loads resources while the arena and duelist assemble. The HUD rehearses below the portrait and each equipped cast gets its own render pass. Leaving during setup joins the reader and frees the temporary meshes. No score, input or fight timer starts during these frames.
 
@@ -57,8 +64,8 @@ The scene provides its own `WorldEnvironment`, `DirectionalLight3D` and current 
 
 ## Test hooks
 
-- `get_state()` exposes health, equipment, camera, poise, movement, attack and menu state. `phase` tracks the wing reveal. `pressure` reports opening (0), duel (1) or last chime (2), and `follow_up` indicates a queued second attack.
-- `apply_test_damage_boss(amount)` respects the 1,500 HP phase barrier. `apply_test_damage_player(amount)` respects dodge invincibility but bypasses post-hit grace.
+- `get_state()` exposes health, equipment, camera, poise, movement, attack and menu state. `phase` changes at half HP even during a riposte. `pressure` reports opening (0), duel (1) or last chime (2), and `follow_up` indicates a queued strike.
+- `apply_test_damage_boss(amount)` carries the entire hit through half HP, stopping at zero. `apply_test_damage_player(amount)` respects dodge invincibility but bypasses post-hit grace.
 - `press_action(name)` accepts `light` for the current weapon, `strong` for a heavy swing, `burst` for a shot, `heavy` or `finale` for Rift Tear, plus `switch`, `ultra`, `riposte`, `reload`, `dodge`, `jump`, `flask`, `lock` and `pause`. The keyboard and mouse call the same action handlers.
 - `menu_action(name)` accepts `resume`, `restart`, `retry`, `fight_again`, `half`, `lobby` or `continue`.
 - `step(delta)` advances the whole fight. Call `set_process(false)` to step it manually.
@@ -72,7 +79,7 @@ WASD moves relative to the camera. Tap Shift, Ctrl or Alt with a direction to ro
 
 V switches Curtain Call. Use LMB to swing the blade or shoot the gun. Hold RMB to aim, Q for Rift Tear and R to reload. E or a close strike can riposte a kneeling Proprietor. F drinks a Sun Tonic. C cycles equipped Ultras and X spends a full charge. Tab or middle mouse toggles the lock. With the camera free, an edge arrow points towards an offscreen boss. F8 toggles the collision and timing overlay.
 
-The gold arcs above the core meet when the weapon starts moving. Two marks signal a possible second cut. A violet diamond and two bells signal a longer overhead. The wounds on the defeat card include a cue and an answer from `boss_advice.gd`. The tests in `boss_lessons.gd` try those answers against the real attacks.
+The gold arcs above the core meet when the weapon starts moving. Two marks signal a possible continuation. A violet diamond and two bells signal a longer overhead. Three rose diamonds warn of the Thirteenth Hour. Read each cut separately and jump the ring after the drop. The wounds on the defeat card include a cue and an answer from `boss_advice.gd`. The tests in `boss_lessons.gd` try those answers against the real attacks.
 
 ## Warnings and the mix
 
@@ -84,8 +91,8 @@ The weapon mix dips by 9 dB during the onset of a warning. `verify/focused/boss_
 
 | Quantity | Value |
 | --- | --- |
-| Boss HP | 2,800 for every build. The wings open at 1,500 HP after a 2 s protected transition. |
-| Pressure | Single attacks above 65% HP, short sequences at 65%, final clock strikes at 30%. |
+| Boss HP | 9,000 by default. Crossing 4,500 starts phase two. The two-second wing reveal preserves damage from the crossing hit, riposte and released Ultra. |
+| Pressure | Branches of up to three attacks, rising pressure at 65%, aerial and four-strike branches at half HP and final clock strikes at 30%. |
 | Paper | The Works supplies 20 to 200 shots. A loss adds 30 up to 200. The blade, ripostes and Ultras consume no paper. |
 | Player HP | 100 with 0.90 s hit grace and 0.40 s hit stun. Overhead, leap and dash knock Nick down for 1.15 s with protection while down. |
 | Sun Tonics | Five, plus one with the Works upgrade. Each heals 45. The wing reveal refills them. |

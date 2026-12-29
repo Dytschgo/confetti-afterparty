@@ -46,7 +46,19 @@ class CampaignAudit(unittest.TestCase):
                 if report["stage"] > 0:
                     report["cash"] += 775
                     updated[i] = "TOUR_FLOOR " + json.dumps(report)
-        self.assertEqual(audit["reconcile"](updated, pickup_tips=True)[2][-1]["cash"], 2065669089)
+        current, _, ledger, _ = audit["reconcile"](updated, pickup_tips=True)
+        self.assertEqual(ledger[-1]["cash"], 2065669089)
+        self.assertEqual([b["room"] for b in current], [3]*23)
+        self.assertEqual([b["tier"] for b in current if b["id"] == "motor"], list(range(4, 12)))
+        self.assertEqual([b["tier"] for b in current if b["id"] == "bag"], [1, 2, 3, 4])
+        # An extra refusal could previously disappear from the event stream.
+        for denied in (self.paced_lines(pickup=True)[10], "CHAPTER Winter Garden / Motor V funded but locked"):
+            with self.assertRaisesRegex(ValueError, "unexpected funded refusal"):
+                audit["reconcile"](updated[:10]+[denied]+updated[10:], pickup_tips=True)
+        for item in ("motor", "bag"):
+            missing = next(i for i, s in enumerate(updated) if s.startswith("TOUR_BUY ") and f'"id": "{item}"' in s)
+            with self.assertRaises(ValueError):
+                audit["reconcile"](updated[:missing]+updated[missing+1:], pickup_tips=True)
         with self.assertRaises(ValueError):
             audit["reconcile"](lines, pickup_tips=True)
         with self.assertRaises(ValueError):
@@ -59,6 +71,25 @@ class CampaignAudit(unittest.TestCase):
             broken[i] = broken[i].replace(old, new)
             with self.assertRaises(ValueError):
                 audit["reconcile"](broken)
+
+    def test_winter_receipts(self):
+        shots = {"tour-03-report": dict(tick=1), "tour-04-entry": dict(tick=13)}
+        wallet = 1002474
+        untouched = dict(room=3, left=3000000, bag=0, lifetime=1001900)
+        for tier, price in enumerate((1750, 3900, 8000, 18000, 36000, 52000, 68000, 86500), 4):
+            wallet -= price
+            shots[f"tour-04-motor-{tier}"] = dict(untouched, tick=tier, cash=wallet,
+                                                   levels=dict(audit["BASE"], motor=tier))
+        levels = dict(audit["BASE"], motor=11, tips=4, speed=4, wide=4, bag=4)
+        shots["tour-04-receipt"] = dict(untouched, tick=12, cash=662689, levels=levels)
+        audit["winter_receipts"](shots, 1002474)
+        for tag, change in (("motor-5", dict(left=2250000)), ("motor-6", dict(tick=5)),
+                            ("receipt", dict(levels=dict(levels, bag=3))), ("receipt", dict(tick=13))):
+            key = "tour-04-"+tag
+            with self.assertRaises(ValueError):
+                audit["winter_receipts"]({**shots, key: {**shots[key], **change}}, 1002474)
+        with self.assertRaises(ValueError):
+            audit["winter_receipts"]({**shots, "tour-04-motor-5-denied": dict(tick=5)}, 1002474)
 
     def paced_lines(self, pickup=False):
         lines = ["HOTEL bought vacuum for $108 with 412 remaining",
@@ -158,16 +189,16 @@ class CampaignAudit(unittest.TestCase):
         route = ("clear portraits-required uncovered-2 uncovered-1 uncovered-0 portrait-2 portrait-1 portrait-0 "
                  "gallery-complete return-to-lobby resume-title resume-play return-away restored report")
         shots = {"tour-03-"+tag:dict(tick=i, room=0 if 10<=i<=12 else 2, left=0, bag=0,
-                                    levels=audit["BASE"], lifetime=1001900, cash=1002340)
+                                    levels=audit["BASE"], lifetime=1001900, cash=1002474)
                  for i, tag in enumerate(route.split())}
-        audit["gallery"](shots, 1002340)
-        for key, value in [("room", 2), ("cash", 1002365), ("tick", 15), ("levels", dict(audit["BASE"], find=1))]:
+        audit["gallery"](shots, 1002474)
+        for key, value in [("room", 2), ("cash", 1002499), ("tick", 15), ("levels", dict(audit["BASE"], find=1))]:
             name = "tour-03-resume-play"
             with self.assertRaises(ValueError):
-                audit["gallery"]({**shots, name:{**shots[name], key:value}}, 1002340)
+                audit["gallery"]({**shots, name:{**shots[name], key:value}}, 1002474)
         del shots["tour-03-portrait-0"]
         with self.assertRaises(KeyError):
-            audit["gallery"](shots, 1002340)
+            audit["gallery"](shots, 1002474)
 
 
 if __name__ == "__main__":

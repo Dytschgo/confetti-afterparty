@@ -61,47 +61,93 @@ def sp_fixture():
                        path("straight", [])])
 
 
-def cash_fixture():
-    tracks = [dict(id="vacuum", tiers=1, purchases=1, cost=10), dict(id="motor", tiers=1, purchases=2, cost=10)]
-    tracks += [dict(id=k, tiers=1, purchases=1, cost=1) for k in ("luck", "tips")]
+def cash_fixture(*, split=False, finish=True):
+    """A tiny cash campaign. Each purchase names the resulting tier and fraction explicitly."""
+    quotes = dict(vacuum=[10], motor=[5, 5], luck=[1], tips=[1])
+    if split:
+        quotes.update(tips=[9, 11], bag=[9, 11], pull=[12, 13, 15])
+    tracks = [dict(id=k, label=k.title(), tiers=1, parts=[len(due)], purchases=len(due), cost=sum(due))
+              for k, due in quotes.items()]
+    levels = dict.fromkeys(quotes, 0)
+    partials = {}
+    events, stages = [], []
+    sales = spent = count = earned = carry = 0
+    rate, capacity, cents = 1.0, 100, 100
 
-    def step(i, swept, purchases):
+    def visit(i, swept, sold, *purchases):
+        nonlocal sales, spent, count, earned, carry, rate, capacity, cents
         key, room, size = [("z", 9, 10), ("a", 1, 10), ("works", 10, 100)][i-1]
         amount = (i-1)*10 + swept
-        spent = [0, 10, 15, 22][purchases]
-        extra = int(purchases == 3)
-        return dict(id=key, name=key.title(), stage=i, room=room, size=size, swept=swept, pct=100*swept/size,
-                    pieces=amount, sales=i+int(i == 3 and swept == 100)-int(not swept), base=amount,
-                    tips=0, foil=0, earned=amount, spent=spent, net=amount-spent, purchases=purchases+2*extra,
-                    levels=dict(vacuum=1, motor=extra, luck=extra, tips=extra), motor=(purchases-1)/2, rate=1.5,
-                    halves={"motor": True} if purchases == 2 else {}, tunes=0,
-                    pending=0, held=0, carry=0, capacity=100, cents_per_piece=100, foil_per_find=0,
-                    next_motor_gate=dict(room=room, target=35, cleaned=0, label="Works 35%") if not swept else {},
-                    maxed=purchases == 3)
+        sale_cents, luck = cents, levels["luck"]
+        paid, carry = divmod(carry + sold * cents * 10_000, 1_000_000)
+        sales += int(sold > 0)
+        earned += paid
+        bought = []
+        for item, cost, level, index, parts in purchases:
+            spent += cost
+            count += 1
+            levels[item] = level
+            if index:
+                partials[item] = [index, parts]
+            else:
+                partials.pop(item, None)
+            if item == "tips":
+                cents += 5 if split else 10
+            if item == "bag":
+                capacity += 50
+            if item in ("vacuum", "motor", "pull"):
+                rate += .5
+            bought.append(dict(id=item, cost=cost, level=level, part_index=index, part_count=parts, tunes=0,
+                               rate=rate, capacity=capacity, cents_per_piece=cents))
+        row = dict(id=key, name=key.title(), stage=i, room=room, size=size, swept=swept, pct=100*swept/size,
+                   pieces=amount, sales=sales, base=amount, tips=earned-amount, foil=0, earned=earned,
+                   spent=spent, net=earned-spent, purchases=count, levels=levels.copy(),
+                   motor=levels["motor"] + .5*("motor" in partials), rate=rate, partials=partials.copy(), tunes=0,
+                   pending=0, held=0, carry=carry, capacity=capacity, cents_per_piece=cents, foil_per_find=0,
+                   maxed=all(levels.values()))
+        if swept:
+            events.append(dict(row, sold=sold, paid=paid, sale_cents=sale_cents, pickup_luck=luck, bought=bought))
+        if swept == size:
+            stages.append(row)
+        return row
 
-    def receipt(row, pieces, item=None):
-        bought = [dict(id=item, cost=10 if item == "vacuum" else 5, level=row["levels"][item],
-                       half=row["purchases"] == 2, tunes=0)] if item else []
-        if item and row["maxed"]:
-            bought += [dict(id=k, cost=1, level=1, half=False, tunes=0) for k in ("luck", "tips")]
-        return dict(row, sold=pieces, paid=pieces, sale_cents=100, pickup_luck=0, bought=bought)
-
-    stages = [step(1, 10, 1), step(2, 10, 2), step(3, 100, 3)]
-    events = [receipt(stages[0], 10, "vacuum"), receipt(stages[1], 10, "motor"),
-              receipt(step(3, 35, 3), 35, "motor"), receipt(stages[-1], 65)]
-    route = dict(id="route", label="Cheapest", cadence="At each sale", stages=stages,
-                 events=events, minimum=step(3, 0, 2))
+    visit(1, 10, 10, ("vacuum", 10, 1, 0, 1))
+    visit(2, 10, 10, ("motor", 5, 0, 1, 2))
+    minimum = visit(3, 0, 0)
+    if not finish:
+        visit(3, 35, 35)
+        visit(3, 100, 65)
+    elif split:
+        visit(3, 35, 35, ("motor", 5, 1, 0, 1), ("luck", 1, 1, 0, 1),
+              ("bag", 9, 0, 1, 2), ("tips", 9, 0, 1, 2), ("pull", 12, 0, 1, 3))
+        visit(3, 65, 30, ("pull", 13, 0, 2, 3))
+        visit(3, 100, 35, ("bag", 11, 1, 0, 1), ("tips", 11, 1, 0, 1), ("pull", 15, 1, 0, 1))
+    else:
+        visit(3, 35, 35, ("motor", 5, 1, 0, 1), ("luck", 1, 1, 0, 1), ("tips", 1, 1, 0, 1))
+        visit(3, 100, 65)
+    route = dict(id="route", label="Cheapest", cadence="At each sale", stages=stages, events=events, minimum=minimum)
     grid = []
     for sweep in (35, 100):
-        for luck, tips in [(0, 0), (0, 1), (1, 0), (1, 1)]:
-            paid = luck + tips
-            earned = 55 if sweep == 35 else [89, 92, 120][paid]
-            grid.append(dict(swept=sweep, pct=sweep, luck=luck, tips=tips, luck_level=luck, tips_level=tips,
-                             investment=paid, earned=earned, spent=20+paid, balance=earned-20-paid, purchases=3+paid,
-                             other_complete=True, caps_reached=True, aids_affordable=sweep == 100 and paid > 0,
-                             best=sweep == 100 and paid == 1))
-    return dict(schema_version=1, currency="cash", equipment_cost=22, equipment_purchases=5, tracks=tracks,
-                income_grid=grid,
+        for luck_cap, tips in [(0, 0), (0, 1), (1, 0), (1, 1)]:
+            luck = luck_cap
+            half = split and sweep == 35
+            tips_steps = tips * (2 if split and not half else 1)
+            paid = luck + sum(quotes["tips"][:tips_steps])
+            other, steps = ((41, 5) if half else (80, 8)) if split else (20, 3)
+            gross = 55 if sweep == 35 else earned if split else [89, 92, earned][luck + tips]
+            if not finish and luck and tips:
+                other, steps, luck, tips_steps, paid = 15, 2, 0, 0, 0
+            balance = gross - other - paid
+            grid.append(dict(swept=sweep, pct=sweep, luck=luck_cap, tips=tips,
+                             luck_level=luck, tips_level=int(tips_steps == len(quotes["tips"])),
+                             luck_steps=luck, tips_steps=tips_steps, investment=paid, earned=gross,
+                             spent=other+paid, balance=balance, purchases=steps+luck+tips_steps,
+                             other_complete=not half and other != 15,
+                             caps_reached=not (half and tips) and other != 15, aids_affordable=balance >= 70,
+                             best=sweep == 100 and paid == 1 and not split))
+    return dict(schema_version=2, currency="cash", equipment_cost=sum(t["cost"] for t in tracks),
+                equipment_purchases=sum(t["purchases"] for t in tracks), tracks=tracks,
+                installments=quotes, works_checkpoint=35, income_grid=grid,
                 optional_costs=dict(reset=50, riptide=10, temper=20, tonic=30, second_try=40),
                 excluded=dict(first_win_envelopes=0), assumptions=["Paper only"], routes=[route])
 
@@ -151,7 +197,7 @@ class EconomyMath(unittest.TestCase):
     def test_installments_round_individually_and_stop_at_first_missed_buy(self):
         cash = self.report(track="motor", price_percent=110)["cash"]
         line = cash["lines"][-1]
-        self.assertEqual((line["cost"], line["balance"], line["margin"]), (24, 96, 96))
+        self.assertEqual((line["cost"], line["balance"], line["margin"]), (24, 102, 102))
         self.assertEqual((line["minimum"]["balance"], line["complete_at"]), (4, "Works 35%"))
         self.assertEqual([w["pct"] for w in line["works"]], [0, 35, 100])
         blocked = self.report(price_percent=110)["cash"]["lines"][-1]
@@ -159,6 +205,8 @@ class EconomyMath(unittest.TestCase):
         self.assertEqual((blocked["steps"], blocked["spent"], blocked["balance"]), ([], 0, 10))
         self.assertIsNone(blocked["minimum"])
         self.assertIsNone(blocked["complete_at"])
+        self.assertFalse(blocked["purchase_history_complete"])
+        self.assertEqual((blocked["bought"], blocked["remaining_cost"]), (0, blocked["cost"]))
         self.assertGreater(blocked["margin"], 0)
         self.assertEqual(cash["lines"][0]["cost"], 22)
 
@@ -166,11 +214,24 @@ class EconomyMath(unittest.TestCase):
         cash = self.report(track="motor", price_percent=100)["cash"]
         for line in cash["lines"]:
             for step in (line["steps"][1], line["minimum"], line["works"][0]):
-                self.assertEqual(step["halves"], {"motor": True})
+                self.assertEqual(step["partials"], {"motor": [1, 2]})
                 self.assertEqual((step["levels"]["motor"], step["motor"], step["tunes"]), (0, .5, 0))
                 self.assertEqual((step["cents_per_piece"], step["foil_per_find"]), (100, 0))
-            at_gate = line["works"][1]
-            self.assertEqual((at_gate["halves"], at_gate["levels"]["motor"]), ({}, 1))
+            checkpoint = line["works"][1]
+            self.assertEqual((checkpoint["partials"], checkpoint["levels"]["motor"]), ({}, 1))
+
+    def test_projection_stops_inside_a_checkout_without_claiming_its_last_fitting(self):
+        money = economy.build_report(sp_fixture(), cash_fixture(split=True), {},
+                                     track="pull", price_percent=150)["cash"]
+        measured, projected = money["lines"][0], money["lines"][-1]
+        self.assertEqual((measured["complete_at"], measured["bought"]), ("Works 100%", 11))
+        self.assertEqual((projected["gross"], projected["margin"], projected["shortfall"]), (123, 1, 0))
+        self.assertEqual((projected["gross_at_stop"], projected["spent"], projected["balance"]), (55, 39, 16))
+        self.assertEqual((projected["bought"], projected["remaining_cost"]), (6, 83))
+        self.assertIn("pull short by $2", projected["first_infeasible"])
+        self.assertEqual([r["pct"] for r in projected["works"]], [0])
+        self.assertIsNone(projected["complete_at"])
+        self.assertFalse(projected["purchase_history_complete"])
 
     def test_scenarios_and_totals_have_to_fit_in_javascript_integers(self):
         for options in (dict(price_percent=1.5), dict(rewards={"win": True}), dict(sets=-1),
@@ -178,7 +239,7 @@ class EconomyMath(unittest.TestCase):
             with self.subTest(options=options), self.assertRaisesRegex(ValueError, "safe integer"):
                 self.report(**options)
         cash = cash_fixture()
-        cash["routes"][0]["events"][0]["bought"][0]["cost"] = 101
+        cash["installments"]["vacuum"] = [101]
         with self.assertRaisesRegex(ValueError, "projected cost"):
             economy.build_report(sp_fixture(), cash, {}, price_percent=capture.JS_MAX_INT)
 
@@ -188,6 +249,105 @@ class CaptureTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(prefix="receipt-test-")
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+
+    def cash(self, data, *, measure=False):
+        path = self.root / "cash.json"
+        path.write_text(json.dumps(data))
+        return capture.validate_capture("economy_cash", path, measure=measure)
+
+    def test_five_tunes_precede_motor_one_and_tier_boundaries_change_denominators(self):
+        def states(key, parts, count):
+            due = list(range(1, count+1))
+            track = dict(id=key, parts=parts, tiers=len(parts), purchases=count, cost=sum(due))
+            return capture._payment_states(track, due)
+
+        motor = states("motor", [1]*3 + [2]*8, 24)
+        self.assertEqual(motor[1:6], [(0, 0, 1)]*5)
+        self.assertEqual(motor[6:10], [(1, 0, 1), (2, 0, 1), (3, 0, 2), (3, 1, 2)])
+        self.assertEqual(motor[-1], (11, 0, 1))
+        pull = states("pull", [1] + [2]*4 + [3]*5, 24)
+        self.assertEqual(pull[8:13], [(4, 1, 2), (5, 0, 3), (5, 1, 3), (5, 2, 3), (6, 0, 3)])
+        self.assertEqual(pull[-1], (10, 0, 1))
+        self.assertEqual(states("bag", [1]*5 + [2]*9, 23)[6], (5, 1, 2))
+        self.assertEqual(states("tips", [1]*2 + [2]*8, 18)[3], (2, 1, 2))
+
+    def test_simultaneous_halves_and_thirds_reach_the_report_and_csv_as_paid(self):
+        cash = self.cash(cash_fixture(split=True))
+        report = economy.build_report(sp_fixture(), cash, {}, price_percent=100)
+        self.assertEqual(report["capture_schemas"], {"economy_sp": 1, "economy_cash": 2})
+        self.assertEqual((report["schema_version"], report["cash"]["tiers"]), (2, 6))
+        for line in report["cash"]["lines"]:
+            _, first, second, complete = line["works"]
+            self.assertEqual(first["partials"], {"bag": [1, 2], "tips": [1, 2], "pull": [1, 3]})
+            self.assertEqual(second["partials"]["pull"], [2, 3])
+            self.assertEqual((first["cents_per_piece"], second["carry"]), (105, 500_000))
+            self.assertEqual((complete["partials"], complete["bought"], complete["carry"]), ({}, 11, 250_000))
+        self.assertFalse(any(row["best"] for row in cash["income_grid"]))
+        economy.write_report(self.root, report)
+        with (self.root / "cash.csv").open(newline="", encoding="utf-8") as file:
+            rows = list(csv.DictReader(file))
+            step = next(r for r in rows if r["id"] == "works" and r["pct"] == "65.0")
+            self.assertEqual((step["pull_level"], step["pull_part_index"], step["pull_part_count"]), ("0", "2", "3"))
+            self.assertEqual((step["tips_part_index"], step["tips_part_count"]), ("1", "2"))
+        with (self.root / "income_grid.csv").open(newline="", encoding="utf-8") as file:
+            first, last = list(csv.DictReader(file))[3::4]
+            self.assertEqual((first["tips_level"], first["tips_steps"], first["caps_reached"]), ("0", "1", "False"))
+            self.assertEqual((last["tips_level"], last["tips_steps"], last["caps_reached"]), ("1", "2", "True"))
+            self.assertEqual((first["investment"], last["investment"]), ("10", "21"))
+
+    def test_invalid_tier_progress_and_payment_order_fail_even_when_measuring(self):
+        for mutate in (
+            lambda d: d["tracks"][-1].update(parts=[True]),
+            lambda d: d["tracks"][-1].update(parts=[2]),
+            lambda d: d["tracks"][-1].update(parts=[3, 1]),
+            lambda d: d["installments"]["pull"].reverse(),
+            lambda d: d["routes"][0]["events"][2]["bought"].reverse(),
+            lambda d: d["routes"][0]["events"][2]["bought"][-1].update(part_index=2),
+            lambda d: d["routes"][0]["events"][2]["bought"][-1].update(part_count=2),
+            lambda d: d["routes"][0]["events"][2]["bought"][-2].update(cents_per_piece=100),
+            lambda d: d["routes"][0]["events"][2]["bought"][-3].update(capacity=100),
+            lambda d: d["routes"][0]["events"][3]["bought"][0].update(level=1, part_index=0),
+            lambda d: d["routes"][0]["events"][3]["bought"][0].update(part_index=True),
+            lambda d: d["routes"][0]["events"][4]["bought"][-1].update(part_count=3),
+            lambda d: d["routes"][0]["events"][4]["partials"].update(pull=[1, 3]),
+            lambda d: d["routes"][0]["events"][3].update(sale_cents=110),
+            lambda d: d["routes"][0]["events"][3].update(pending=1),
+            lambda d: d["income_grid"][3].update(caps_reached=True),
+            lambda d: d["income_grid"][3].update(tips_level=1),
+            lambda d: d["income_grid"][3].update(tips_steps=2),
+            lambda d: d["income_grid"][3].update(tips=0, tips_steps=1),
+            lambda d: d["income_grid"][3].update(investment=1),
+            lambda d: d["income_grid"][-1].update(purchases=10),
+        ):
+            data = cash_fixture(split=True)
+            data["warnings"] = ["Test change"]
+            mutate(data)
+            with self.subTest(change=mutate), self.assertRaises(ValueError):
+                self.cash(data, measure=True)
+        for wrong in ([1], [0, 3], [1, 2], [1.0, 3], [True, 3], [3, 3], [2, 3, 4], [1, 3], True, None):
+            data = cash_fixture(split=True)
+            data["routes"][0]["events"][3]["partials"]["pull"] = wrong
+            with self.subTest(part=wrong), self.assertRaises(ValueError):
+                self.cash(data)
+
+    def test_deferred_and_no_income_routes_may_end_short_without_balance_warnings(self):
+        cash = cash_fixture(split=True)
+        unfinished = cash_fixture(split=True, finish=False)["routes"][0]
+        for key in ("tips-last", "luck-last", "low"):
+            cash["routes"].append(dict(unfinished, id=key, label=key))
+        actual = self.cash(cash)
+        report = economy.build_report(sp_fixture(), actual, {}, cash_route="low", track="tips", price_percent=200)
+        self.assertEqual(report["measurement_notes"], [])
+        for line in report["cash"]["lines"][1:]:
+            self.assertEqual((line["bought"], line["spent"], line["balance"]), (2, 15, 105))
+            self.assertFalse(line["purchase_history_complete"])
+            self.assertIsNone(line["complete_at"])
+            self.assertIsNone(line["first_infeasible"])
+        projected = report["cash"]["lines"][-1]
+        self.assertEqual((projected["remaining_cost"], projected["shortfall"], projected["margin"]), (106, 1, -1))
+        cash["routes"][-1] = dict(cash["routes"][0], id="low")
+        with self.assertRaisesRegex(ValueError, "income purchases"):
+            self.cash(cash)
 
     def test_invalid_json_and_semantic_mismatches_are_rejected(self):
         path = self.root / "trial.json"
@@ -209,14 +369,21 @@ class CaptureTests(unittest.TestCase):
                 lambda s: s["paths"][1]["stages"][2]["events"][-1].update(requires=["missing"]),
                 lambda s: s["model"].update(win=2.0)]),
             ("economy_cash", cash_fixture, [
-                lambda c: c.update(currency="points"), lambda c: c["tracks"][0].update(cost=11),
+                lambda c: c.update(schema_version=1), lambda c: c.update(currency="points"),
+                lambda c: c["tracks"][0].update(cost=11), lambda c: c.pop("installments"),
+                lambda c: c.update(works_checkpoint=34), lambda c: c.update(works_motor_target=35),
+                lambda c: c["routes"][0]["minimum"].update(next_motor_gate={}),
                 lambda c: c.pop("excluded"), lambda c: c["routes"][0]["events"][0].update(motor=99),
                 lambda c: c["routes"][0]["events"].pop(), lambda c: c["routes"][0]["events"].reverse(),
                 lambda c: c["routes"][0]["events"][0].update(net=1),
                 lambda c: c["routes"][0]["events"][1]["bought"][0].update(half=False),
                 lambda c: c["routes"][0]["events"][1]["bought"][0].update(tunes=2),
-                lambda c: c["routes"][0]["minimum"].update(halves={}),
-                lambda c: c["routes"][0]["minimum"].update(halves={"motor": 1}),
+                lambda c: c["routes"][0]["minimum"].update(partials={}),
+                lambda c: c["routes"][0]["minimum"].update(partials={"motor": [True, 2]}),
+                lambda c: c["routes"][0]["events"][-1].update(sale_cents=100),
+                lambda c: c["routes"][0]["events"][-1].update(pickup_luck=0),
+                lambda c: c["routes"][0]["events"][-1].update(carry=0),
+                lambda c: c["routes"][0]["events"][2].update(maxed=False),
                 lambda c: c["routes"][0]["minimum"].update(tunes=True),
                 lambda c: c["routes"][0]["events"][1]["bought"][0].update(cost=4)])]:
             path.write_text(json.dumps(fixture()))
@@ -258,25 +425,18 @@ class CaptureTests(unittest.TestCase):
 
     def test_incomplete_measured_route_reprices_quotes_without_filling_missing_purchases(self):
         path = self.root / "cash.json"
-        cash = cash_fixture()
-        route = cash["routes"][0]
-        route["minimum"]["next_motor_gate"] = {}
-        cash["works_motor_target"] = 35
-        for row in [*route["events"][-2:], route["stages"][-1]]:
-            row.update(maxed=False, levels=route["minimum"]["levels"], purchases=2, spent=15,
-                       net=row["earned"] - 15, motor=0.5, halves={"motor": True})
-            if "bought" in row:
-                row["bought"] = []
-        quotes = dict(vacuum=[10], motor=[5, 5], luck=[1], tips=[1])
+        cash = cash_fixture(finish=False)
+        quotes = cash["installments"]
         for bad in (None, dict(quotes, motor=[6, 4]), dict(quotes, motor=[5, 4]),
                     dict(quotes, motor=[5, 5.0]), dict(quotes, tips=[])):
             payload = dict(cash, warnings=["Cheapest stopped early"])
-            if bad is not None:
+            if bad is None:
+                payload.pop("installments")
+            else:
                 payload["installments"] = bad
             path.write_text(json.dumps(payload))
             with self.assertRaises(ValueError):
                 capture.validate_capture("economy_cash", path, measure=True)
-        cash["installments"] = quotes
         path.write_text(json.dumps(cash))
         with self.assertRaisesRegex(ValueError, "incomplete"):
             capture.validate_capture("economy_cash", path, measure=True)
@@ -458,7 +618,8 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(list(csv.DictReader(file))[-1]["cost"], "24")
         with (dest / "cash.csv").open(newline="", encoding="utf-8") as file:
             stage = list(csv.DictReader(file))[1]
-            self.assertEqual((stage["motor_level"], stage["motor_half"], stage["tunes"]), ("0", "1", "0"))
+            self.assertEqual((stage["motor_level"], stage["motor_part_index"], stage["motor_part_count"],
+                              stage["tunes"]), ("0", "1", "2", "0"))
         with (dest / "income_grid.csv").open(newline="", encoding="utf-8") as file:
             self.assertEqual(len(list(csv.DictReader(file))), len(report["cash"]["income_grid"]))
         self.assertEqual((dest / "capture.json").read_bytes(), (self.out / "capture.json").read_bytes())

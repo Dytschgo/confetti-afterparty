@@ -89,7 +89,39 @@ func _void_first() -> bool:
 	return t.check(tour.fit_riptide(g.service.live) and not tour.fit_riptide(g.service.live)
 		and other.cash==cash-24000 and tour.riptide_reach()==8.0,"direct purchase on Motor XI once")
 
+func _collection_pumps() -> void:
+	var kit := Journey.Kit.new(true)
+	kit.levels.vacuum = 1
+	kit.levels.motor = 7
+	kit.levels.wide = 4
+	kit.cash = 21000000+Journey.Tour.RIPTIDE_PRICE
+	var tour := Journey.Tour.new()
+	tour.stage = 7
+	tour.kit = kit
+	tour.upgrades = kit.levels
+	var pumps := PackedInt32Array([0,0,640])
+	t.check(not tour.fit_riptide(pumps) and kit.buy("motor") and kit.half("motor")
+			and not tour.fit_riptide(pumps),"the new head alone is not completed Motor VIII")
+	t.check(kit.buy("motor") and kit.level("motor")==8 and not tour.fit_with_pumps(1),
+			"completed Motor VIII still requires two pumps")
+	kit.levels.wide = 3
+	kit.halves.wide = true
+	t.check(not tour.fit_riptide(pumps),"half of Big Sweep IV cannot power the fitting")
+	kit.halves.erase("wide")
+	kit.levels.wide = 4
+	t.check(tour.fit_riptide(pumps) and kit.cash==0 and not tour.fit_riptide(pumps)
+			and tour.riptide_reach()==8.0,"Motor VIII fits the paid jets once at the exact price")
+	kit.levels.reach = 1
+	t.check(tour.riptide_metres()=="8.15","the powered reach quote includes centimetres")
+	for tier in range(8,12):
+		kit.levels.motor = tier
+		t.check(tour.current_ready(pumps) and tour.pumps_ready(3) and not tour.pumps_ready(1),
+				"powered on completed Collection Motor "+str(tier))
+	tour.stage = 6
+	t.check(not tour.current_ready(pumps),"Collection jets stay dormant outside Tidal")
+
 func _motors() -> bool:
+	_collection_pumps()
 	if not await _resume_motor(3) or not t.check(_tidal_start(),"fund both fittings from paper"):
 		return false
 	if not await _resume_motor(10) or not await _pumps() or not _void_first():

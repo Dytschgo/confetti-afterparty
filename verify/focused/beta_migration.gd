@@ -162,13 +162,20 @@ func _ranked(data: Dictionary, overspent: bool) -> bool:
 	kit.items = data.wall.duplicate()
 	if not kit.restore(data.kit) or not kit.equip_skill(2,"annihilator"):
 		return false
-	data.kit = kit.snapshot()
+	# Keep the archived ledger and v1 belt. The two-rank preview granted
+	# Find and added Luck and the stock tuning counter to Collection 2.
+	data.kit.collection = 3
+	data.kit.levels.find = 1
+	data.kit.levels.luck = 0
+	data.kit.motor_steps = 0
+	data.kit.belt = kit.belt.snapshot()
 	data.hotel.levels = data.kit.levels.duplicate()
 	data.travel.training = {"ranks":{"shock":2,"annihilator":2},"race_gold":false,
 		"claims":["stage/0","stage/1","set/1","stage/2","stage/3"],"balance":1}
 	if overspent:
 		data.travel.training.ranks.magnet = 2 # Eleven spent despite the cached positive balance.
-	return data.kit.collection == 3 and data.kit.belt.version == 1
+	return data.kit.collection == 3 and data.kit.belt.version == 1 \
+			and not data.kit.has("tune_gifts") and not data.kit.has("pull_parts") and not data.kit.has("old_bag")
 
 func _previous_training(save: Dictionary) -> void:
 	var path := t.work_dir("ranked")

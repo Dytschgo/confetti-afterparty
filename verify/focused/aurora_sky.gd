@@ -4,6 +4,7 @@ extends SceneTree
 ## in between or after the end opens to the same picture.
 const Fixture = preload("res://verify/focused/fixture.gd")
 const Journey = preload("res://game/campaign/journey.gd")
+const Staged = preload("res://verify/fixtures/staged_skills.gd")
 const Hall = preload("res://game/scale/grand_tour.gd")
 const Show = preload("res://game/scale/aurora_show.gd")
 const Identity = Journey.Identity
@@ -119,11 +120,9 @@ func _goals() -> void:
 func _events() -> void:
 	var path := t.work_dir("events")
 	var j := _model()
-	j.kit.bag_offer = Callable()
 	j.kit.cash = 400000000
-	for item in {"vacuum":1,"motor":9,"bag":12}:
-		for level in {"vacuum":1,"motor":9,"bag":12}[item]:
-			j.buy(item)
+	if not t.check(Staged.equipment(j,{"vacuum":1,"motor":9,"bag":12}),"fit Motor IX and Bag XII"):
+		return
 	var field := _field()
 	field.gather(Vector3(0,1.6,8),36000000)
 	j.visited |= 1 << ROOM
@@ -141,12 +140,9 @@ func _events() -> void:
 func _finale(calm: bool) -> void:
 	var path := t.work_dir("calm" if calm else "full")
 	var j := _model()
-	j.kit.bag_offer = Callable()
 	j.kit.cash = 400000000
-	var gear := {"vacuum":1,"motor":9,"bag":12}
-	for item in gear:
-		for level in gear[item]:
-			j.buy(item)
+	if not t.check(Staged.equipment(j,{"vacuum":1,"motor":9,"bag":12}),"fit Motor IX and Bag XII"):
+		return
 	var field := _field()
 	field.land_all()
 	field.gather(Vector3(0,1.6,8),field.floor_left()-int(field.total*0.009))

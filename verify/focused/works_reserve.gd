@@ -248,10 +248,10 @@ func _replays() -> void:
 		return
 	b.skip_intro()
 	t.check(b.get_state().reserve_ammo == paper, "a loss above 200 shots neither adds nor takes paper")
-	b.apply_test_damage_boss(1600.0)
+	b.apply_test_damage_boss(b.get_state().boss_max_hp * 0.5)
 	for i in 140:
 		b.step(DT)
-	b.apply_test_damage_boss(1600.0)
+	b.apply_test_damage_boss(b.get_state().boss_max_hp * 0.5)
 	_open("valley")
 	var v: Valley = current_scene._active
 	t.check(current_scene._campaign_journey.boss_defeated and v.shots() == 136,

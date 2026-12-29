@@ -1,12 +1,13 @@
 extends SceneTree
-## Seeded checks of the real decision system. The scripted fights in boss_pace
-## measure balance separately, without making a particular win rate a gate.
+## Seeded checks of the real decision system. Include one reference duel
+## for pacing. Use boss_pace separately for distributions and win rates.
 const Fixture = preload("res://verify/focused/fixture.gd")
 const Pace = preload("res://verify/focused/boss_pace.gd")
 const Boss = preload("res://game/factory/boss/boss_scene.gd")
 const Director = Boss.Director
 const Rig = Boss.Rig
 const Attacks = Boss.Attacks
+const Trials = preload("res://verify/fixtures/proprietor_trials.gd")
 var t := Fixture.new("boss-decisions")
 var frame_rates: Array[int] = [30, 60, 120]
 
@@ -17,12 +18,13 @@ func _initialize() -> void:
 
 func _survey(d: Director, seconds: float, health: float, gap: float,
 		velocity := Vector3.ZERO, boss := Vector3.ZERO, facing := Vector3.BACK) -> void:
-	d.survey(seconds, 1.0 / 60.0, health, health < 0.535, boss, facing, boss + Vector3.BACK * gap, velocity)
+	d.survey(seconds, 1.0 / 60.0, health, health <= Boss.PHASE_RATIO, boss, facing, boss + Vector3.BACK * gap, velocity)
 
 
 func _run() -> void:
 	_plans()
 	_awareness()
+	_habits()
 	_responses()
 	var wake := _pursuit()
 	var b := Boss.new()
@@ -38,16 +40,39 @@ func _run() -> void:
 		_chrono(b, hz)
 		if not wake.is_empty():
 			_ring(b, hz, wake)
+		Trials.reactions(t, b, hz)
+		Trials.signature(t, b, hz)
+		Trials.feints(t, b, hz)
+		Trials.framing(t, b, hz)
 	_pressure_changes(b)
 	_ranged_approach(b)
 	_live(b)
 	_chimes(b)
 	_riposte_lesson(b)
 	b.free()
+	if DisplayServer.get_name() == "headless":
+		_reference_duel()
 	var out := Fixture.arg("out")
 	if out and DisplayServer.get_name() != "headless":
 		await _pictures(low, out)
 	t.finish(self)
+
+
+func _reference_duel() -> void:
+	var p: Dictionary = Pace.PROFILES.expert
+	var driver: Dictionary = p.driver
+	var duel := Pace.fight(self, p.kit, 0, driver.miss, driver.late, driver.greed, false, {}, p.shots, "expert")
+	t.check(duel.won and not duel.half and not duel.second_try and is_equal_approx(duel.damage_dealt, Boss.BOSS_MAX_HP)
+			and duel.phase_1_seconds > 0 and duel.phase_2_seconds > 0 and duel.signature_chains > 0,
+			"the equipped reference player wins both phases and faces the Thirteenth Hour")
+	t.check(duel.time_seconds >= 240.0 and duel.time_seconds <= 360.0
+			and is_equal_approx(duel.effective_dps * duel.time_seconds, duel.damage_dealt)
+			and is_equal_approx(duel.phase_1_seconds + duel.phase_2_seconds, duel.time_seconds),
+			"four to six minutes including downtime (%.2f s, %.2f DPS)" % [duel.time_seconds, duel.effective_dps])
+	t.check(duel.successful_attacks > duel.successful_punishes and duel.successful_punishes >= 2
+			and duel.average_punish_interval > 0.0 and duel.staggers >= duel.ripostes and duel.ripostes > 0
+			and duel.ultra_casts == duel.casts and duel.casts > 0 and duel.boss_hp_at_death == null,
+			"victory records actual Ultras, ripostes and distinct openings in a full fight")
 
 
 func _fresh(b: Boss, gap: float) -> void:
@@ -112,10 +137,10 @@ func _pictures(low: bool, out: String) -> void:
 	for pose in ["point", "pair", "free", "chime", "kneel", "lesson"]:
 		_fresh(b, 8.0 if pose in ["point", "free"] else 2.6 if pose in ["kneel", "lesson"] else 4.6)
 		if pose in ["chime", "lesson"]:
-			b.apply_test_damage_boss(1400.0)
+			b.apply_test_damage_boss(0.5 * Boss.BOSS_MAX_HP)
 			for i in 130:
 				b.step(1.0 / 60.0)
-			b.apply_test_damage_boss(730.0)
+			b.apply_test_damage_boss(0.26 * Boss.BOSS_MAX_HP)
 			for i in 96:
 				b.step(1.0 / 60.0)
 		b._audio.stop_all()
@@ -158,7 +183,9 @@ func _plans() -> void:
 		var d := Director.new()
 		d.rng.seed = 8340
 		var pool := {}
-		var pairs := 0
+		var links := 0
+		var longest := 0
+		var routes := {}
 		var chimes := 0
 		var clean := true
 		var last_chime := -INF
@@ -168,17 +195,22 @@ func _plans() -> void:
 			var plan := d.plan()
 			if plan.is_empty():
 				continue
-			clean = clean and plan.size() <= 2 and not (d.last_opener == d.previous_opener and plan[0].kind == d.last_opener)
-			pairs += int(plan.size() == 2)
-			for j in plan.size():
-				var kind: StringName = plan[j].kind
-				var opts: Dictionary = plan[j].opts
+			# No move is preselected for the next beat. Simulate a fresh
+			# survey before asking the same director that drives the scene.
+			clean = clean and plan.size() == 1 and not (d.last_opener == d.previous_opener and plan[0].kind == d.last_opener)
+			var beat: Dictionary = plan[0]
+			var j := 0
+			while not beat.is_empty() and j < 5:
+				var kind: StringName = beat.kind
+				var opts: Dictionary = beat.opts
+				clean = clean and d.available(kind)
 				if j == 0:
-					clean = clean and d.available(kind)
 					if gap > 9.0:
-						clean = clean and kind in [&"cranes", &"dash", &"leap", &"tidal"]
+						clean = clean and kind in [&"cranes", &"dash", &"leap", &"tidal", &"plummet", &"wing_cut", &"impale"]
 					if gap < 4.0:
-						clean = clean and kind not in [&"cranes", &"leap", &"dash"]
+						clean = clean and kind not in [&"cranes", &"leap", &"dash", &"impale"]
+				elif d.last_attack == &"flick":
+					routes[kind] = true
 				pool[kind] = true
 				if opts.chime:
 					chimes += 1
@@ -186,28 +218,36 @@ func _plans() -> void:
 					last_chime = d.time
 				var tell: float = Rig.MOVES[kind].tell if Rig.MOVES.has(kind) else Attacks.TELEGRAPH[kind]
 				clean = clean and tell * opts.tempo >= Director.MIN_TELL[d.band] - 0.001
-				d.started(kind, j > 0, opts.chime)
+				d.started(kind, j > 0, opts.chime, false, opts)
+				j += 1
+				longest = maxi(longest, j)
+				clean = clean and d.depth == j and d.second_beat == (j > 1)
+				_survey(d, i * 3.4 + j * 0.66, ratio, 3.5 if i % 3 else 7.8)
+				beat = d.follow_up() if opts.link else {}
 				d.finished(kind)
-			var extra := 0.30 if plan.size() == 2 or d.last_attack in Director.LONG_REST else 0.0
+				links += int(not beat.is_empty())
+			var extra := 0.30 if j >= 3 or d.last_attack in Director.LONG_REST else 0.14 if j > 1 else 0.0
 			clean = clean and d.rest() >= Director.REST[d.band].x + extra
 		t.check(clean, "readable wind-ups, range, no third repeat, cooldowns and whole recovery at %.0f%%" % (ratio * 100))
-		t.check((pairs == 0) == (ratio > 0.65) and (chimes > 0) == (ratio <= 0.30),
-				"%.0f%% • %d planned pairs, %d clock strikes" % [ratio * 100, pairs, chimes])
-		t.check(pool.size() >= 6 and pool.has(&"dash") == (ratio < 0.535)
-				and pool.has(&"gust") == (ratio < 0.535) and pool.has(&"tidal") == (ratio < 0.535),
+		t.check(links > 80 and longest == (4 if ratio <= Boss.PHASE_RATIO else 3) and routes.size() >= 3
+				and (chimes > 0) == (ratio <= 0.30), "%.0f%% • %d links, %d flick branches, depth %d, %d clock strikes"
+				% [ratio * 100, links, routes.size(), longest, chimes])
+		t.check(pool.size() >= 13 and pool.has(&"dash") == (ratio <= Boss.PHASE_RATIO)
+				and pool.has(&"wing_cut") == (ratio <= Boss.PHASE_RATIO) and pool.has(&"plummet") == (ratio <= Boss.PHASE_RATIO)
+				and pool.has(&"gust") == (ratio <= Boss.PHASE_RATIO) and pool.has(&"tidal") == (ratio <= Boss.PHASE_RATIO),
 				"only use the wings once they exist")
 	var d := Director.new()
 	_survey(d, 100.0, 0.24, 5.0, Vector3.ZERO, Vector3(0, 0, 18.0))
 	var cornered := true
 	for i in 500:
 		var plan := d.plan()
-		cornered = cornered and plan.size() == 1 and plan[0].kind not in [&"dash", &"leap", &"tidal"]
+		cornered = cornered and plan.size() == 1 and not plan[0].opts.link and plan[0].kind not in [&"dash", &"leap", &"tidal", &"wing_cut", &"impale", &"plummet"]
 	t.check(cornered and not d.can_follow(&"cleave"), "give a player at the wall a path back inside")
 	_survey(d, 101.0, 0.6, 2.8)
 	d.glove = false
 	var broken := true
 	for i in 300:
-		broken = broken and d.opener() != &"claw"
+		broken = broken and d.opener() not in [&"claw", &"snatch"]
 	t.check(broken, "do not plan an attack with a broken claw")
 	_survey(d, 102.0, 0.6, 20.0)
 	t.check(d.plan().is_empty() and d.footwork(Vector3.ZERO, 1.0).z > 5.0, "close a very long gap on foot")
@@ -308,6 +348,34 @@ func _awareness() -> void:
 	t.check(not d.available(&"leap") and not d.can_follow(&"leap"), "a move on cooldown cannot appear as a follow-up")
 
 
+func _habits() -> void:
+	for sign_x: float in [-1.0, 1.0]:
+		var d := Director.new()
+		d.rng.seed = 5331
+		var sweep := &"spin" if sign_x < 0.0 else &"reap"
+		var other := &"reap" if sign_x < 0.0 else &"spin"
+		for i in 2:
+			_survey(d, float(i), 0.60, 3.4)
+			d.observe(&"", false, false, false, INF, Vector3.RIGHT * sign_x, true)
+			_survey(d, i + 0.17, 0.60, 3.4)
+			t.check(d.memory.repeated_side(d.time) == 0.0, "a roll is unread during recognition, side %d" % sign_x)
+			_survey(d, i + 0.22, 0.60, 3.4)
+		var expected := 0
+		var contrary := 0
+		var held := 0
+		for trial in 500:
+			var opener := d.opener()
+			expected += int(opener == sweep)
+			contrary += int(opener == other)
+			held += int(d._hold_for(&"overhead", true) > 0.0)
+		t.check(expected > 2 * contrary and contrary > 0 and held > 220 and held < 390,
+				"repeated early rolls bias %s over %s (%d vs %d), with %d delayed returns" % [sweep, other, expected, contrary, held])
+		d.interrupt()
+		t.check(d.memory.repeated_side(d.time) != 0.0, "a poise break interrupts the answer but preserves the observed habit")
+		_survey(d, 10.0, 0.5, 3.4)
+		t.check(d.memory.repeated_side(d.time) == 0.0, "an old side habit ceases to bias the next exchange")
+
+
 func _responses() -> void:
 	for action: StringName in [&"drink", &"reload", &"charge", &"flurry", &"volley", &"rolls"]:
 		var rng := RandomNumberGenerator.new()
@@ -318,7 +386,9 @@ func _responses() -> void:
 			var d := Director.new()
 			d.rng.seed = rng.randi()
 			var gap := 3.6 if action == &"flurry" else 7.0
-			for i in 4:
+			# Exactly one eligible event per sample, including the second
+			# rapid retreat. A third and fourth roll would each be new bait.
+			for i in (2 if action == &"rolls" else 4):
 				_survey(d, i * 0.26, 0.28, gap)
 				d.observe(action if action in [&"drink", &"reload", &"charge"] else &"",
 						action == &"flurry", action == &"volley", action == &"rolls", 0.0)
@@ -338,10 +408,10 @@ func _responses() -> void:
 			if action == &"volley":
 				correct = correct and plan.is_empty() and d.sidestep_until > due and absf(d.footwork(Vector3.ZERO, 1.0).x) > 2.0
 			else:
-				var expected := &"retreat" if action == &"flurry" else &"thrust"
-				correct = correct and plan.size() == 1 and plan[0].kind == expected
+				var expected := [&"retreat", &"traverse"] if action == &"flurry" else [&"stutter"] if action == &"rolls" else [&"thrust", &"impale", &"intercept"]
+				correct = correct and plan.size() == 1 and plan[0].kind in expected and not plan[0].opts.link
 			correct = correct and d.last_reactive and d.prediction(&"thrust") == Vector3.ZERO
-		t.check(correct and count > 40 and count < 110, "one baitable response to %s (%d/350)" % [action, count])
+		t.check(correct and count > 194 and count < 318, "one baitable response to %s (%d/350)" % [action, count])
 
 
 func _commitments(b: Boss, hz: int) -> void:
@@ -385,7 +455,7 @@ func _commitments(b: Boss, hz: int) -> void:
 		if b._attacks.open():
 			recovering += dt
 		free = free and b._director.answer_at == INF
-	t.check(b._player_hp < 100.0 and b._combo_queue.is_empty() and recovering >= 0.80 and b._ai_cooldown > 0.84 and free,
+	t.check(b._player_hp < 100.0 and b._combo_queue.is_empty() and recovering >= 0.80 and b._ai_cooldown >= Director.REST[Director.Band.DUEL].x + 0.23 and free,
 			"%d Hz • a real first hit restores the full animation and a break before the next decision" % hz)
 	b.ai_enabled = false
 
@@ -394,7 +464,7 @@ func _commitments(b: Boss, hz: int) -> void:
 ## a lead. It takes sustained, visible travel and a change of course beats it.
 func _movement(b: Boss, hz: int) -> void:
 	_fresh(b, 8.0)
-	b.apply_test_damage_boss(1080.0)
+	b.apply_test_damage_boss(0.39 * Boss.BOSS_MAX_HP)
 	b._ai_cooldown = 6.0
 	b.ai_enabled = true
 	var dt := 1.0 / hz
@@ -422,7 +492,7 @@ func _movement(b: Boss, hz: int) -> void:
 		clear = clear and b._director.prediction(&"leap").is_zero_approx()
 	t.check(clear, "%d Hz • a real reversal removes that lead" % hz)
 	_fresh(b, 3.6)
-	b.apply_test_damage_boss(1080.0)
+	b.apply_test_damage_boss(0.39 * Boss.BOSS_MAX_HP)
 	b._director.started(&"cleave", false, false)
 	b._combo_queue.append(b._director._beat(&"backhand"))
 	b._attacks.begin_attack(&"cleave", 1, b._player.position, {"chained":true})
@@ -436,7 +506,7 @@ func _movement(b: Boss, hz: int) -> void:
 		b.step(dt)
 		if not b._attacks.is_busy():
 			break
-	t.check(b._player_hp == 100.0 and b._combo_queue.is_empty() and b._ai_cooldown >= 0.58
+	t.check(b._player_hp == 100.0 and b._combo_queue.is_empty() and b._ai_cooldown >= Director.REST[Director.Band.DUEL].x + 0.35
 			and not b._director.second_beat, "%d Hz • getting behind a missed opener cancels its return cut" % hz)
 	b.ai_enabled = false
 	_fresh(b, Boss.Arena.WALK_RADIUS)
@@ -492,7 +562,7 @@ func _pressure_changes(b: Boss) -> void:
 	_fresh(b, 5.0)
 	for band in [Director.Band.DUEL, Director.Band.LAST_CHIME]:
 		if band == Director.Band.LAST_CHIME:
-			b.apply_test_damage_boss(800.0)
+			b.apply_test_damage_boss(0.21 * Boss.BOSS_MAX_HP)
 			for i in 150:
 				b.step(1.0 / 60.0)
 			t.check(b._phase == 2 and not b._hud_view().teach_switch, "the wing reveal cannot replay the weapon lesson")
@@ -502,7 +572,7 @@ func _pressure_changes(b: Boss) -> void:
 		for i in 18:
 			b.step(1.0 / 60.0)
 		var clock := b._rig.move_time
-		b.apply_test_damage_boss(990.0 if band == Director.Band.DUEL else 670.0)
+		b.apply_test_damage_boss(Boss.BOSS_MAX_HP * (0.36 if band == Director.Band.DUEL else 0.15))
 		b.step(1.0 / 60.0)
 		t.check(b._director.band == band and b._attacks.attack == &"thrust" and b._attacks.stage == &"telegraph"
 				and is_equal_approx(b._rig.move_time - clock, 1.0 / (60.0 * 1.14))
@@ -519,7 +589,7 @@ func _ranged_approach(b: Boss) -> void:
 	var locked := true
 	for trial in 36:
 		_fresh(b, 9.0)
-		b.apply_test_damage_boss(1050.0)
+		b.apply_test_damage_boss(0.375 * Boss.BOSS_MAX_HP)
 		b._director.rng.seed = 2800 + trial
 		b._ai_cooldown = 0.75
 		b.ai_enabled = true
@@ -529,7 +599,7 @@ func _ranged_approach(b: Boss) -> void:
 			if b._attacks.is_busy():
 				break
 		var offset := b._attacks.aim_offset
-		if b._attacks.attack not in [&"thrust", &"leap"]:
+		if b._attacks.attack not in [&"thrust", &"leap", &"stutter", &"impale"]:
 			locked = locked and offset.is_zero_approx()
 			continue
 		attempts += 1

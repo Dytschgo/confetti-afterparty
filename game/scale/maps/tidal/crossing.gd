@@ -11,12 +11,6 @@ const Kit = preload("res://ui/ui_theme.gd")
 const GATE_SOUND = preload("res://assets/audio/tidal/sluice.wav")
 const LID_SOUND = preload("res://assets/audio/foley/door_open.wav")
 const Choice = preload("res://game/scale/maps/tidal/pearl_choice.gd")
-## The clam fits equipment. Belt skills and their passives are earned in the tree.
-const GIFTS := [
-	["vacuum","motor","pull","speed","wide","reach","bag"],
-	["walk","sprint","empty"],
-	["tips","luck"],
-]
 const PEARL_SOUND = preload("res://assets/audio/foley/relic_found.wav")
 ## The hull edge the gate stands in. interior.gd leaves its rail out.
 const EDGE: Array[Vector2] = [Vector2(-9.75,-8.38),Vector2(-8.50,-10.20)]
@@ -314,30 +308,17 @@ func _pose() -> void:
 	if _lamp:
 		_lamp.light_energy = lerpf(1.25,1.0,lid)
 
-## Offer a machine fitting, a faster trip and better earnings when possible.
-## A finished group leaves its place to another eligible piece of equipment.
+## The clam shows the same cheapest three fittings the guest key draws from.
 func offers() -> Array[String]:
-	var kit = host.journey.kit
-	var free: Array[String] = kit.eligible_free_upgrades()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([kit.levels,host.tour.laps,"clam"])
-	var found: Array[String] = []
-	for group: Array in GIFTS:
-		var fits := free.filter(func(id: String) -> bool: return id in group and id not in found)
-		if not fits.is_empty():
-			found.append(fits[rng.randi_range(0,fits.size()-1)])
-	while found.size() < 3:
-		var rest := free.filter(func(id: String) -> bool: return id not in found)
-		if rest.is_empty():
-			break
-		found.append(rest[rng.randi_range(0,rest.size()-1)])
-	return found
+	return host.journey.kit.eligible_free_upgrades()
 
 func _award() -> void:
+	if taken:
+		return
 	var gifts := offers()
 	if gifts.is_empty():
-		_finish("")
 		host.journey.boosts.grant(&"golden_rush")
+		_finish("",-1)
 		host._begin_inspection()
 		host.finds.service_part(_display(),"Pearl of the Low Tide","Every fitting is already yours",
 			"Half a minute of golden suction instead.",host.volume,host._audio.speaking(),false)
@@ -348,15 +329,17 @@ func _award() -> void:
 	card.reduced_motion = _calm
 	host.finds.current = card
 	host.finds.add_child(card)
-	card.chosen.connect(_finish)
+	card.chosen.connect(_finish,CONNECT_ONE_SHOT)
 	card.dismissed.connect(host.finds._done,CONNECT_ONE_SHOT)
 	card.offer(_display(),gifts,host.pages.shop,host.journey)
 	host.finds.drop.play_drop(host.volume,host._audio.speaking())
 
 ## The gift is taken. An empty id means there was nothing left to give.
-func _finish(id: String) -> void:
+func _finish(id: String, expected_step: int) -> void:
+	if taken:
+		return
 	var kit = host.journey.kit
-	if id and not kit.grant_free_upgrade(id):
+	if id and not kit.grant_free_upgrade(id,expected_step):
 		return
 	taken = true
 	if host.field.recipe:

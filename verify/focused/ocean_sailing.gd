@@ -27,9 +27,8 @@ func _open_hall(title: String, taken: int, low: bool) -> Hall:
 	var path := t.work_dir(title)
 	var j := _model()
 	j.kit.cash = 400000000
-	for item: Array in [["vacuum",1],["motor",7],["bag",9]]:
-		for level: int in item[1]:
-			j.buy(item[0])
+	if not t.check(Staged.equipment(j,{"vacuum":1,"motor":7,"bag":9}),"fit Motor VII and Bag IX"):
+		return null
 	var field := Journey.Field.new()
 	if not t.check(field.setup_hall(2,0,{},true,true),"harbour floor"):
 		return null

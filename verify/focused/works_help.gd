@@ -43,7 +43,6 @@ func _aurora_done() -> Journey:
 	field.live_count = 0
 	j.visited |= 1 << 7
 	j._select(7)
-	# This fixture starts at Aurora, skipping the After Hours gate for Motor II.
 	# Buy through the Lobby Vac tuning steps to the requested equipment levels.
 	j.kit.cash = 100_000_000
 	if not t.check(Staged.equipment(j, {"vacuum": 1, "motor": 2, "bag": 1, "pull": 1}),

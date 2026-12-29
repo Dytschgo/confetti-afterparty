@@ -186,8 +186,9 @@ func _grip(f: Field, eye: Vector3, tag: int) -> void:
 		p.kit.record_intake(1,false)
 	t.check(p.kit.belt.overdriving() and p.pull(eye,Vector3.DOWN,100,1000,0.8,4.5)>100 and p.released,"overdrive breaks adhesion on contact")
 	p = Pull.new(f,_tool())
-	for i in 8:
-		p.kit.grant_free_upgrade("motor")
+	while p.kit.level("motor") < 8:
+		if not t.check(p.kit.grant_free_upgrade("motor"),"fit the next step toward Motor VIII"):
+			return
 	var stronger := p.pull(eye,Vector3.DOWN,100,1000,0.8,4.5)
 	p.tick(float(Pull.HOLD[tag])*0.7,true)
 	t.check(stronger>roundi(100*float(Pull.GRIP[tag])) and p.pressure()>=0.999,"an upgraded motor reduces both drag and hold time")

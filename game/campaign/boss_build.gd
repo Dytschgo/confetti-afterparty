@@ -1,6 +1,8 @@
 extends RefCounted
 ## Freeze only what Nick brought to this attempt. The belt owns purchases,
 ## training and bindings. There is no second unlock table or save record.
+signal fired(id: String)
+
 const Skills = preload("res://game/campaign/skill_registry.gd")
 const Ring = preload("res://game/campaign/skill_ring.gd")
 const ULTRAS: Array[String] = [
@@ -30,17 +32,19 @@ var cooldowns := {}
 var _boost := 0.0
 
 
-func _init(belt: RefCounted = null) -> void:
-	if not belt:
+func _init(belt: RefCounted = null, maxed_practice := false) -> void:
+	if not belt and not maxed_practice:
 		return
-	if belt.ring:
-		for id: String in belt.equipped_ids():
-			if id in ULTRAS and belt.skill_level(id) > 0:
-				var level: int = belt.skill_level(id)
+	# Only the standalone arena has no belt and all twelve combat skills.
+	# A real belt always takes precedence, including its normal slot limits.
+	if not belt or belt.ring:
+		for id: String in (belt.equipped_ids() if belt else ULTRAS):
+			var level: int = belt.skill_level(id) if belt else Ring.limit(id)
+			if id in ULTRAS and level > 0:
 				ultras.append(id)
 				skills[id] = profile(id,level,Ring.signature(level))
-		for id: String in belt.boss_passives():
-			var level: int = belt.skill_level(id)
+		for id: String in (belt.boss_passives() if belt else Ring.PASSIVES):
+			var level: int = belt.skill_level(id) if belt else Ring.limit(id)
 			if level > 0 and id in Ring.PASSIVES:
 				passives.append(id)
 				skills[id] = passive_profile(id,level)
@@ -73,6 +77,7 @@ func trigger(id: String) -> bool:
 	cooldowns[id] = float(skills[id].cooldown)
 	if id == "overdrive":
 		_boost = 5.0
+	fired.emit(id)
 	return true
 
 func tick(delta: float) -> void:

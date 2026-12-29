@@ -31,20 +31,23 @@ func hotel(item: StringName, level: float, spent: bool, replay := false) -> void
 		_open(REMOTE.instantiate(), "Stage Remote", "Stage fan unlocked", "Clear the striped runway, then press E beside the fan.", level, true, replay)
 
 func guest_key(key: Node3D, stage: int, tip: int, level: float, dialogue: bool, replay := false,
-		on_floor := false, new_slot := false, upgrade_text := "", campaign := false) -> void:
+		on_floor := false, new_slot := false, upgrade_text := "", campaign := false, upgrade_detail := "") -> void:
 	if campaign or not upgrade_text.is_empty():
 		var title := KeyLore.title(stage)
 		var hint := KeyLore.hint(stage)
-		var banner := "Key returned · +1 bag slot"
+		var banner := "Key returned"
 		if not replay:
 			if upgrade_text.is_empty():
-				banner = "All Store Upgrades Maxed · +1 Bag Slot"
+				banner = "All Store Upgrades Maxed"+(" · +1 bag slot" if new_slot else "")
 			else:
 				banner = "Free upgrade · " + upgrade_text
+				if upgrade_detail:
+					hint = upgrade_detail+"\n"+hint
 		_open(key,title,banner,hint,level,dialogue,replay)
 		_fit_key_card()
 		if not replay and not upgrade_text.is_empty():
 			current.button.text = "Equip upgrade"
+			current.button.accessibility_name = "Equip free "+upgrade_text+", "+upgrade_detail
 		return
 	# Standalone tours retain their original cash economy and gallery clue.
 	var detail := "The guest got a spare. Your tip is in your wallet and the key is back at the station."

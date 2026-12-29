@@ -98,14 +98,14 @@ func _run() -> void:
 	t.check(is_equal_approx(Recipe.reach(0,Vector2(-12.95,0)),0.0) and is_equal_approx(Recipe.reach(1,Vector2(12.95,0)),0.34*sin(2.1)),"the tides start at opposite sills")
 	await _open_hall(true)
 	var sea = hall.tidal_crossing
-	# Neither earnings upgrade is available before the vacuum. The clam
-	# should fill the spare choice with a real upgrade, never free Find.
+	# Before the vacuum the three cheapest fittings all work by hand.
 	var hand: Array[String] = sea.offers()
 	var eligible: Array[String] = j.kit.eligible_free_upgrades()
-	t.check(hand.size()==3 and "find" not in hand and hand==sea.offers()
+	t.check(hand==["bag","walk","sprint"] and hand==sea.offers()
 			and hand.all(func(id: String) -> bool: return id in eligible and hand.count(id)==1),
 			"hand-only fallback offers three distinct useful upgrades")
-	t.check(j.kit.grant_free_upgrade("vacuum"),"fit the vacuum for all three categories")
+	t.check(j.kit.grant_free_upgrade("vacuum"),"fit the vacuum to make tuning available")
+	j.kit.cash = 20
 	var total: int = hall.field.total
 	t.check(sea != null and sea.openness == 0.0 and not sea.taken,"the gate is shut on arrival")
 	t.check(hall.room.find_child("ExitMarquee",true,false) != null,"a sign names the exit")
@@ -161,9 +161,12 @@ func _run() -> void:
 	t.check(card != null and card.ids.size() == 3 and not hall.playing,"the clam offers three upgrades")
 	var offered: Array[String] = card.ids.duplicate()
 	eligible = j.kit.eligible_free_upgrades()
-	t.check(offered[0] in Crossing.GIFTS[0] and offered[1] in Crossing.GIFTS[1] and offered[2] in ["tips","luck"]
-			and offered.all(func(id: String) -> bool: return id in eligible and offered.count(id)==1),
-			"the clam offers three distinct fittings for the machine, faster trips and earnings")
+	t.check(offered==["motor","bag","luck"] and offered==eligible,
+			"the clam offers the $20 tune, $30 bag and $35 Luck in order")
+	var first: Button = card._rows[0]
+	t.check(first.get_node("Tier").text=="Tune 1/5" and first.get_node("Worth").text=="Worth $20"
+			and first.get_node("Gain").text.contains("6 › 8") and first.accessibility_name.contains("free, worth $20"),
+			"the pearl quotes one tune and its value")
 	card.dismiss()
 	await process_frame
 	await process_frame
@@ -172,14 +175,26 @@ func _run() -> void:
 	hall.link.interact()
 	card = hall.finds.current
 	t.check(card.ids == offered,"the same three are offered again")
+	t.check(j.kit.buy("motor") and j.kit.level("motor")==0,"a purchase invalidates this tune without changing the tier")
+	card.take()
+	await process_frame
+	await process_frame
+	t.check(not sea.taken and j.kit.motor_steps==1 and j.kit.cash==0 and not hall._room_snapshot().has("tide_chest"),
+			"a stale offer leaves the next tune and the clam untouched")
+	hall.link.interact()
+	card = hall.finds.current
+	t.check(card._rows[0].get_node("Tier").text=="Tune 2/5" and card._rows[0].get_node("Worth").text=="Worth $25",
+			"a fresh card quotes the new step")
 	var worth: int = j.kit.cash
 	card.select(2)
 	var had: int = j.kit.level(offered[2])
 	card.take()
+	card.take()
+	sea._finish("bag",j.kit.step_index("bag"))
 	t.check(j.kit.level(offered[2]) == had+1 and j.kit.cash == worth,"the earnings upgrade is fitted for free")
 	var expected := before.duplicate()
 	expected[offered[2]] = had+1
-	t.check(sea.taken and j.kit.levels == expected,"the clam gives exactly the chosen upgrade")
+	t.check(sea.taken and j.kit.levels == expected and j.kit.motor_steps==1,"the clam gives exactly the chosen upgrade once")
 	t.check(j.kit.belt.training == skills and j.skill_points() == points,"pearl rewards leave the skill tree and points intact")
 	await process_frame
 	await process_frame
@@ -253,7 +268,7 @@ func _motor_pearl(low_tide: Dictionary) -> void:
 	if not t.check(j.buy("vacuum") and j.buy("motor") and j.buy("motor") and j.kit.cash==start-153,
 			"pay $108 for the vacuum and $20 + $25 for tuning"):
 		return
-	# These three purchases put Motor I among the clam's real choices.
+	# Even with free hotel service waiting, this prize quotes just the next tune.
 	if not t.check(j.travel(1) and Facts.clean(j,1,1.0) and j.hotel.reward_clear()==350
 			and j.buy("bag") and j.buy("walk") and j.buy("sprint")
 			and j.kit.service_ready(j.hotel_clean()) and j.kit.service_refund()==153,"leave $153 of service unclaimed"):
@@ -268,16 +283,19 @@ func _motor_pearl(low_tide: Dictionary) -> void:
 	hall.link.interact()
 	_live(2.0)
 	var card = hall.finds.current
-	if not t.check(card!=null and "motor" in card.ids,"the clam offers Motor I"):
+	if not t.check(card!=null and "motor" in card.ids,"the clam offers the third tune"):
 		return
 	var cash: int = j.kit.cash
 	card.select(card.ids.find("motor"))
+	var row: Button = card._rows[card.picked]
+	t.check(row.get_node("Tier").text=="Tune 3/5" and row.get_node("Gain").text.contains("10 › 13")
+			and row.get_node("Worth").text=="Worth $30","the prize excludes Motor III service and refunds")
 	card.take()
-	t.check(sea.taken and j.kit.level("motor")==1 and j.kit.motor_steps==2 and j.kit.cash==cash,"the pearl fits Motor I for free")
+	t.check(sea.taken and j.kit.level("motor")==0 and j.kit.motor_steps==3 and j.kit.cash==cash,"the pearl fits one tune for free")
 	var disk := Facts.open(path)
 	if not t.check(disk!=null and disk.current==9 and disk.tour.saved_field.get("tide_chest",false)
-			and disk.kit.level("motor")==1 and disk.kit.motor_steps==2 and disk.kit.cash==cash,
-			"the clam saves the gift, both paid steps and unchanged cash"):
+			and disk.kit.level("motor")==0 and disk.kit.motor_steps==3 and disk.kit.cash==cash,
+			"the clam saves one free and two paid tunes with unchanged cash"):
 		return
 	var quote := disk.kit.service_refund()
 	t.check(quote==153,"the saved pearl leaves the $153 quote unchanged (got $%d)" % quote)

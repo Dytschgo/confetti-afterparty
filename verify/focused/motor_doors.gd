@@ -2,8 +2,7 @@ extends "res://verify/focused/connected_restart.gd"
 ## Candidate-only integration. The inherited model route commits real hotel IDs,
 ## column decrements, sales, travel and snapshots. It stages the fan prerequisite,
 ## voluntary service and portrait mask. No aim, physics or pacing claims.
-const FIRST_OFFER := Journey.FIRST_PACED_DRIVE
-const FIRST_ROOM := FIRST_OFFER-2
+const Paint = preload("res://ui/ui_theme.gd")
 const QUARTERS := [250000,750000,2500000,7500000,15000000,25000000,10000000,17500000]
 const COST := [1750,3900,8000,18000,36000,52000,68000,86500]
 const OLD_FIELDS := ["started","hotel","kit","marks","wall","current","last_away","visited",
@@ -30,21 +29,12 @@ func _offers() -> void:
 	await process_frame
 	t.finish(self)
 
-func _locked(room: int, cleaned: int) -> bool:
-	var gate := j.drive_gate()
-	var label: Variant = gate.get("label")
-	return t.check(j.drives_paced and gate.get("room")==room and gate.get("target")==QUARTERS[room-2] \
-		and gate.get("cleaned")==cleaned and gate.get("key")=="key%d"%(99+room) \
-		and label is String and not str(label).is_empty() and (room!=2 or label=="Ballroom 25%") \
-		and j.kit.level("motor")==room+1 and j.kit.price("motor")==COST[room-2],
-		"Motor %d locked at %d from room %d: %s"%[room+2,cleaned,j.current,gate])
-
 func _deny() -> bool:
 	var before := j.kit.snapshot().duplicate(true)
-	return t.check(j.kit.cash>=j.kit.price("motor") and not j.kit.affordable("motor") and j.unseen_drive()==0 \
+	return t.check(j.kit.cash<j.kit.price("motor") and not j.kit.affordable("motor") and j.unseen_drive()==0 \
 		and not j.buy("motor") and not j.buy("motor") and not j.kit.buy("motor") \
 		and not j.tour.upgrade() and not j.hotel.buy("motor") and j.kit.snapshot()==before,
-		"funded denials through Journey, bound kit, Tour and Ledger preserve kit")
+		"short wallet through Journey, bound kit, Tour and Ledger preserves every fitting")
 
 func _paid(f: Field, until: int) -> bool:
 	while j.removed()<until:
@@ -64,7 +54,7 @@ func _shop_event(room: int, allow: bool) -> bool:
 	await process_frame
 	var g = current_scene
 	var live: Journey = g.journey
-	# The positive case is earned in Winter and carried back to the hotel.
+	# Exercise the same Motor V offer at both hotels and the Ballroom.
 	if room<2:
 		var spot: Vector2 = g.venue.station()
 		live.hotel.position = Vector3(spot.x,0,spot.y-1.0)
@@ -110,9 +100,10 @@ func _shop_event(room: int, allow: bool) -> bool:
 			and live.kit.snapshot()==untouched and not live._snapshot().has("seen_drive"),
 			"viewing a ready tier quiets only this session, no spending or stored choice"):
 		return false
-	if not t.check(live.current==room and g.pages.mode=="shop" and live.kit.cash>=COST[FIRST_ROOM-2] and live.kit.affordable("motor")==allow \
-		and live.drive_gate().is_empty()==allow and live.kit.level("motor")==FIRST_OFFER-1,
-		"cold Resume, B and funded offer in room %d"%room):
+	if not t.check(live.current==room and g.pages.mode=="shop" and live.kit.price("motor")==COST[1]
+			and (live.kit.cash>=COST[1])==allow and live.kit.affordable("motor")==allow
+			and live.kit.level("motor")==4 and not live.kit.items.has("key102"),
+			"cold Resume shows the same Motor V price in room %d"%room):
 		return false
 	var receipt = g.pages.shop.find_child("Receipt",true,false)
 	if not allow and room < 2:
@@ -123,159 +114,159 @@ func _shop_event(room: int, allow: bool) -> bool:
 				and receipt.visible and receipt.text.contains("Big Sweep"), "paid hotel receipt %d: %s"%[room,receipt.text]):
 			return false
 	var before := live.kit.snapshot().duplicate(true)
-	if not allow:
-		if not await _choose(g.pages.shop,"Buy_motor") or not t.check(live.kit.snapshot()==before
-				and receipt.visible and receipt.text=="Opens at Winter 25%",
-				"locked Motor V answers without taking money in room %d: %s"%[room,receipt.text]):
-			return false
-	# Deliver a stale purchase intent directly to the live signal. A disabled
-	# button alone must not let the controller spend on a locked motor.
-	g.pages.shop.purchase.emit("motor")
+	if not await _choose(g.pages.shop,"Buy_motor"):
+		return false
 	if allow:
-		if not t.check(live.kit.level("motor")==FIRST_OFFER and live.kit.cash==before.cash-COST[FIRST_ROOM-2],
-				"Lobby controller charges first gated motor once"):
+		if not t.check(live.kit.level("motor")==5 and live.kit.cash==before.cash-COST[1]
+				and receipt.visible and receipt.text=="Motor V  −$3,900",
+				"the Lobby controller charges exactly once for Motor V before Winter"):
 			return false
-	else:
-		if not t.check(live.kit.snapshot()==before,"connected shop rejects locked motor in room %d"%room):
-			return false
+	elif not t.check(live.kit.snapshot()==before and receipt.visible
+			and receipt.text=="Need "+Paint.money(COST[1]-before.cash),
+			"the shortfall replaces the earlier receipt in room %d: %s"%[room,receipt.text]):
+		return false
+	# The live signal must recheck funds, even after a successful exact-price buy.
+	var after := live.kit.snapshot().duplicate(true)
+	g.pages.shop.purchase.emit("motor")
+	if not t.check(live.kit.snapshot()==after,"a stale request cannot overdraw the wallet in room %d"%room):
+		return false
 	await _tap(KEY_B)
 	if not t.check(g.pages.mode!="shop","shop closes"):
 		return false
 	g.queue_free()
 	await process_frame
 	await process_frame
-	return _open() and j.current==room and j.kit.level("motor")==int(before.levels.motor)+int(allow) \
-		and j.kit.cash==before.cash-(COST[FIRST_ROOM-2] if allow else 0)
-
-func _alternates(room: int, below: int) -> bool:
-	# Synthetic alternate histories in RAM ONLY. A real forward trip requires
-	# 100%, so no legal new run can isolate visited from the 25% predicate.
-	var grade := j.kit.level("motor")
-	var money := j.kit.cash
-	var visits := j.visited
-	j.visited |= 1 << (room+1)
-	var next_ok := j.drive_gate().is_empty() and j.kit.affordable("motor")
-	j.visited = visits
-	if not t.check(next_ok and _locked(room,below),"following floor independently waives the requirement"):
-		return false
-	if room<9:
-		j.visited |= 1 << 10
-		var end_ok := j.drive_gate().is_empty()
-		j.visited = visits
-		if not t.check(end_ok,"later visit without adjacent bit also waives requirement"):
-			return false
-	# Throw this instance away without checkpointing so the main run cannot
-	# accidentally use a key to pass a later threshold test.
-	if not j.earn("key%d"%(101 if room==9 else 100+room)) or not _locked(room,below):
-		return false
-	if not t.check(j.earn("key%d"%(99+room)) and j.drive_gate().is_empty() \
-			and j.kit.affordable("motor") and j.kit.level("motor")==grade and j.kit.cash==money and j.unseen_drive()==room+2,"matching key unlocks an offer only"):
-		return false
-	return _open() and _locked(room,below)
+	return _open() and j.current==room and j.kit.level("motor")==4+int(allow) and j.kit.cash==after.cash
 
 func _matrix() -> bool:
 	var plain := Journey.Kit.new()
 	plain.cash = 108+160+340+620+1750
-	if not t.check(plain.buy("vacuum") and plain.buy("motor") and plain.buy("motor") \
+	if not t.check(not plain.buy("motor") and plain.buy("vacuum") and plain.buy("motor") and plain.buy("motor") \
 			and plain.buy("motor") and plain.buy("motor") and plain.cash==0,
-			"unbound kit remains a commerce model"):
+			"the classic vacuum is required and every prior motor is paid"):
 		return false
-	if not _open() or not j.begin() or not j.drives_paced or not j.drive_gate().is_empty() or not _hotel():
+	if not _open() or not j.begin() or not _hotel():
 		return false
-	if not t.check(FIRST_OFFER==5,"first restriction is Motor V"):
-		return false
-	print("FIRST_PACED_DRIVE=",FIRST_OFFER)
 	for room in range(2,10):
-		if not t.check(await _threshold(room),"room %d offer"%room):
+		if not t.check(await _floor_offers(room),"room %d purchases and travel"%room):
 			return false
-	if not j.drive_gate().is_empty() or j.kit.price("motor")!=-1 or j.unseen_drive()!=0:
+	if not t.check(j.kit.level("motor")==11 and j.kit.price("motor")==-1 and j.unseen_drive()==0,
+			"XI is the final fitting"):
 		return false
 	var before := j.kit.snapshot().duplicate(true)
-	if not t.check(not j.buy("motor") and before==j.kit.snapshot(),"XI is max and cannot be double-billed"):
+	if not t.check(not j.buy("motor") and not j.kit.grant_free_upgrade("motor") and before==j.kit.snapshot(),
+			"XI cannot be replaced or double-billed"):
 		return false
 	return _legacy()
 
-# The voluntary service supplies III. Keep IV available on the first
-# 1,800-piece deposit, before a key or quarter clear.
+# The voluntary service supplies III. Keep IV available on the first sale.
 func _early(f: Field) -> bool:
 	var before := j.kit.cash
 	if not t.check(_paid(f,1800) and j.kit.cash==before+1800 and j.kit.count==0,"first 1,800-piece deposit pays $1,800"):
 		return false
 	var balance := j.kit.cash
 	j.kit.cash = COST[0]-1
-	t.check(j.unseen_drive()==0,"cannot afford IV yet")
+	if not _deny():
+		return false
 	j.kit.cash = COST[0]
 	t.check(j.unseen_drive()==4,"exact cash opens IV without spending")
 	j.kit.serviced = false
 	t.check(j.unseen_drive()==0,"free service wins over a paid fitting")
 	j.kit.serviced = true
 	j.kit.cash = balance
-	return t.check(j.drive_gate().is_empty() and j.kit.affordable("motor") and j.buy("motor") \
-			and j.kit.cash==before+50 and j.kit.level("motor")==4 and _locked(3,0),
-			"first deposit alone covers Motor IV with $50 left over, V awaits Winter")
+	return t.check(j.kit.price("motor")==COST[0] and j.kit.affordable("motor") and j.buy("motor")
+			and j.kit.cash==before+50 and j.kit.level("motor")==4 and j.kit.price("motor")==COST[1],
+			"first deposit alone covers Motor IV with $50 left over")
 
-func _threshold(room: int) -> bool:
+func _before_winter(f: Field) -> bool:
+	if not _early(f) or not _deny() or not j.checkpoint(f.snapshot()) or not await _shop_event(2,false):
+		return false
+	if not j.travel(1,f.snapshot()) or not await _shop_event(1,false) or not j.travel(0) \
+			or not await _shop_event(0,false) or not j.travel(2):
+		return false
+	var need: int = COST[1]-j.kit.cash
+	if not t.check(need>1 and _paid(f,j.removed()+need-1) and j.kit.cash==COST[1]-1 and _deny(),
+			"earn all but the last dollar of Motor V"):
+		return false
+	if not t.check(_lot(f,1) and j.kit.pending()==1 and _deny() and j.travel(0,f.snapshot()) and _open()
+			and j.kit.count==1 and _deny() and j.travel(2),"one unsold dollar stays unavailable across a cold Lobby visit"):
+		return false
+	if not t.check(j.tour.unload()==1 and j.kit.cash==COST[1] and j.unseen_drive()==5
+			and not j.can_travel(3) and not j.kit.items.has("key102"),"the sale alone makes V ready"):
+		return false
+	return j.travel(0,f.snapshot()) and await _shop_event(0,true) and j.travel(2) and j.kit.cash==0
+
+# Each remaining machine is affordable a full room before its former venue.
+# Try different and matching keys on an unsaved copy of the same checkpoint.
+func _next_machine(f: Field, tier: int) -> bool:
+	var price: int = COST[tier-4]
+	var start := j.kit.cash
+	var key := "key%d"%(tier+97)
+	if not t.check(j.kit.level("motor")==tier-1 and j.kit.price("motor")==price and j.kit.affordable("motor")
+			and not j.kit.items.has(key) and j.unseen_drive()==tier and j.checkpoint(f.snapshot()),
+			"Motor %d is ready before its former venue or key"%tier):
+		return false
+	var card := j.kit.preview_upgrade("motor")
+	var slots := j.kit.capacity()
+	if not t.check(j.earn("key101") and j.earn(key) and j.kit.capacity()==slots+2 and j.kit.cash==start
+			and j.kit.level("motor")==tier-1 and j.kit.preview_upgrade("motor")==card,
+			"neither key changes the fitting, price or wallet"):
+		return false
+	if not t.check(_open() and not j.kit.items.has(key) and not j.kit.items.has("key101")
+			and j.kit.preview_upgrade("motor")==card and j.kit.grant_free_upgrade("motor",card.step)
+			and j.kit.level("motor")==tier and j.kit.cash==start,
+			"a prize fits the same next machine for free without either key"):
+		return false
+	if not _open():
+		return false
+	j.kit.cash = price-1
+	if not _deny():
+		return false
+	j.kit.cash = start
+	var bought := false
+	match tier:
+		6: bought = j.tour.upgrade()
+		7: bought = j.hotel.buy("motor")
+		8: bought = j.kit.buy("motor")
+		_: bought = j.buy("motor")
+	return t.check(bought and j.kit.level("motor")==tier and j.kit.cash==start-price
+			and j.checkpoint(f.snapshot()) and _open() and j.kit.level("motor")==tier and j.kit.cash==start-price,
+			"the listed price is debited once and Motor %d survives reload"%tier)
+
+func _floor_offers(room: int) -> bool:
 	cursor = 0
 	var f := Field.new()
 	var goal: int = QUARTERS[room-2]
-	var price: int = COST[room-2]
 	if j.current!=room or not f.setup(j.tour.total(),j.tour.seed_value(),{},true,true):
 		return false
-	if room>=FIRST_ROOM and not _locked(room,0):
-		return false
-	if room==2 and not _early(f):
-		return false
-	if room<FIRST_ROOM:
-		if not _paid(f,f.total) or not _locked(3,0):
+	if room==2:
+		if not await _before_winter(f):
 			return false
-		if not j.travel(1,f.snapshot()) or not await _shop_event(1,false) or not j.travel(room):
+	elif room<=8:
+		if room==3:
+			var start := j.kit.cash
+			if not t.check(j.buy("shock") and j.kit.cash==start-150 and j.kit.level("shock")==1,
+					"independent Shockwave purchase"):
+				return false
+		if not _next_machine(f,room+3):
 			return false
-		return _next(f,room)
-	if not _paid(f,goal-1) or not _locked(room,goal-1) or not _deny():
-		return false
-	if room==FIRST_ROOM:
-		var start := j.kit.cash
-		if not t.check(j.buy("shock") and j.kit.cash==start-150 and j.kit.level("shock")==1 \
-				and _locked(room,goal-1),"independent Shockwave purchase"):
-			return false
-	if not j.checkpoint(f.snapshot()) or not _alternates(room,goal-1):
-		return false
-	if room==FIRST_ROOM and not await _shop_event(room,false):
-		return false
-	if not j.travel(0) or not _locked(room,goal-1) or not _deny():
-		return false
-	if room==FIRST_ROOM and not await _shop_event(0,false):
-		return false
-	if not j.travel(room) or not _locked(room,goal-1):
+	# The old quarter marks are still useful travel and save boundaries.
+	if not _paid(f,goal-1):
 		return false
 	var money := j.kit.cash
-	if not t.check(_lot(f,1) and j.drive_gate().is_empty() and j.kit.affordable("motor") and j.kit.count==1 and j.kit.cash==money \
-			and j.kit.level("motor")==room+1,"exactly 25% unsold, before sync, no free motor"):
+	var level := j.kit.level("motor")
+	var quote := j.kit.price("motor")
+	if not t.check(_lot(f,1) and j.removed()==goal and j.kit.count==1 and j.kit.cash==money
+			and j.kit.level("motor")==level and j.kit.price("motor")==quote and not j.can_leave(),
+			"quarter clear changes neither equipment nor price and leaves the exit closed"):
 		return false
-	if not j.travel(0,f.snapshot()) or not _open() or not j.drive_gate().is_empty() \
-			or j.kit.count!=1 or j.kit.cash!=money or not j.travel(room):
+	if not j.travel(0,f.snapshot()) or not _open() or j.kit.count!=1 or j.kit.cash!=money or not j.travel(room):
 		return false
-	if not t.check(j.removed()==goal and j.drive_gate().is_empty() and j.tour.unload()==1 \
-			and _paid(f,goal+1) and j.drive_gate().is_empty() and j.kit.cash==money+2 and j.unseen_drive()==room+2,
-			"threshold survives Lobby and cold reload, +1 still open"):
+	if not t.check(j.removed()==goal and j.tour.unload()==1 and _paid(f,goal+1)
+			and j.kit.cash==money+2 and j.kit.level("motor")==level and j.kit.price("motor")==quote,
+			"exact quarter, one past and cold travel keep the same quote and pay each piece once"):
 		return false
-	if not j.checkpoint(f.snapshot()):
-		return false
-	if room==FIRST_ROOM:
-		if not j.travel(0) or not await _shop_event(0,true) or not j.travel(room):
-			return false
-	elif not j.buy("motor"):
-		return false
-	if not t.check(j.kit.level("motor")==room+2 and j.kit.cash==money+2-price \
-			and j.checkpoint(f.snapshot()) and _open() and j.kit.level("motor")==room+2 \
-			and j.kit.cash==money+2-price,"listed price once, equipment and wallet persisted"):
-		return false
-	if room<9 and (not _locked(room+1,0) or not _deny()):
-		return false
-	print("OFFER motor=",room+2," threshold=",goal," price=",price," cash=",j.kit.cash)
-	if not _paid(f,f.total):
-		return false
-	return _next(f,room)
+	return _paid(f,f.total) and _next(f,room)
 
 func _next(f: Field, room: int) -> bool:
 	var data := f.snapshot()
@@ -287,40 +278,42 @@ func _next(f: Field, room: int) -> bool:
 	return j.travel(room+1,data)
 
 func _legacy() -> bool:
-	# Build a pre-policy outer record from this test's own data only.
-	if not j.restart(4900) or not _open() or not _hotel():
+	# Build both prior outer records from this test's own data only.
+	if j.restart(4900).is_empty() or not _open() or not _hotel():
 		return false
 	var f := Field.new()
 	cursor = 0
 	if not f.setup(j.tour.total(),j.tour.seed_value(),{},true,true) or not _early(f):
 		return false
-	if not t.check(_paid(f,18000) and _locked(FIRST_ROOM,18000 if FIRST_ROOM==2 else 0) \
-			and _deny() and j.checkpoint(f.snapshot()),"New Game resets eligibility despite previous visits"):
+	if not t.check(_paid(f,18000) and j.kit.affordable("motor") and j.checkpoint(f.snapshot()),
+			"New Game earns Motor V again without visiting Winter"):
 		return false
 	var state := j._snapshot()
 	var original := {}
 	for key in OLD_FIELDS:
 		original[key] = state[key]
-	if not t.check(state.get("drives_paced")==true and j.records.save(original) and _open() and not j.drives_paced \
-			and j.drive_gate().is_empty() and j.kit.level("motor")==FIRST_OFFER-1,"old unflagged sale policy"):
-		return false
 	var start := j.kit.cash
-	if not t.check(j.checkpoint(f.snapshot()) and _open() and j.drive_gate().is_empty() \
-			and not j.drives_paced and j.unseen_drive()==5 and j.buy("motor") and j.kit.cash==start-COST[FIRST_ROOM-2] \
-			and j.checkpoint(f.snapshot()) and _open() and not j.drives_paced \
-			and j.kit.level("motor")==FIRST_OFFER and j.drive_gate().is_empty(),
-			"legacy stays unrestricted across save, upgrade and reload"):
+	for flagged in [false,true]:
+		var prior := original.duplicate(true)
+		if flagged:
+			prior.drives_paced = true
+		if not t.check(j.records.save(prior) and _open() and j.kit.level("motor")==4 and j.kit.cash==start
+				and j.unseen_drive()==5 and j.kit.affordable("motor") and j.kit.price("motor")==3900,
+				"legacy record, old pacing flag present=%s, retains wallet and Motor IV"%flagged):
+			return false
+	if not t.check(j.checkpoint(f.snapshot()) and _open() and j.buy("motor") and j.kit.cash==start-3900
+			and j.checkpoint(f.snapshot()) and _open() and j.kit.level("motor")==5 and j.kit.cash==start-3900
+			and j.kit.affordable("motor"),"legacy purchase and next affordable offer survive cold reload"):
 		return false
-	var key_id := "key%d"%(99+FIRST_ROOM)
-	if not j.earn(key_id) or not j.checkpoint(f.snapshot()) or j.restart(4901).is_empty():
+	if not j.earn("key102") or not j.checkpoint(f.snapshot()) or j.restart(4901).is_empty():
 		return false
-	if not _open() or not j.kit.items.has(key_id) or not _hotel() or not j.drive_gate().is_empty():
+	if not _open() or not j.kit.items.has("key102") or not _hotel():
 		return false
 	cursor = 0
 	f = Field.new()
 	if not f.setup(j.tour.total(),j.tour.seed_value(),{},true,true) or not _paid(f,18000):
 		return false
-	if FIRST_OFFER==5 and not j.buy("motor"):
-		return false
-	return t.check(j.kit.level("motor")==FIRST_OFFER-1 and j.drive_gate().is_empty() and j.buy("motor") \
-			and _locked(FIRST_ROOM+1,0) and _deny(),"legacy restart uses fresh policy, inherited key waives one offer")
+	start = j.kit.cash
+	return t.check(j.kit.level("motor")==3 and j.buy("motor") and j.buy("motor") and j.buy("motor")
+			and j.kit.level("motor")==6 and j.kit.cash==start-1750-3900-8000 and not j.kit.items.has("key103")
+			and not j.can_leave(),"the inherited key skips no purchase and the next missing key blocks no sale")

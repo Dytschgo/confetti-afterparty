@@ -133,11 +133,30 @@ func _run() -> void:
 	await _shot("13_defeat", 3.0)
 	b.menu_action(&"retry")
 	b.skip_intro()
-	b._phase = 2
-	b.apply_test_damage_boss(5000.0)
+	b.apply_test_damage_boss(b.maximum_health)
+	if b.get_state().state != "victory":
+		push_error("Victory gallery did not defeat the Proprietor")
+		quit(1)
+		return
 	await _shot("14_felled", 1.4)
+	b._show_victory_menu()
 	b.hud().show_victory({"time_seconds":312.0, "damage_dealt":2200.0, "damage_by":{"blade":1034.0, "gun":288.0, "riposte":330.0, "annihilator":310.0, "prism_ricochet":148.0, "phantom_express":90.0}})
 	await _shot("15_victory", 2.2)
 	b.hud().show_victory({"time_seconds":1754.0, "tries":28, "half":true, "second_try":true, "damage_dealt":2200.0, "damage_by":{"blade":1910.0, "gun":290.0}}, true)
 	await _shot("16_victory_crown", 2.2)
+	b.hud().maxed_practice = true
+	var by := {"blade":4499.0, "gun":800.0, "riposte":701.0}
+	for id in BossScene.Build.ULTRAS:
+		by[id] = 500.0
+	b.hud().show_victory({"time_seconds":312.0, "damage_dealt":9000.0, "effective_dps":28.85, "damage_by":by})
+	await _shot("17_maxed_victory", 2.3)
+	var report := b.hud()._report
+	var used: Array[Rect2] = []
+	for id in by:
+		var box: Rect2 = report.painted_sources.get(id, Rect2())
+		if not box.has_area() or used.any(func(other: Rect2) -> bool: return other.intersects(box)) or box.end.y >= report.buttons.position.y:
+			push_error("Missing, overlapping or clipped practice damage source: " + id)
+			quit(1)
+			return
+		used.append(box)
 	quit()

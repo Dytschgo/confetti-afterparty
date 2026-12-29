@@ -6,7 +6,7 @@ const Stride = preload("res://game/campaign/stride.gd")
 const Trial = preload("res://game/campaign/upgrade_trials.gd")
 const Bags = preload("res://game/campaign/bag_ladder.gd")
 const Skills = preload("res://game/campaign/skill_registry.gd")
-const COLLECTION_FORMAT := 3
+const COLLECTION_FORMAT := 4
 const SERVICE_MOTOR := 3
 const DOLLAR := 1000000
 const RATE_VERSION := 2
@@ -28,11 +28,6 @@ const LIMIT := 9007199254740991
 const TRAIL := ["Lobby Vac","Twin Turbine","Crosswind","Vortex","Floor Harvester",
 	"Aurora Drive","Blast Bellows","Nautilus","Void Vacuum"]
 
-# The campaign supplies the live requirement. Studio previews and
-# standalone cost models have no route or entitlement to restore.
-var motor_offer := Callable()
-var motor_prize_offer := Callable()
-var bag_offer := Callable()
 var cash := 0
 # A live HUD counter only. Cash is already in the save, never re-award it.
 var foil_earned := 0
@@ -47,15 +42,19 @@ var split_tail := 0
 # to this run and cannot change without a restart that discards the bag.
 var split_tips := 0
 var levels := {}
-## Lines whose next tier is half paid, id to true. Collection only. levels holds
-## completed tiers, so everything that counts tiers keeps its meaning.
+## Only completed tiers go into levels. Pull VI–X use thirds instead of halves.
 var halves := {}
+var _pull_parts := 0
+# A purchased v2/v3 bag may be larger than today's tier. Keep this separate
+# from former_capacity, which belongs to the immutable classic route proof.
+var _old_bag := 0
 # Track the small fittings separately. The hotel pays them back once, even
 # if the player already installed Motor I. Legacy drives never paid for them.
 var motor_steps := 0
-# Only whole tiers can be prizes. Bit 0 is the vacuum, bits 1–3 are Motor I–III.
-# Saves predating this record retain their original service credit.
+# Bit 0 is the vacuum, bits 1–3 are Motor I–III. A separate bit per tune
+# prevents a gifted tune being refunded later alongside paid components.
 var _service_gifts := 0
+var _tune_gifts := 0
 var serviced := false
 var items := {}
 ## Help for the Proprietor fight, sold in the Works: {tonic: bool, second_try: bool}.
@@ -72,7 +71,8 @@ var stride := Stride.new()
 const DEMO := 40
 var demo := 0
 var demo_held := false
-# A split-format import must not take back a larger compressor or bag.
+# Preserve the original import terms, including compressor ratings above
+# today's working limit. The bag retains every paid slot.
 var former_power := 0
 var former_capacity := 0
 # Roomy Bag in the original hotel added 52 slots per level. Only those
@@ -128,21 +128,56 @@ func max_level(id: String) -> int:
 		return Skills.max_stage(id)
 	return costs().get(id,[]).size()
 
-## True while the first half of the next tier is fitted.
+## Number of purchases in the next named tier. A fitting already covered
+## by a retained stat is skipped, leaving one purchase for that tier.
+func part_count(id: String) -> int:
+	if not collection:
+		return 1
+	var count := Trial.parts(id,level(id))
+	return 1 if count == 2 and not half(id) and not _half_works(id) else count
+
+func part_index(id: String) -> int:
+	if id == "pull" and _pull_parts:
+		return _pull_parts
+	return int(half(id))
+
+func progress(id: String) -> float:
+	var part := part_index(id)
+	return level(id) + (float(part)/part_count(id) if part else 0.0)
+
+func _steps_to(id: String, tier: int) -> int:
+	if not collection:
+		return tier
+	var steps := Trial.TUNE_COST.size() if id == "motor" else 0
+	for i in tier:
+		steps += Trial.parts(id,i)
+	return steps
+
+## Absolute position on the retail track, including fittings covered by
+## gifts, hotel service and converted gear. Refunds use actual receipts.
+func step_index(id: String) -> int:
+	if collection and id == "motor" and not levels.motor:
+		var tune := next_tune()
+		return tune if tune >= 0 else Trial.TUNE_COST.size()
+	return _steps_to(id,level(id)) + part_index(id)
+
+func step_count(id: String) -> int:
+	return _steps_to(id,max_level(id))
+
 func half(id: String) -> bool:
-	return collection and halves.has(id) and Trial.splits(id,level(id))
+	return collection and halves.has(id) and Trial.parts(id,level(id)) == 2
 
 ## The next purchase is only the first half of a tier. A half that a retained
 ## classic stat would hide is not sold: that tier stays one purchase.
 func half_next(id: String) -> bool:
-	return not half(id) and _half_works(id)
+	return not half(id) and part_count(id) == 2
 
-func _half_works(id: String) -> bool:
-	if not collection or not Trial.splits(id,level(id)):
-		return false
+func _half_works(id: String, previous := false) -> bool:
 	match id:
+		"bag":
+			return Bags.base_slots(levels.bag,0,true) > _bag_floor()
 		"motor":
-			return Trial.at(Trial.BASE_PULL,levels.motor,true)>former_power
+			return Trial.at(Trial.OLD_BASE_PULL if previous else Trial.BASE_PULL,levels.motor,true)>former_power
 		"speed":
 			return _frequency_cadence(true) < float(_retained.get("cadence",1.0))-0.000001
 		"wide":
@@ -165,22 +200,20 @@ func next_tune() -> int:
 				return i
 	return -1
 
-## The price of the next purchase: half a tier on a split line, else a whole one.
+## The exact next purchase, including stock tunes and partial tiers.
 func price(id: String) -> int:
 	if collection and id not in Trial.EQUIPMENT:
 		return -1
 	if Skills.is_plugin(id):
 		return Skills.stage_cost(id, belt.skill_level(id))
-	if collection and id == "bag":
-		return Bags.price(level("bag"),former_capacity)
 	if id == "motor":
 		var tune := next_tune()
 		if tune >= 0:
 			return Trial.TUNE_COST[tune]
 	if level(id) >= max_level(id):
 		return -1
-	if half(id) or half_next(id):
-		return Trial.half_price(id,level(id),half(id))
+	if part_count(id) > 1:
+		return Trial.part_price(id,level(id),part_index(id))
 	return costs()[id][level(id)]
 
 func requires_vacuum(id: String) -> bool:
@@ -189,18 +222,8 @@ func requires_vacuum(id: String) -> bool:
 	return not levels.vacuum and id not in ["vacuum","walk","sprint","find"] and not (collection and id == "bag")
 
 func _available(id: String, waive_cost: bool) -> bool:
-	# A negative quote also rejects unknown IDs, max tiers and bag steps
-	# already covered by retained capacity. Only the balance check is waived.
 	var cost := price(id)
-	if cost < 0 or (not waive_cost and cost > cash) or requires_vacuum(id):
-		return false
-	if id=="bag" and bag_offer.is_valid() and not bag_offer.call().is_empty():
-		return false
-	if id=="motor":
-		# Prize cards fit a whole drive, so check the second stop too.
-		var offer := motor_prize_offer if waive_cost and motor_prize_offer.is_valid() else motor_offer
-		return not offer.is_valid() or offer.call().is_empty()
-	return true
+	return cost >= 0 and (waive_cost or cost <= cash) and not requires_vacuum(id)
 
 func affordable(id: String) -> bool:
 	return _available(id,false)
@@ -208,33 +231,74 @@ func affordable(id: String) -> bool:
 func eligible_free_upgrades() -> Array[String]:
 	var eligible: Array[String] = []
 	var candidates := Trial.EQUIPMENT if collection else SUPPLIES + ABILITIES
+	# Insert after equal prices to preserve the equipment order on ties.
 	for id: String in candidates:
-		if _available(id,true):
-			eligible.append(id)
+		var cost := price(id)
+		if cost < 0 or requires_vacuum(id):
+			continue
+		var index := 0
+		while index < eligible.size() and price(eligible[index]) <= cost:
+			index += 1
+		eligible.insert(index,id)
+		if eligible.size() > 3:
+			eligible.pop_back()
 	return eligible
 
-func _next_level(id: String) -> int:
-	var prior := level(id)
-	return Bags.next_level(prior,former_capacity) if collection and id == "bag" else prior+1
+## The step is the position before accepting the prize. A purchase while
+## the card is open invalidates it even if the named tier hasn't changed.
+func preview_upgrade(id: String) -> Dictionary:
+	if not _available(id,true):
+		return {}
+	var label: String = LABELS.get(id,id.capitalize())
+	var tier := level(id)+1
+	var part := part_index(id)+1
+	var parts := part_count(id)
+	var tune := next_tune()+1 if id=="motor" else 0
+	var title_text := "%s Tier %d" % [label,tier]
+	if tune:
+		title_text = "Motor tune %d/%d" % [tune,Trial.TUNE_COST.size()]
+	elif parts > 1:
+		title_text += " · Part %d/%d" % [part,parts]
+	return {"id":id,"label":label,"next_level":tier,"text":title_text,"step":step_index(id),
+		"part":part,"parts":parts,"tune":tune,"price":price(id)}
+
+## Use the live purchase path on a disposable kit for shop comparisons.
+## Even a locked item can show what it will do once the vacuum is owned.
+func preview_kit(id: String) -> RefCounted:
+	if price(id) < 0:
+		return self
+	var copy = get_script().new(collection)
+	copy.items = items.duplicate()
+	copy._power = _power
+	copy._bag = _bag
+	copy._money = _money
+	copy._speed = _speed
+	if not copy.restore(snapshot()):
+		return self
+	copy.belt.training = belt.training.duplicate()
+	if requires_vacuum(id):
+		copy.levels.vacuum = 1
+	return copy if copy._equip(id) else self
 
 func pick_random_free_upgrade(rng: RandomNumberGenerator = null) -> Dictionary:
 	var eligible := eligible_free_upgrades()
 	if eligible.is_empty():
 		return {}
 	var index := rng.randi_range(0,eligible.size()-1) if rng else randi_range(0,eligible.size()-1)
-	var id := eligible[index]
-	var label: String = LABELS[id]
-	var tier := _next_level(id)
-	return {"id":id,"label":label,"next_level":tier,"text":"%s Tier %d" % [label,tier]}
+	return preview_upgrade(eligible[index])
 
-## A prize is always a whole tier. A half already paid counts towards it.
-func grant_free_upgrade(id: String) -> bool:
-	if not _available(id,true) or not _equip(id,true):
+func grant_free_upgrade(id: String, expected_step := -1) -> bool:
+	if expected_step != -1 and step_index(id) != expected_step:
+		return false
+	var tune := next_tune() if id == "motor" else -1
+	if not _available(id,true) or not _equip(id):
 		return false
 	if not serviced:
 		if id=="vacuum":
 			_service_gifts |= 1
-		elif id=="motor" and levels.motor<=SERVICE_MOTOR:
+		elif tune >= 0:
+			_tune_gifts |= 1 << tune
+		elif id=="motor" and levels.motor<=SERVICE_MOTOR and not half(id):
 			_service_gifts |= 1 << levels.motor
 	return true
 
@@ -247,24 +311,35 @@ func buy(id: String) -> bool:
 	cash -= cost
 	return true
 
-func _equip(id: String, whole := false) -> bool:
+func _equip(id: String) -> bool:
 	if Skills.is_plugin(id):
 		return belt.set_skill_level(id, belt.skill_level(id) + 1)
-	if id=="motor" and not whole:
+	if id=="motor":
 		var tune := next_tune()
 		if tune>=0:
 			motor_steps = tune+1
 			return true
 	var prior := level(id)
-	var parts := halves.duplicate()
-	if half_next(id) and not whole:
+	var prior_part := part_index(id)
+	var parts := part_count(id)
+	if parts == 3 and prior_part < 2:
+		_pull_parts += 1
+		return true
+	if parts == 2 and not prior_part:
 		halves[id] = true
 	else:
-		levels[id] = _next_level(id)
+		levels[id] = prior+1
 		halves.erase(id)
+		if id == "pull":
+			_pull_parts = 0
 	if not _configure():
 		levels[id] = prior
-		halves = parts
+		if parts == 3:
+			_pull_parts = prior_part
+		elif prior_part:
+			halves[id] = true
+		else:
+			halves.erase(id)
 		_configure()
 		return false
 	return true
@@ -279,7 +354,7 @@ func service_refund() -> int:
 		return 0
 	var refund: int = costs().vacuum[0] if levels.vacuum and not (_service_gifts & 1) else 0
 	for i in motor_steps:
-		if Trial.TUNE_PULL[i] > former_power:
+		if Trial.TUNE_PULL[i] > former_power and not (_tune_gifts & (1 << i)):
 			refund += Trial.TUNE_COST[i]
 	for i in mini(SERVICE_MOTOR, levels.motor):
 		if not (_service_gifts & (1 << (i+1))):
@@ -292,6 +367,7 @@ func claim_service(cleared: bool) -> bool:
 	cash += service_refund()
 	motor_steps = 0
 	_service_gifts = 0
+	_tune_gifts = 0
 	levels.vacuum = 1
 	levels.motor = maxi(SERVICE_MOTOR,levels.motor)
 	serviced = true
@@ -320,9 +396,12 @@ func machine() -> int:
 func title() -> String:
 	return TRAIL[machine()] if levels.vacuum else "By hand"
 
+func _bag_floor() -> int:
+	return maxi(former_capacity, _old_bag)
+
 func base_slots() -> int:
 	if collection:
-		return Bags.base_slots(level("bag"),former_capacity)
+		return Bags.base_slots(level("bag"),_bag_floor(),half("bag"))
 	var base: int = STORAGE[levels.motor] if levels.vacuum else 18
 	var pack := base + base*int(levels.bag)/4
 	if hotel_tiers and levels.motor == 0:
@@ -364,11 +443,16 @@ func direct_bonus() -> float:
 	return snappedf(_stat(Trial.REACH_M,"reach"),0.01) if collection and levels.vacuum else 0.0
 
 func pull_percent() -> int:
+	if _pull_parts:
+		var base: int = Trial.PULL_PERCENT[levels.pull]
+		return base + (int(Trial.PULL_PERCENT[levels.pull+1])-base)*_pull_parts/3
 	return int(_stat(Trial.PULL_PERCENT,"pull")) if collection else 100
 
 func _scaled_pull() -> int:
 	var base: int = Trial.TUNE_PULL[motor_steps-1] if motor_steps and not levels.motor else int(_stat(Trial.BASE_PULL,"motor"))
-	return maxi(former_power,base) * pull_percent()
+	# The original compressor stays in the import proof. Apply the Collection
+	# ceiling before Pull Power, perks, chains and temporary abilities.
+	return mini(maxi(former_power,base),Trial.BASE_PULL[-1]) * pull_percent()
 
 # Productive pulses alternate two integer sizes. Apply the permanent perk
 # to each size before weighting, just as power() does on the floor.
@@ -454,7 +538,12 @@ func cadence() -> float:
 	if not levels.vacuum and not trying():
 		return HAND_SECONDS
 	if collection:
-		return minf(float(_retained.get("cadence",1.0)),_frequency_cadence(half("speed")))
+		var fitted := _frequency_cadence(half("speed"))
+		if _retained.is_empty():
+			return fitted
+		# A faster classic interval already credits every Fast Motor tier.
+		var fastest: float = Trial.BASE_CADENCE_SECONDS*100.0/Trial.FREQUENCY_PERCENT[-1]
+		return clampf(_retained.cadence,fastest,fitted)
 	return maxf(0.060,0.19/(1.0+0.34*levels.speed+0.10*levels.motor))
 
 func unload_seconds() -> float:
@@ -491,7 +580,7 @@ func step(delta: float, moving: bool, shift: bool) -> float:
 # Origin still matters for the optional ship, never for new paper prices.
 func _base_cents() -> int:
 	if collection:
-		return maxi(int(_retained.get("cents",100)),Trial.TIP_CENTS[levels.tips])
+		return maxi(int(_retained.get("cents",100)),int(_stat(Trial.TIP_CENTS,"tips")))
 	return (1 + int(levels.tips))*100
 
 # The shift mirror stores only guaranteed whole dollars per hotel piece.
@@ -499,8 +588,13 @@ func _base_cents() -> int:
 func piece_value() -> int:
 	return _base_cents()/100
 
+## Exact sale value in millionths of a dollar. With the legacy +50% perk
+## and half a Tip Jar tier, one piece can pay a fraction of a cent.
+func sale_units(pieces := 1) -> int:
+	return pieces*_base_cents()*_money*(DOLLAR/10000)
+
 func cents_per_piece() -> int:
-	return _base_cents()*_money/100
+	return sale_units()/(DOLLAR/100)
 
 func hotel_value(_room: int) -> int:
 	return piece_value()
@@ -536,7 +630,7 @@ func _amount() -> int:
 	# A split save's tail already left the bag before this campaign existed.
 	# Finish that fractional sale at its original rate once, with freight.
 	var tail := split_tail*(10+split_tips)*_money if freight() else 0
-	return carry + (count*_base_cents()+owed_cents)*_money*(DOLLAR/10000) + tail
+	return carry + sale_units(count) + owed_cents*_money*(DOLLAR/10000) + tail
 
 func saved_pending(data: Dictionary) -> int:
 	if data.has("rate_version"):
@@ -569,7 +663,7 @@ func unload() -> int:
 
 ## Pieces sold without passing the bag, at the price of any other sale.
 func sell_direct(pieces: int) -> int:
-	var due := carry + pieces*_base_cents()*_money*(DOLLAR/10000)
+	var due := carry + sale_units(pieces)
 	carry = due%DOLLAR
 	cash += due/DOLLAR
 	return due/DOLLAR
@@ -589,6 +683,12 @@ func snapshot() -> Dictionary:
 		state.motor_steps = motor_steps
 		state.retained = _retained.duplicate()
 		state.pull_remainder = _pull_remainder
+		if _pull_parts:
+			state.pull_parts = _pull_parts
+		if _tune_gifts:
+			state.tune_gifts = _tune_gifts
+		if _old_bag > Bags.base_slots(levels.bag,former_capacity,half("bag")):
+			state.old_bag = _old_bag
 		var parts := {}
 		for id: String in halves:
 			if half(id):
@@ -603,10 +703,13 @@ func restore(data: Variant) -> bool:
 	if not data is Dictionary or not data.get("levels") is Dictionary:
 		return false
 	var old_kit: bool = collection and data.get("collection")==2
+	var previous: bool = collection and data.get("collection") != COLLECTION_FORMAT
+	if (not collection or previous) and (data.has("old_bag") or data.has("pull_parts") or data.has("tune_gifts")):
+		return false
 	if data.levels.size() != costs().size()-int(old_kit):
 		return false
 	if collection:
-		if (not old_kit and data.get("collection") != COLLECTION_FORMAT) or data.get("rate_version") != RATE_VERSION:
+		if not integer(data.get("collection"),COLLECTION_FORMAT) or data.collection < 2 or data.get("rate_version") != RATE_VERSION:
 			return false
 		if old_kit and (data.has("motor_steps") or data.levels.has("luck")):
 			return false
@@ -649,9 +752,13 @@ func restore(data: Variant) -> bool:
 	if not parts is Dictionary:
 		return false
 	for id in parts:
-		if not id is String or not parts[id] is bool or not parts[id] or not Trial.splits(id,level(id)):
+		if not id is String or not parts[id] is bool or not parts[id] or Trial.parts(id,level(id),previous) != 2:
 			return false
 	halves = parts.duplicate()
+	if data.has("pull_parts"):
+		if not integer(data.pull_parts,2) or not data.pull_parts or Trial.parts("pull",levels.pull) != 3:
+			return false
+		_pull_parts = int(data.pull_parts)
 	for id in levels:
 		if levels[id] and requires_vacuum(id):
 			return false
@@ -662,8 +769,18 @@ func restore(data: Variant) -> bool:
 	if not integer(data.get("hotel_tiers",0),mini(3,levels.bag)):
 		return false
 	hotel_tiers = int(data.get("hotel_tiers",0))
-	if collection and (hotel_tiers or level("bag") < Bags.credited_level(former_capacity)):
+	if collection and (hotel_tiers or level("bag") < Bags.credited_level(former_capacity,previous)):
 		return false
+	if previous:
+		# Check held paper against the exact original capacity before crediting
+		# any rungs from the new table. All other bag sizes are unchanged.
+		_old_bag = Bags.OLD_SLOTS.get(levels.bag,0)
+	elif data.has("old_bag"):
+		if not integer(data.old_bag) or int(data.old_bag) not in Bags.OLD_SLOTS.values():
+			return false
+		_old_bag = int(data.old_bag)
+		if levels.bag != Bags.credited_level(_old_bag) or _old_bag <= Bags.base_slots(levels.bag,former_capacity,half("bag")):
+			return false
 	if not integer(data.get("split_tail",0),999):
 		return false
 	split_tail = int(data.get("split_tail",0))
@@ -698,12 +815,22 @@ func restore(data: Variant) -> bool:
 	if not integer(data.get("service_gifts",0),(1 << covered)-1):
 		return false
 	_service_gifts = int(data.get("service_gifts",0))
+	if not integer(data.get("tune_gifts",0),(1 << motor_steps)-1):
+		return false
+	_tune_gifts = int(data.get("tune_gifts",0))
+	for i in motor_steps:
+		if (_tune_gifts & (1 << i)) and Trial.TUNE_PULL[i] <= former_power:
+			return false
 	var r = data.get("former_radius")
 	if not (r is float or r is int) or not is_finite(r) or r < 0.0 or r > 10.0:
 		return false
 	former_radius = float(r)
 	for id: String in halves:
-		if not _half_works(id):
+		# A valid paid drive head can now lie under a classic compressor.
+		# Keep the head on later reads even when the new midpoint is lower.
+		if _half_works(id,previous):
+			continue
+		if previous or id != "motor" or not _half_works(id,true) or Trial.BASE_PULL[levels.motor+1] <= former_power:
 			return false
 	if carry >= DOLLAR or hotel_count > 1900 or hotel_count > count or hotel_due > hotel_count*6 \
 			or hotel_due < hotel_count or former_capacity > 120000000 or former_power > 1000000 \
@@ -715,8 +842,18 @@ func restore(data: Variant) -> bool:
 		return false
 	if not data.has("stride"):
 		stride.reset() # Old saves never recorded fatigue.
-		return true
-	return stride.restore(data.stride)
+	elif not stride.restore(data.stride):
+		return false
+	if previous:
+		levels.bag = maxi(levels.bag,Bags.credited_level(_bag_floor()))
+		if halves.has("pull") and Trial.parts("pull",levels.pull) == 3:
+			halves.erase("pull")
+			_pull_parts = 2
+		if half("motor") and Trial.BASE_PULL[levels.motor+1] <= former_power:
+			# The fitted head already supplies the entire new tier.
+			halves.erase("motor")
+			levels.motor += 1
+	return true
 
 # Immutable conversion terms mirrored with the imported route entitlement.
 # Record fractional timers as integer microseconds across JSON round trips.

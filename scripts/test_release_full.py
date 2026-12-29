@@ -152,16 +152,21 @@ class FullBeta(unittest.TestCase):
         digest = hashlib.sha256(b"stub").hexdigest().upper()
         all_cases = dict(ordinary=len(self.catalog) - 5, long=sorted(checks.LONG))
 
-        def verify(data, exhaustive=False, **extra):
+        def verify(data, exhaustive=False, launcher=release.PRACTICE_CMD, **extra):
             info = dict(version=self.version, commit="a" * 40, revision="revision", tested=True, sha256=digest,
                         coverage=data, **extra)
             with zipfile.ZipFile(self.pack, "w") as z:
                 z.writestr("ConfettiAfterparty/ConfettiAfterparty.exe", b"stub")
                 z.writestr("ConfettiAfterparty/build.json", json.dumps(info))
+                if launcher is not None:
+                    z.writestr(release.PRACTICE_FILE, launcher)
             return release.tested_zip(self.pack, self.version, "parent", exhaustive=exhaustive)
 
         self.planner.return_value = self.selection(self.labels[::-1])
         self.assertEqual(verify(coverage), ("a" * 40, digest))
+        for launcher in (None, b"ConfettiAfterparty.exe\r\n", release.PRACTICE_CMD + b"echo changed\r\n"):
+            with self.subTest(launcher=launcher), self.assertRaisesRegex(SystemExit, "unexpected zip contents"):
+                verify(coverage, launcher=launcher)
         for data in (all_cases, dict(coverage, suite="all"), dict(coverage, ordinary=0),
                      dict(coverage, long=sorted(checks.LONG)),
                      dict(coverage, membership_sha256="stale"), dict(coverage, selected_count=float(len(self.labels))),

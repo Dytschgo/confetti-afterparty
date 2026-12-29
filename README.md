@@ -4,14 +4,14 @@ The party's over. Pick up confetti by hand in the Hotel Lobby, earn enough for a
 
 ## Play on Windows
 
-**[Download Confetti Afterparty 0.10.0-beta.17 for Windows (ZIP)](https://github.com/Dytschgo/confetti-afterparty/releases/download/v0.10.0-beta.17/ConfettiAfterparty-0.10.0-beta.17-windows.zip)**
+**[Download Confetti Afterparty 0.10.0-beta.18 for Windows (ZIP)](https://github.com/Dytschgo/confetti-afterparty/releases/download/v0.10.0-beta.18/ConfettiAfterparty-0.10.0-beta.18-windows.zip)**
 
-[What's new](docs/beta-17.md) · [GitHub prerelease](https://github.com/Dytschgo/confetti-afterparty/releases/tag/v0.10.0-beta.17) · [All releases](https://github.com/Dytschgo/confetti-afterparty/releases)
+[What's new](docs/beta-18.md) · [GitHub prerelease](https://github.com/Dytschgo/confetti-afterparty/releases/tag/v0.10.0-beta.18) · [All releases](https://github.com/Dytschgo/confetti-afterparty/releases)
 
-If the prerelease isn't up yet, check **All releases** for the latest available build.
+Extract the whole ZIP to a fresh folder. Inside `ConfettiAfterparty`, choose how to play.
 
-1. Extract the whole ZIP. Open the `ConfettiAfterparty` folder and run `ConfettiAfterparty.exe`.
-2. Choose **New game** for your first shift or **Continue** to pick up your save.
+- **Campaign** — Run `ConfettiAfterparty.exe`. Choose **New game** for your first shift or **Continue** to pick up your save.
+- **Boss practice** — Double-click `Play-Proprietor-Maxed.cmd` beside the game. Go straight to the [Proprietor](#the-proprietor) with all six Ultras and six passives maxed, a charged meter, full ammo, six tonics and a revive. Practice never opens your campaign save. Press **Esc** to restart or quit.
 
 Use 64-bit Windows 10 or 11 with a Vulkan-capable graphics card. The executable is unsigned, so Windows may show a warning. If the game runs slowly, try **Settings → Picture → Low graphics**. **Reduce motion** is on the same page.
 
@@ -21,11 +21,13 @@ Close the game and extract the new version into a fresh folder. Your campaign li
 
 Choose **Continue** to load your existing Collection save. The game converts older skill purchases to [the new skill tree](docs/progression-economy.md#skill-points) and keeps compatible slot assignments. Check your slots in Supplies. **New game** starts over with fresh rooms, cash and equipment. **Keep my collectibles** carries your finds into the new run. **Erase everything** starts without them.
 
+**Beta.18** has **193 purchases** across the same 11 rooms and 103 equipment tiers, up from 171 purchases. Every part improves your gear immediately. Existing Collection saves keep their purchases and bag capacity. The new Motor and Pull Power values apply to those saves too, lowering maximum sustained suction from about 2.87 million to 1.85 million pieces per second before bonuses.
+
 ## Your first shift
 
 Move with **WASD**, look down and hold the **left mouse button** over nearby paper. Clean around the bell cart before buying a vacuum and the hotel lends you one for 40 pieces. It sells those pieces as you sweep. Once the loan ends, keep picking up paper by hand.
 
-Follow the arrow to the cleanup station when your bag fills. Press **E** and stay until the sale finishes. With $108, press **B** and buy the **Lobby Vac** under **Upgrades**. Check the Motor row for the next fitting and how much of the floor you need to clean.
+Follow the arrow to the cleanup station when your bag fills. Press **E** and stay until the sale finishes. With $108, press **B** and buy the **Lobby Vac** under **Upgrades**. The Motor row shows your next fitting and its price. In beta.18 you can buy each fitting as soon as you can pay for it, in any room.
 
 ### Spend your first two skill points
 
@@ -35,7 +37,7 @@ Press **B** and choose **Skill tree**. On a fresh save, spend 1 SP on **Find** a
 - Use **Q**, **C** and **X** to cast your equipped skills. Drag a skill onto a slot to move it, or select a slot to change it.
 - Raise two neighbouring skills to level 3 to unlock the passive between them. All unlocked passives work automatically while cleaning. Unlock all six to turn Find into **Afterglow**, which also sweeps nearby paper.
 
-Each room clear earns 2 SP, with 4 extra for Aurora Grand Finale. Starting in Sunrise Ballroom, you also earn 2 SP at 25%, 50% and 75% clean. Your first win in each minigame earns 3 SP and each complete collection earns 2 SP. The [progression guide](docs/progression-economy.md) lists the skill pairs and Motor requirements.
+Each room clear earns 2 SP, with 4 extra for Aurora Grand Finale. Starting in Sunrise Ballroom, you also earn 2 SP at 25%, 50% and 75% clean. Your first win in each minigame earns 3 SP and each complete collection earns 2 SP. The [progression guide](docs/progression-economy.md) lists the skill pairs, Motor prices and shopping routes.
 
 ## Beyond the Lobby
 
@@ -69,7 +71,7 @@ At the **Before the Fight** counter, press **E** for supplies or **B** to change
 | F, E | Drink a Sun Tonic with F. Press E to riposte when the core opens. |
 | C, X | Cycle Ultras with C. Land hits to charge, then cast with X. |
 
-Press **Esc** and choose **Prepare next attempt** to change your kit. **Resume** keeps the current attempt intact. **Restart fight** uses the new kit. The [encounter guide](docs/proprietor-fight.md) explains the clock, bells and attack cues. After a win, look for the Proprietor's Crown above Lost & Found in the Lobby.
+In the campaign, press **Esc** and choose **Prepare next attempt** to change your kit. **Resume** keeps the current attempt intact. **Restart fight** uses the new kit. The [encounter guide](docs/proprietor-fight.md) explains the clock, bells and attack cues. After a campaign win, look for the Proprietor's Crown above Lost & Found in the Lobby.
 
 [Report a bug or suggest a change](https://github.com/Dytschgo/confetti-afterparty/issues/new). Include the version, room, what you tried and what happened. A screenshot helps.
 

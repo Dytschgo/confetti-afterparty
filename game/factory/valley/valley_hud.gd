@@ -267,6 +267,7 @@ func menu(value: bool) -> void:
 	paused = value
 	panel.visible = not value and not cinematic
 	if value:
+		clear_passives()
 		menus.open_works_pause("Confetti Works", journey)
 	else:
 		menus.close_menu()
@@ -293,7 +294,22 @@ func _menu_action(id: String, value: Variant) -> void:
 
 
 func bind_belt(model: Belt) -> void:
+	if _strip.belt:
+		_strip.clear_passives()
+		_strip.belt = model
+		_strip._refresh()
+		return
 	_strip.setup(panel, model)
+	arrow.plates.append(_strip.cues)
+
+
+func notify_passive(id: String, quiet := false) -> void:
+	if not paused and not cinematic and not _shop_panel:
+		_strip.notify_passive(id, quiet or calm)
+
+
+func clear_passives() -> void:
+	_strip.clear_passives()
 
 
 func refresh_belt(mounted: bool) -> void:
@@ -302,6 +318,7 @@ func refresh_belt(mounted: bool) -> void:
 
 
 func open_shop(game, journey: Journey, focus_id: String, fight_kit := false) -> void:
+	clear_passives()
 	close_shop()
 	if journey:
 		build_supplies(game)
@@ -325,6 +342,7 @@ func open_shop(game, journey: Journey, focus_id: String, fight_kit := false) -> 
 
 ## Two offers side by side. `help` holds what the player already has.
 func open_help(cash: int, prices: Dictionary, help: Dictionary, trouble := "") -> void:
+	clear_passives()
 	close_shop()
 	_shop_panel = _shaded()
 	_shop_panel.name = "FightHelp"

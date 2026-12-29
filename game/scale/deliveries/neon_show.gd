@@ -456,7 +456,7 @@ func _watch(delta: float) -> void:
 		_pay(part)
 
 func _tip() -> int:
-	return TIP[figure]*host.journey.kit.cents_per_piece()/100 if host.journey else TIP[figure]/1000
+	return host.journey.kit.sale_units(TIP[figure])/host.journey.kit.DOLLAR if host.journey else TIP[figure]/1000
 
 static func _money(amount: int) -> String:
 	var words := ThemeKit.short_count(amount)

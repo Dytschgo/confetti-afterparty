@@ -8,6 +8,37 @@ const Tour = preload("res://game/scale/tour.gd")
 const Marks = preload("res://game/campaign/milestones.gd")
 const Offer = preload("res://game/campaign/find_offer.gd")
 const Scan = preload("res://game/campaign/paper_scan.gd")
+# The approved retail schedule from power193.json, independent of the live price code.
+const PAYMENTS := {
+	"vacuum": [108],
+	"motor": [20,25,30,35,50,160,340,620,51750,63250,213750,261250,2340000,2860000,4950000,6050000,
+		9450000,11550000,41850000,51150000,63900000,78100000,83250000,101750000],
+	"bag": [30,120,650,3000,18000,33750,41250,63000,77000,117000,143000,180000,220000,675000,825000,
+		2250000,2750000,6750000,8250000,27000000,33000000,54000000,66000000],
+	"pull": [80,7200,10800,36000,54000,340000,510000,960000,1440000,2400000,2640000,2960000,5100000,
+		5610000,6290000,8100000,8910000,9990000,12600000,13860000,15540000,19800000,21780000,24420000],
+	"speed": [95,8000,12000,72000,108000,280000,420000,760000,1140000,2720000,4080000,6000000,9000000,
+		9600000,14400000,14800000,22200000,23200000,34800000],
+	"wide": [85,6000,9000,60000,90000,240000,360000,680000,1020000,2320000,3480000,5200000,7800000,
+		8200000,12300000,12800000,19200000,20000000,30000000],
+	"reach": [100,10000,15000,64000,96000,260000,390000,720000,1080000,2520000,3780000,5600000,8400000,
+		8800000,13200000,13600000,20400000,21200000,31800000],
+	"walk": [45,76,114,44000,66000,220000,330000,600000,900000,2400000,3600000,9600000,14400000,26000000,
+		39000000],
+	"sprint": [65,104,156,54000,81000,248000,372000,640000,960000,2600000,3900000,10400000,15600000,
+		24800000,37200000],
+	"empty": [65,11600,17400,96000,144000,580000,870000,5000000,7500000,22000000,33000000],
+	"tips": [120,12000,90000,110000,270000,330000,405000,495000,1080000,1320000,2160000,2640000,3600000,
+		4400000,5850000,7150000,8550000,10450000],
+	"luck": [35,450,65000,1000000,10000000],
+}
+const SLOTS := [18,100,500,5000,25000,120000,235000,350000,575000,800000,900000,1000000,1750000,
+		2500000,3750000,5000000,7500000,10000000,15000000,20000000,35000000,50000000,75000000,100000000]
+const CENTS := [100,110,120,125,130,135,140,145,150,155,160,165,170,175,180,185,190,195,200]
+const PULL := [100,108,112,117,123,130,138,147,161,176,184,192,200,208,216,225,235,245,255,266,277,289,
+		309,329,350]
+const MOTOR := [6,8,10,13,16,20,36,145,780,1115,1450,2725,4000,5800,7600,8700,9800,11500,13200,18600,
+		24000,31000,38000,46000,54000]
 var t := Fixture.new("collection-effects")
 
 
@@ -21,7 +52,7 @@ func _initialize() -> void:
 func _run() -> void:
 	_prices_and_effects()
 	_previous_casts()
-	_halves()
+	_payments()
 	_cleanup()
 	_dose_and_timing()
 	_interleaved()
@@ -40,14 +71,16 @@ func _same(actual: float, expected: float, note: String) -> void:
 func _buy(k: Kit, id: String, rank: int) -> bool:
 	var cost: int = Trial.COSTS[id][rank - 1]
 	var before := k.cash
-	var quote := k.price(id)
-	var bought := true
-	# A split tier takes two purchases for the same money.
-	if k.half_next(id):
-		bought = k.buy(id) and k.half(id) and k.level(id) == rank - 1
-		quote += k.price(id)
-	bought = k.buy(id) and bought
-	return t.check(quote == cost and bought and k.cash == before - cost and k.level(id) == rank,
+	var quote := 0
+	var parts := Trial.parts(id,rank-1)
+	for index in parts:
+		var price := k.price(id)
+		if not t.check(k.level(id)==rank-1 and k.part_count(id)==parts and k.part_index(id)==index
+				and price==Trial.part_price(id,rank-1,index) and k.buy(id),
+				"%s %d part %d of %d" % [id,rank,index+1,parts]):
+			return false
+		quote += price
+	return t.check(quote == cost and k.cash == before - cost and k.level(id) == rank and k.part_index(id)==0,
 			"%s %d expected quote/debit $%d each, got $%d/$%d and rank %d"
 			% [id, rank, cost, quote, before - k.cash, k.level(id)])
 
@@ -130,9 +163,8 @@ func _prices_and_effects() -> void:
 			var before := k.capacity()
 			if not _buy(k, id, rank):
 				return
-			if id in Trial.EQUIPMENT:
-				paid += cost
-				purchases += 1
+			paid += cost
+			purchases += Trial.parts(id,rank-1)
 			if id != "bag":
 				_same(k.capacity(), before, "%s %d unchanged capacity" % [id, rank])
 			var note := "%s %d " % [id, rank]
@@ -182,62 +214,84 @@ func _prices_and_effects() -> void:
 		k.cash = 1000000000
 		_same(k.price(id), -1, id + " exhausted quote")
 		_declined(k, id, id + " above max")
-	_same(purchases, 108, "equipment tiers and five stock Motor steps")
-	_same(paid, 1187641968, "equipment gross dollars without skills, service or special fittings")
+	_same(purchases, 193, "equipment payments including five stock Motor steps")
+	_same(paid, 1546058778, "equipment gross dollars without skills, service or special fittings")
 
 
 ## What each split line gives, bigger is better.
 func _worth(k: Kit) -> Dictionary:
 	return {"pull":float(k.mean_power_hundredths()),"speed":1.0/k.cadence(),"wide":k.radius(),"reach":k.direct_bonus(),
-		"walk":k.walk_mps(),"sprint":k.sprint_mps()-k.walk_mps(),"empty":-k.unload_seconds()}
+		"walk":k.walk_mps(),"sprint":k.sprint_mps()-k.walk_mps(),"empty":-k.unload_seconds(),
+		"bag":k.capacity(),"tips":k.cents_per_piece()}
 
 
-func _halves() -> void:
+func _payments() -> void:
 	var buys := 0
 	var spent := 0
-	for id: String in Trial.COSTS:
+	t.check(Trial.EQUIPMENT == PAYMENTS.keys(), "cash equipment order")
+	for id: String in PAYMENTS:
 		var k := _funded(id != "vacuum")
-		k.cash = 1000000000
+		var prices: Array = PAYMENTS[id]
+		t.check(k.step_count(id)==prices.size(),id+" counts each payment")
 		var last := 0
-		while k.price(id) >= 0:
+		for step in prices.size():
 			var rank := k.level(id)
-			var cost := k.price(id)
-			var before := _worth(k)
-			var second := k.half(id)
-			if not t.check(cost > last and k.buy(id), "%s %d next purchase costs more: $%d after $%d" % [id, rank, cost, last]):
+			var index := k.part_index(id)
+			var parts := k.part_count(id)
+			var tune := id=="motor" and step<5
+			var cost: int = prices[step]
+			var note := "%s step %d" % [id,step+1]
+			if not t.check(cost>last and k.step_index(id)==step and k.price(id)==cost
+					and k.half(id)==(parts==2 and index==1) and k.half_next(id)==(parts==2 and index==0),
+					note+" costs $%d and quotes the next part" % cost):
 				return
 			last = cost
-			if id in Trial.EQUIPMENT:
-				buys += 1
-				spent += cost
+			k.cash = cost-1
+			_declined(k,id,note+" one dollar short")
+			k.cash += 1
+			var before := _worth(k)
+			var original := k.snapshot()
+			var card := k.preview_upgrade(id)
+			var preview: Kit = k.preview_kit(id)
+			if not t.check(card.get("id")==id and card.get("step")==step and card.get("price")==cost
+					and preview!=k and preview.step_index(id)==step+1 and k.snapshot()==original,
+					note+" both previews leave the source alone"):
+				return
+			var prize := _reopen(k,note+" before gift")
+			if not t.check(k.buy(id) and k.cash==0 and k.step_index(id)==step+1
+					and prize.grant_free_upgrade(id,card.step) and prize.cash==cost and prize.step_index(id)==step+1,
+					note+" the price buys exactly one step and a gift waives only that price"):
+				return
+			var finished := not tune and index+1==parts
+			var next_index := 0 if finished or tune else index+1
+			t.check(k.level(id)==rank+int(finished) and k.part_index(id)==next_index
+					and k.half(id)==(parts==2 and next_index==1),note+" counts only complete tiers")
+			_same(k.progress(id),rank+int(finished)+float(next_index)/parts,note+" fractional progress")
 			var after := _worth(k)
-			if id in Trial.SPLIT:
+			if after.has(id) or id=="motor":
 				for stat: String in after:
-					if stat == id:
-						t.check(after[stat] > before[stat] + 0.0001, "%s after tier %d improves at once" % [id, rank])
+					if stat == ("pull" if id=="motor" else id):
+						t.check(after[stat] > before[stat] + 0.0001, note+" improves immediately")
 					else:
-						_same(after[stat], before[stat], "%s leaves %s alone" % [id, stat])
-				t.check(k.half(id) == (rank > 0 and not second) and k.level(id) == rank + int(not k.half(id)),
-						"%s %d counts completed tiers" % [id, rank])
-			elif id=="motor":
-				t.check(after.pull>before.pull,"each motor fitting increases pull immediately")
-				t.check(k.half(id)==(rank>=3 and not second),"half drives from IV onward")
-			else:
-				t.check(not k.half(id) and k.level(id) == rank + 1, "%s sells whole tiers" % id)
-			var copy := _reopen(k, "%s %d half %s" % [id, rank, k.half(id)])
-			t.check(copy.price(id) == k.price(id) and copy.half(id) == k.half(id) and _worth(copy) == _worth(k),
-					"%s %d reloads price, half and effect" % [id, rank])
-	_same(buys, 108 + 55 + 8, "all cash equipment purchases with halves")
-	_same(spent, 1187641968, "halves leave the total price unchanged")
-	# A prize gives the whole tier, whether or not half of it is paid.
-	for paid: bool in [false, true]:
-		var k := _funded()
-		_buy(k, "walk", 1)
-		if paid:
-			k.buy("walk")
-		var cash := k.cash
-		t.check(k.half("walk") == paid and k.grant_free_upgrade("walk") and k.level("walk") == 2
-				and not k.half("walk") and k.cash == cash, "a prize completes the tier")
+						_same(after[stat],before[stat],note+" leaves "+stat+" alone")
+			match id:
+				"motor": _same(k.power(),MOTOR[step+1],note+" base pieces")
+				"bag": _same(k.capacity(),SLOTS[step+1],note+" bag slots")
+				"tips": _same(k.cents_per_piece(),CENTS[step+1],note+" cents per piece")
+				"pull": _same(k.pull_percent(),PULL[step+1],note+" integer percent")
+			var equipped := k.snapshot()
+			t.check(not k.grant_free_upgrade(id,card.step) and k.snapshot()==equipped,note+" refuses a stale prize")
+			var copy := _reopen(k,note)
+			for other: Kit in [preview,prize,copy]:
+				t.check(other.price(id)==k.price(id) and other.step_index(id)==step+1
+						and other.half(id)==k.half(id) and other.progress(id)==k.progress(id) and _worth(other)==after,
+						note+" preview, prize and reload match the paid fitting")
+			spent += cost
+			buys += 1
+		t.check(k.price(id)==-1 and k.level(id)==k.max_level(id) and k.preview_upgrade(id).is_empty()
+				and not k.grant_free_upgrade(id),id+" cannot be won beyond the final payment")
+	_same(buys, 193, "all cash equipment purchases including tunes and partial tiers")
+	_same(spent, 1546058778, "all 193 payments sum to the gross price")
 	# The sale boost of a half tier lasts an odd number of seconds.
 	var k := _funded()
 	_buy(k, "empty", 1)
@@ -250,7 +304,7 @@ func _halves() -> void:
 	state.transfer_left = 2.0
 	state.erase("halves")
 	var old := Kit.new(true)
-	t.check(old.restore(state) and not old.half("empty") and old.price("empty") == 880, "a save from before halves loads")
+	t.check(old.restore(state) and not old.half("empty") and old.price("empty") == 11600, "a save from before halves loads")
 	for bad: Variant in [[], {"empty":1}, {"empty":false}, {"motor":true}, {"pull":true}, {"bag":true}, {1:true}]:
 		state.halves = bad
 		t.check(not Kit.new(true).restore(state), "refuses halves " + str(bad))
@@ -364,7 +418,7 @@ func _pulse_window(source: Kit, hz: int, target: int) -> Vector2i:
 			wait += tour.sweep_interval()
 			pulses += 1
 		wait -= 1.0 / hz
-	var expected := (target * 660) / 100
+	var expected := (target * 648) / 100
 	t.check(pulses == target and k.count == expected and tour.removed == expected,
 			"%d Hz expected %d pulses / %d pieces over 19 s, got %d / %d"
 			% [hz, target, expected, pulses, k.count])
@@ -383,18 +437,19 @@ func _dose_and_timing() -> void:
 		t.check(slow == fast, "Fast Motor %d equal productive rate at 60 and 120 Hz, got %s / %s"
 				% [speed, slow, fast])
 	_same(k.cadence(), 19.0 / 186.0, "Fast X spacing after all purchases")
-	_same(_productive(k, 1), 6, "first 6.60-piece pulse")
+	_same(_productive(k, 1), 6, "first 6.48-piece pulse")
 	for i in 8:
 		k.power()
 		k.shock_power()
 		k.record_intake(0, false)
 		k.record_intake(0, true)
-	_same(k.snapshot().pull_remainder, 60, "previews and misses earn zero fractional intake")
+	_same(k.snapshot().pull_remainder, 48, "previews and misses earn zero fractional intake")
+	_same(_productive(k, 1), 6, "second pulse brings the bank to 0.96")
 	k = _reopen(k, "fractional intake")
-	_same(k.power(), 7, "6 plus the banked 0.60 gives 7 on the next pull")
-	_same(_productive(k, 4), 27, "five 6.60 pulls total 33 including the first 6")
-	_same(k.snapshot().pull_remainder, 0, "zero fractional residue after five pulses")
-	_same(k.unload(), 33, "five productive pulses")
+	_same(k.power(), 7, "6.48 plus the banked 0.96 gives 7 on the next pull")
+	_same(_productive(k, 23), 150, "twenty-five 6.48 pulls total 162 including the first twelve pieces")
+	_same(k.snapshot().pull_remainder, 0, "zero fractional residue after twenty-five pulses")
+	_same(k.unload(), 162, "twenty-five productive pulses")
 	t.check(k.belt.set_build({"find":1,"annihilator":3,"typhoon_drones":3},["","",""],["",""])
 		and k.deposit(k.capacity()-1),"ready automatic Shockwave with one slot free")
 	k.levels.find = 1
@@ -405,7 +460,7 @@ func _dose_and_timing() -> void:
 	_same(k.belt.charge, 0, "one clipped Q consumes the charge")
 	_same(k.unload(), k.capacity(), "exact-full sale")
 	_same(k.unload(), 0, "duplicate sale")
-	_same(_productive(k, 100), 660, "Pull I buys +60 pieces over 100 stock pulses")
+	_same(_productive(k, 100), 648, "Pull I buys +48 pieces over 100 stock pulses")
 	t.check(not k.belt.ready("shock") and k.belt.charge==0, "manual pulses cannot skip the automatic wait")
 
 
@@ -528,17 +583,25 @@ func _service_gifts() -> void:
 	var k := _funded()
 	for price in [20,25]:
 		t.check(k.price("motor")==price and k.buy("motor"),"paid tuning before a key")
-	t.check(k.grant_free_upgrade("motor") and k.motor_steps==2 and k.service_refund()==153,
-			"free Motor I preserves the vacuum and two paid tuning steps")
-	t.check(k.price("motor")==340 and k.buy("motor") and k.grant_free_upgrade("motor"),
+	for step in range(2,6):
+		var card := k.preview_upgrade("motor")
+		t.check(card.step==step and k.grant_free_upgrade("motor",card.step)
+				and k.step_index("motor")==step+1 and k.service_refund()==153,
+				"free motor step %d preserves only the paid vacuum and two tunes" % (step+1))
+	k = _reopen(k,"three free tunes and a free Motor I")
+	t.check(k.level("motor")==1 and k.motor_steps==5 and k.price("motor")==340
+			and k.buy("motor") and k.grant_free_upgrade("motor",7),
 			"buy Motor II at retail and win Motor III")
-	k = _reopen(k,"two prizes and a paid motor")
+	k = _reopen(k,"paid and gifted motor steps")
 	t.check(k.level("motor")==3 and k.service_refund()==493 and k.service_ready(true),
-			"only the vacuum, tuning and Motor II qualify for a refund")
-	t.check(k.price("motor")==787 and k.buy("motor"),"pay for the first half of Motor IV")
+			"only the vacuum, two paid tunes and Motor II qualify for a refund")
+	t.check(k.price("motor")==51750 and k.buy("motor"),"pay for the first half of Motor IV")
 	var before := k.cash
-	t.check(k.claim_service(true) and k.cash==before+493 and k.half("motor") and k.price("motor")==963,
+	t.check(k.claim_service(true) and k.cash==before+493 and k.half("motor") and k.price("motor")==63250,
 			"refund keeps the paid first half of Motor IV")
+	k = _reopen(k,"refunded with Motor IV partly installed")
+	t.check(k.step_index("motor")==9 and k.power()==1115 and k.cash==before+493 and not k.claim_service(true),
+			"no replay of the invoice or loss of the first fitting")
 	var free := Kit.new(true)
 	t.check(not free.grant_free_upgrade("motor") and free.grant_free_upgrade("vacuum"),
 			"a prize still needs its prerequisite")
@@ -546,11 +609,12 @@ func _service_gifts() -> void:
 		var altered := free.snapshot()
 		altered.service_gifts = bad
 		t.check(not Kit.new(true).restore(altered),"reject malformed or unowned service gifts")
-	for tier in 3:
-		t.check(free.grant_free_upgrade("motor"),"gift Motor "+str(tier+1))
-	free = _reopen(free,"all service parts gifted")
-	t.check(not free.service_refund() and not free.service_ready(true) and not free.claim_service(true)
-			and free.cash==0,"no empty refund offer for an entirely free Motor III")
+	for step in 8:
+		t.check(free.grant_free_upgrade("motor",step) and free.power()==MOTOR[step+1]
+				and free.service_refund()==0,"gift motor step %d" % (step+1))
+		free = _reopen(free,"gifted motor step %d" % (step+1))
+	t.check(free.level("motor")==3 and not free.service_refund() and not free.service_ready(true)
+			and not free.claim_service(true) and free.cash==0,"no empty refund offer for an entirely free Motor III")
 
 
 func _legacy_limits() -> void:
@@ -567,7 +631,7 @@ func _legacy_limits() -> void:
 		return
 	t.check(k.level("find") == 1, "a classic machine without Find gets the free starter")
 	k = _reopen(k, "retained performance")
-	_same(k.cadence(), 0.060, "legacy 60 ms spacing beats draft max")
+	_same(k.cadence(), 19.0/186, "a classic 60 ms interval is limited to Fast Motor X")
 	_same(k.radius(), 3.67, "legacy max brush exceeds draft 2.34 m")
 	_same(k.walk_mps(), 4.9, "legacy paid walking speed")
 	_same(k.sprint_mps(), 7.5, "legacy paid sprint speed")
@@ -594,5 +658,5 @@ func _legacy_limits() -> void:
 				part = _reopen(part, "converted save")
 	t.check(k.deposit(5) and k.unload() == 25, "legacy rate pays $25 for five new pieces")
 	_buy(k, "pull", 1)
-	_same(_productive(k, 100), 7318080, "new +10% applies once over 100 retained 66528-piece pulses")
-	_same(k.cadence(), 0.060, "buying power preserves the retained 60 ms cadence")
+	_same(_productive(k, 100), 5832000, "new +8% applies once over 100 capped 54000-piece pulses")
+	_same(k.cadence(), 19.0/186, "buying power keeps the Fast Motor X interval")

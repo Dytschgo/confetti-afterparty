@@ -109,6 +109,7 @@ var _badge: Label
 var _peek: Button
 var _name: Label
 var _pips: Control
+var _next_step: Label
 var _stats: Array[RichTextLabel] = []
 var _captions: Array[Label] = []
 var _note: Label
@@ -225,6 +226,7 @@ func _build_details() -> void:
 		key.pressed.connect(func(): _bind(i,_picked))
 		_equip.append(key)
 	_bind_note = _label(_shell,"BindNote","Muted",Rect2(26,572,196,22),14,HORIZONTAL_ALIGNMENT_LEFT)
+	_next_step = _label(_shell,"NextStep","HudValue",Rect2(26,600,226,54),18,HORIZONTAL_ALIGNMENT_LEFT)
 	_name_keys()
 	add_to_group(Controls.PROMPTS)
 	_buy = _button(_shell,"BuyButton","Button",Rect2(264,600,340,54))
@@ -337,9 +339,6 @@ func _draw_symbol(canvas: Control, id: String) -> void:
 				icon.draw_line(Vector2(4,y),Vector2(11,y),ink,2,true)
 			for x in [14,20]:
 				icon.draw_polyline(PackedVector2Array([Vector2(x,9),Vector2(x+7,16),Vector2(x,23)]),ink,2,true)
-		"lock":
-			icon.draw_arc(c,4,PI,TAU,16,P.STEEL,1.5,true)
-			icon.draw_rect(Rect2(10,16,12,7),P.STEEL,false,1.5,true)
 		"pull":
 			# Three streams converging into a nozzle mouth.
 			icon.draw_rect(Rect2(22,10,6,12),ink,false,2,true)
@@ -448,6 +447,7 @@ func _row(id: String) -> void:
 	_rows[id] = b
 	_mark(b,id,Rect2(14,6,38,38))
 	_label(b,"Name","CardTitle",Rect2(68,0,250,49),20,HORIZONTAL_ALIGNMENT_LEFT)
+	_label(b,"Steps","Muted",Rect2(252,0,104,49),16,HORIZONTAL_ALIGNMENT_RIGHT)
 	var key := _label(b,"Key","HudKey",Rect2(330,12,26,26),15)
 	key.add_theme_stylebox_override("normal",_key_box())
 	_label(b,"Price","CardCost",Rect2(366,0,142,49),20,HORIZONTAL_ALIGNMENT_RIGHT)
@@ -836,7 +836,7 @@ func _bind(slot_index: int, id: String) -> void:
 	refresh()
 
 
-# Every level of the picked item: teal is owned, amber is the one on offer.
+# Each pip is one fitting, including tunes and partial tiers.
 func _draw_levels() -> void:
 	var level: int = _pips.get_meta("level",0)
 	var top: int = _pips.get_meta("top",0)
@@ -848,8 +848,6 @@ func _draw_levels() -> void:
 	for i in top:
 		var ink := P.TEAL_LIGHT if i<level else (P.AMBER if i==level else Color(P.IVORY,0.18))
 		_pips.draw_colored_polygon(_pip(x+i*(w+gap),w),ink)
-		if i==level and _pips.get_meta("half",false):
-			_pips.draw_colored_polygon(_pip(x+i*(w+gap),w*0.5),P.TEAL_LIGHT)
 
 
 static func _pip(x: float, w: float) -> PackedVector2Array:
@@ -939,9 +937,6 @@ func _show_shop(journey: Journey, shot_context: Dictionary, suggest_find: bool, 
 		_picked = "bag"
 	elif not _journey.kit.level("vacuum"):
 		_picked = "vacuum"
-	elif not _drive_gate().is_empty():
-		# Motor is waiting on floor progress: start on something buyable now.
-		_picked = _first_ready()
 	else:
 		_picked = "motor"
 	prefetch_skills(journey.kit)
@@ -1094,7 +1089,7 @@ func refresh() -> void:
 	# A strong motor over a small bag is full after a few pulls. Once the hotel has
 	# fitted its motor, the refund points at the bag. Buying stays the player's choice.
 	var refunded := _requested=="service" and k.serviced and not _service_before
-	if refunded and _collection(k) and "bag" in ids and k.capacity()<50000 and k.affordable("bag") and _journey.bag_gate().is_empty():
+	if refunded and _collection(k) and "bag" in ids and k.capacity()<50000 and k.affordable("bag"):
 		_picked = "bag"
 		_rows["bag"].grab_focus.call_deferred()
 	_facts.clear()
@@ -1174,8 +1169,6 @@ func _say_status() -> void:
 	var status: String = item.status
 	if status=="Ready":
 		status = ""
-	elif item.gated:
-		status = "Opens at "+status
 	elif status.begins_with("Short "):
 		status = status.trim_prefix("Short ")+(" short" if _picked=="vacuum" and first_tool_help.is_valid() else " short after selling your bag")
 	if _picked=="vacuum" and first_tool_help.is_valid() and item.status.get_slice(" ",0) in ["Need","Short"]:
@@ -1213,7 +1206,7 @@ func _place_row(b: Button, y: float, h: float) -> void:
 	icon.custom_minimum_size = Vector2.ZERO
 	icon.position = Vector2(33-side*0.5,floorf((h-side)*0.5))
 	icon.size = Vector2(side,side)
-	for part in ["Name","Price"]:
+	for part in ["Name","Steps","Price"]:
 		(b.get_node(part) as Control).size.y = h
 	(b.get_node("Key") as Control).position.y = floorf((h-26)*0.5)
 
@@ -1225,6 +1218,10 @@ func _fill(id: String) -> void:
 	_fit(b.get_node("Name"),20)
 	b.get_node("Price").text = item.price
 	_fit(b.get_node("Price"),20)
+	var steps := b.get_node("Steps") as Label
+	steps.visible = item.steps>1
+	steps.text = "%d/%d fitted"%[item.fitted,item.steps] if steps.visible else ""
+	_fit(steps,16)
 	var key := b.get_node("Key") as Label
 	key.text = item.key
 	key.visible = not key.text.is_empty()
@@ -1232,7 +1229,7 @@ func _fill(id: String) -> void:
 	key.size.x = 26.0 if key.text.length()<3 else 72.0
 	key.position.x = 356.0-key.size.x
 	_fit(key,15)
-	b.get_node("Name").size.x = minf(250.0,key.position.x-74.0) if key.visible else 250.0
+	b.get_node("Name").size.x = 178.0 if steps.visible else (minf(250.0,key.position.x-74.0) if key.visible else 250.0)
 	_fit(b.get_node("Name"),20)
 	b.accessibility_name = item.spoken
 	b.accessibility_description = ("Bound to %s. "%item.key if item.key else "Not bound. ")+"Press 1, 2 or 3 to bind to %s, %s or %s." % [Controls.label(KEY_Q,"rooms"),Controls.label(KEY_C,"rooms"),Controls.label(KEY_X,"rooms")] \
@@ -1248,7 +1245,7 @@ func _ink(id: String) -> void:
 	var name_ink := Color.WHITE if on else P.IVORY
 	var price_ink := P.TEAL_LIGHT if item.cost<0 else (P.AMBER if item.status=="Ready" else P.STEEL)
 	# Out of reach until another machine is bought.
-	if (item.gated or item.locked) and not on:
+	if item.locked and not on:
 		name_ink = P.STEEL
 	for pair: Array in [["Name",name_ink],["Price",price_ink]]:
 		(b.get_node(pair[0]) as Label).add_theme_color_override("font_color",pair[1])
@@ -1294,17 +1291,22 @@ func _show_item() -> void:
 	var item := fact(id)
 	_name.text = item.title
 	_fit(_name,28)
-	var show_tunes := id=="motor" and _collection(_journey.kit)
-	var extra := Kit.Trial.TUNE_COST.size() if show_tunes else 0
-	_pips.set_meta("level",_journey.kit.motor_steps if show_tunes and not item.level else int(item.level)+extra)
-	_pips.set_meta("top",int(item.top)+extra)
-	_pips.set_meta("half",item.half)
+	_pips.set_meta("level",item.fitted if item.steps else item.level)
+	_pips.set_meta("top",item.steps if item.steps else item.top)
 	_pips.queue_redraw()
+	_next_step.text = item.next_step
+	_next_step.visible = not _next_step.text.is_empty()
+	_fit(_next_step,18)
 	for i in 3:
 		var shown: bool = i<item.stats.size()
 		_stats[i].visible = shown
 		_captions[i].visible = shown
 		if shown:
+			# Large late-game values can use all the available columns.
+			var column := floorf(582.0/item.stats.size())
+			for field: Control in [_stats[i],_captions[i]]:
+				field.position.x = 26+i*column
+				field.size.x = column-4
 			_show_stat(i,item.stats[i])
 	_note.text = item.note
 	_note.visible = not _note.text.is_empty()
@@ -1320,12 +1322,10 @@ func _show_item() -> void:
 	var ready: bool = item.status=="Ready"
 	if cost<0:
 		_buy.text = item.price
-	elif show_tunes and item.gated:
-		_buy.text = "Opens at "+item.status
 	elif id=="service":
 		_buy.text = "Claim "+item.price.trim_prefix("+") if item.title=="Motor refund" else "Fit for free"
 	else:
-		_buy.text = ("Upgrade   " if item.level or (show_tunes and _journey.kit.motor_steps) else "Buy   ")+item.price
+		_buy.text = ("Upgrade   " if item.level or item.fitted else "Buy   ")+item.price
 	_buy.disabled = cost<0
 	_buy.alignment = HORIZONTAL_ALIGNMENT_RIGHT if cost<0 else HORIZONTAL_ALIGNMENT_CENTER
 	_buy.focus_mode = FOCUS_NONE if _buy.disabled else FOCUS_ALL
@@ -1362,7 +1362,7 @@ func _show_stage() -> void:
 	var level: int = item.level
 	var steps := Skills.has_skill(id) or id=="motor"
 	var can_peek: bool = steps and level>0 and item.cost>=0
-	if id=="motor" and (k.half(id) or _included()):
+	if id=="motor" and (k.part_index(id) or _included()):
 		can_peek = false # The installed head already is the next model.
 	if not can_peek:
 		_next = false
@@ -1397,8 +1397,8 @@ func _show_stage() -> void:
 	var number := func(n: int) -> String: return ROMAN[clampi(n,0,ROMAN.size()-1)] if id=="motor" else str(n)
 	_badge.visible = steps and (level>0 or id!="motor")
 	_badge.text = "%s %s"%[word,number.call(shown)]
-	if id=="motor" and (k.half(id) or (_next and k.half_next(id))):
-		_badge.text = "Motor %s ½"%number.call(level+1)
+	if id=="motor" and (k.part_index(id) or (_next and k.part_count(id)>1)):
+		_badge.text = "Motor %s  1/2"%number.call(level+1)
 	_badge.add_theme_color_override("font_color",P.AMBER if _next else P.IVORY)
 	_badge.size.x = _width(_badge)+26
 	_badge.move_to_front()
@@ -1426,13 +1426,32 @@ func _footprint(k: Kit, id: String, stage: int) -> String:
 	return Skills.footprint(id,stage,1.0 if k.items.has("lens") else 0.0,_shot_context.get("cast_radius_bonus",0.0))
 
 
-## A gift fits a whole tier, so its card asks for the whole step.
-func _read(id: String, k: Kit, whole := false) -> Dictionary:
+## A prize can open before Supplies, or after leaving a different room.
+## Quote the same fitting without the hotel's optional service or a cash check.
+func prize(journey: Journey, id: String) -> Dictionary:
+	var known := _journey
+	var context := _shot_context
+	_journey = journey
+	_shot_context = {}
+	var item := _read(id,journey.kit,true)
+	_shot_context = context
+	_journey = known
+	var gains := PackedStringArray()
+	for stat: Dictionary in item.stats.slice(0,2):
+		var value := _change(stat.now,stat.next) if stat.now else str(stat.next)
+		gains.append("%s  %s%s"%[stat.caption,value,stat.unit])
+	item.gain = "   ·   ".join(gains) if gains else item.detail
+	return item
+
+
+func _read(id: String, k: Kit, gift := false) -> Dictionary:
 	var level := k.level(id) if id not in ["service","temper","riptide"] else 0
 	var item := {"title":_label_of(id), "level":level, "top":0, "cost":-1, "price":"", "status":"", "key":"",
-			"detail":"", "loads":"", "note":"", "stats":[], "gated":false, "half":false, "locked":false, "spoken":""}
+			"detail":"", "loads":"", "note":"", "stats":[], "locked":false, "spoken":"",
+			"fitted":0, "steps":0, "next_step":""}
 	var requires := false
 	var v := k
+	var free := not gift and id=="motor" and _included()
 	match id:
 		"service":
 			item.title = "Hotel service"
@@ -1457,8 +1476,8 @@ func _read(id: String, k: Kit, whole := false) -> Dictionary:
 		"riptide":
 			item.title = "Riptide"
 			item.cost = -1 if _journey.tour.riptide else Tour.RIPTIDE_PRICE
-			item.detail = "Tidal RMB, %.1f m with two pumps" % _journey.tour.riptide_reach()
-			item.stats = [_stat("","%.1f"%_journey.tour.riptide_reach()," m","Reach")]
+			item.detail = "Tidal RMB, %s m with two pumps" % _journey.tour.riptide_metres()
+			item.stats = [_stat("",_journey.tour.riptide_metres()," m","Reach")]
 			item.note = "Right mouse button in Tidal Observatory"
 		"vacuum":
 			v = _preview(k,"vacuum")
@@ -1466,7 +1485,7 @@ func _read(id: String, k: Kit, whole := false) -> Dictionary:
 			item.cost = k.price("vacuum")
 			item.detail = "%s per pulse"%_pulse(v)
 			item.stats = _figures(id,k,v)
-			if _show_service and not k.serviced:
+			if not gift and _show_service and not k.serviced:
 				item.note = "Free with the Hotel service"
 		_:
 			requires = k.requires_vacuum(id)
@@ -1479,8 +1498,8 @@ func _read(id: String, k: Kit, whole := false) -> Dictionary:
 			else:
 				# Before the Lobby Vac, compare with that machine, not bare hands.
 				var base := _preview(k,"vacuum") if requires else k
-				v = _preview(k,id,whole)
-				if id=="motor" and v!=k and _included() and not whole:
+				v = _preview(k,id)
+				if free and v!=k:
 					# Fit the same free service the button actually claims.
 					v.claim_service(true)
 				if id=="find":
@@ -1512,14 +1531,13 @@ func _read(id: String, k: Kit, whole := false) -> Dictionary:
 	if Skills.is_plugin(id):
 		# What it does before the first stage, its pace once the player knows it.
 		item.note = _wait_note(id,k) if level else str(Skills.spec(id).get("short_desc",""))
-	var free := id=="motor" and _included()
 	if free:
 		item.cost = 0
 		item.note = "Motor III comes with the Hotel service"
 		requires = false
 	if item.note.is_empty() and Skills.has_skill(id):
 		item.note = _wait_note(id,k)
-	item.status = _status(item.cost,requires)
+	item.status = "" if gift else _status(item.cost,requires)
 	item.locked = requires
 	item.price = "Free" if free else P.money(item.cost) if item.cost>=0 else ("Max" if item.top>1 else "Owned")
 	var tier := ""
@@ -1528,33 +1546,38 @@ func _read(id: String, k: Kit, whole := false) -> Dictionary:
 	if id=="motor" and not level and _collection(k) and not free:
 		tier = item.note
 	item.tier = tier
-	item.half = _collection(k) and k.half(id)
-	if _collection(k) and item.cost>=0 and not whole and (item.half or k.half_next(id)):
-		item.note = "Half of tier %d. The other half costs %s"%[level+1,P.money(Kit.Trial.half_price(id,level,true))] \
-				if not item.half else "Completes tier %d"%(level+1)
-		if id=="motor":
-			item.note = v.title()+", "+("Part 2/2, full power" if item.half else "Part 1/2, "+P.money(Kit.Trial.half_price(id,level,true))+" to finish")
+	if _collection(k) and id in Kit.Trial.EQUIPMENT:
+		item.steps = k.step_count(id)
+		item.fitted = k.step_index(id)
+		if item.cost>=0 and item.steps>1:
+			item.next_step = "Motor III" if free else _fitting(k,id)
+			if not free and k.part_count(id)>1 and id!="bag":
+				item.note = "Next part costs "+P.money(v.price(id)) if v.part_index(id) else "Completes tier %d"%(level+1)
+				if id=="motor":
+					item.note = v.title()+"   ·   "+item.note
+		if item.steps>1:
+			tier = "%d of %d steps fitted"%[item.fitted,item.steps]
+			if item.next_step:
+				tier += ", next "+item.next_step.replace(" · ",", ").replace("/"," of ")
 	if id=="wide" and _collection(k) and not requires:
 		item.note = "Sweeps widen from %d%% to %d%% clean in each room."%[Kit.Trial.WIDE_START,Kit.Trial.WIDE_FULL]
 	item.spoken = "%s %s, %s, %s %s"%[item.title,tier,item.detail+(", "+item.loads if item.loads else ""),item.price,_spoken(item.status)]
+	if gift:
+		item.spoken = "%s %s, free, worth %s, %s"%[item.title,tier,item.price,item.detail]
 	if Skills.is_plugin(id):
 		item.spoken = item.spoken.replace(" › "," to ").replace(" s cd"," seconds cooldown").replace(" s cooldown"," seconds cooldown")
 		item.spoken += ", "+_footprint(k,id,mini(level+1,k.max_level(id)))
-	if id in ["motor","bag"] and item.cost>=0 and not requires and not free:
-		var gate := _drive_gate() if id=="motor" else _journey.bag_gate()
-		if not gate.is_empty():
-			item.gated = true
-			item.status = str(gate.get("label","Not yet"))
-			var key := _key_name(str(gate.get("key","")))
-			if id=="motor" and _collection(k):
-				item.note = "Clean %s more in %s to fit this upgrade."%[P.count(gate.target-gate.cleaned),_journey.place_title(gate.room)]
-			if key:
-				item.note = "Or bring the "+key
-			var money := _funds(item.cost)
-			item.spoken = "%s %s, %s, next tier %s, %s, opens at %s, %s of %s cleaned%s"%[item.title,tier,item.detail,item.price,
-					"affordable now" if money=="Funds ready" else _spoken(money).to_lower(),
-					item.status,P.count(int(gate.get("cleaned",0))),P.count(int(gate.get("target",0))),", or with the "+key if key else ""]
 	return item
+
+
+static func _fitting(k: Kit, id: String) -> String:
+	if id=="motor" and k.next_tune()>=0:
+		return "Tune %d/%d"%[k.next_tune()+1,Kit.Trial.TUNE_COST.size()]
+	var tier := k.level(id)+1
+	var label: String = "Motor "+ROMAN[tier] if id=="motor" else "Tier %d"%tier
+	if k.part_count(id)>1:
+		label += " · Part %d/%d"%[k.part_index(id)+1,k.part_count(id)]
+	return label
 
 
 # Only what changes the next shot right now: a saved ride, or a full bag.
@@ -1607,11 +1630,11 @@ func _figures(id: String, k: Kit, v: Kit) -> Array:
 	var draft := _collection(k)
 	match id:
 		"vacuum":
-			return [_stat("",_pulse(v),"","Pieces per pulse"),_stat("",_big(k.capacity() if draft else v.capacity()),"","Bag")]
+			return [_stat("",_pulse(v),"","Pieces per pulse"),_stat("",P.count(k.capacity()) if draft else _big(v.capacity()),"","Bag")]
 		"motor":
 			return [pull] if draft else [pull,_stat(_big(k.capacity()),_big(v.capacity()),"","Bag")]
 		"pull":
-			return [pull]
+			return [pull,_stat(str(k.pull_percent()),str(v.pull_percent()),"%","Intake")]
 		"speed":
 			return [_stat(str(roundi(k.cadence()*1000)),str(roundi(v.cadence()*1000))," ms","Time per pulse")]
 		"wide":
@@ -1622,7 +1645,7 @@ func _figures(id: String, k: Kit, v: Kit) -> Array:
 		"reach":
 			return [_stat("+%.2f"%k.direct_bonus(),"+%.2f"%v.direct_bonus()," m","Direct reach")]
 		"bag":
-			return [_stat(_big(k.capacity()),_big(v.capacity()),"","Pieces it holds")]
+			return [_stat(P.count(k.capacity()),P.count(v.capacity()),"","Pieces it holds")]
 		"walk":
 			var now := k.walk_mps() if draft else Stride.walk_speed(a,speed)
 			var next := v.walk_mps() if draft else Stride.walk_speed(b,speed)
@@ -1642,7 +1665,7 @@ func _figures(id: String, k: Kit, v: Kit) -> Array:
 			return [_stat("Instant" if instant else time.call(k.unload_seconds()),"Instant" if instant else time.call(v.unload_seconds()),"","Unload"),
 					_stat(_secs(bonus[0]),_secs(bonus[1])," s","+50% pull after")]
 		"tips":
-			return [_stat("$%.2f"%(k.cents_per_piece()*0.01),"$%.2f"%(v.cents_per_piece()*0.01),"","Per piece")]
+			return [_stat(_rate(k),_rate(v),"","Per piece")]
 		"luck":
 			var room := int(_shot_context.get("foil_room",_journey.current))
 			return [_stat(str(a),str(b),"","Gold foil per 100 scraps"),_stat("",P.money(Tour.Foil.VALUE[room]),"","Cash per find")]
@@ -1705,18 +1728,6 @@ func _riptide_ready() -> bool:
 	return _journey.tour.pumps_ready(Games.count_done(Games.bits(Games.TIDAL,saved)))
 
 
-func _drive_gate() -> Dictionary:
-	return _journey.drive_gate() if _journey else {}
-
-
-# What the Motor price needs from the wallet, ignoring any drive gate.
-func _funds(cost: int) -> String:
-	if cost<0:
-		return ""
-	var money := _status(cost,false)
-	return "Funds ready" if money=="Ready" else money
-
-
 func _item_name(id: String, k: Kit) -> String:
 	if Skills.is_plugin(id):
 		return "%s, Stage %d" % [Skills.display_name(id), k.level(id)]
@@ -1732,7 +1743,7 @@ func _item_name(id: String, k: Kit) -> String:
 		"motor":
 			if not k.level("motor") and k.motor_steps:
 				return "Motor, Tune %d/%d"%[k.motor_steps,Kit.Trial.TUNE_PULL.size()]
-			if k.half("motor"):
+			if k.part_index("motor"):
 				return "Motor "+ROMAN[k.level("motor")+1]+", Part 1/2"
 			return "Motor "+ROMAN[clampi(k.level("motor"),0,ROMAN.size()-1)]
 	if _collection(k) and _max(k,id)>1:
@@ -1741,9 +1752,12 @@ func _item_name(id: String, k: Kit) -> String:
 	return _label_of(id)
 
 
-## Completed tiers, with ½ while the next one is half paid.
+## A partial tier is never counted as complete.
 static func _tier_name(k: Kit, id: String) -> String:
-	return str(k.level(id))+("½" if _collection(k) and k.half(id) else "")
+	var level := str(k.level(id))
+	if not k.part_index(id):
+		return level
+	return level+"½" if k.part_count(id)==2 else "%s %d/%d"%[level,k.part_index(id),k.part_count(id)]
 
 
 func _label_of(id: String) -> String:
@@ -1759,25 +1773,13 @@ func _max(k: Kit, id: String) -> int:
 	return k.max_level(id) if _collection(k) or Skills.is_plugin(id) else Kit.COSTS[id].size()
 
 
-static func _key_name(key: String) -> String:
-	return "Room %s key"%key.trim_prefix("key") if key.begins_with("key") else key
-
-
-# The first upgrade the wallet covers, other than the motor.
-func _first_ready() -> String:
-	for id: String in (COLLECTION_ROWS if _collection(_journey.kit) else SUPPLY_ROWS):
-		if id!="motor" and fact(id).status=="Ready":
-			return id
-	return "motor"
-
-
-func _preview(k: Kit, id: String, whole := false) -> Kit:
+func _preview(k: Kit, id: String) -> Kit:
 	if k.price(id)<0:
 		return k
 	if Skills.is_plugin(id):
 		return _skill_preview(k,id)
 	if _collection(k):
-		return _restored(k,id,whole)
+		return k.preview_kit(id) as Kit
 	# The preview also has to work when the player cannot afford the next
 	# tier. Restore the perks and legacy floors without buying on the live kit.
 	var copy := Kit.new()
@@ -1793,12 +1795,6 @@ func _preview(k: Kit, id: String, whole := false) -> Kit:
 	return copy
 
 
-# Collection preview: the next tier goes into a copy of the save and the
-# kit's own restore rebuilds it, so retained legacy storage, reach, movement
-# and ability floors apply exactly as they will after the purchase. A bag
-# step still covered by retained storage is skipped, the way its price is.
-# A preview restore cannot reject anything the live kit accepted except the
-# tier itself; if it does, show no change rather than a guessed one.
 # Plug-in stages live on the belt, not in levels: restore a copy of the
 # save, then raise the stage there. Never touches the live kit.
 func _skill_preview(k: Kit, id: String) -> Kit:
@@ -1811,38 +1807,6 @@ func _skill_preview(k: Kit, id: String) -> Kit:
 	if not copy.belt.set_skill_level(id,copy.level(id)+1):
 		return k
 	return copy
-
-
-func _restored(k: Kit, id: String, whole := false) -> Kit:
-	if Skills.is_plugin(id):
-		return _skill_preview(k,id)
-	var data: Dictionary = k.snapshot().duplicate(true)
-	if k.requires_vacuum(id):
-		data.levels.vacuum = 1
-	var top := k.max_level(id)
-	var tune := k.next_tune() if id=="motor" and not whole else -1
-	if tune>=0:
-		data.motor_steps = tune+1
-	var parts: Dictionary = data.get("halves",{})
-	var first_half := k.half_next(id) and not whole
-	if first_half:
-		parts[id] = true
-	else:
-		parts.erase(id)
-	data.halves = parts
-	while data.levels[id]<top:
-		if not first_half and tune<0:
-			data.levels[id] += 1
-		var copy := Kit.new(true)
-		copy.items = k.items
-		copy.bonuses(_journey.milestone)
-		if not copy.restore(data):
-			return k
-		# Training lives in the journey, outside the cash upgrade snapshot.
-		copy.belt.training = k.belt.training.duplicate()
-		if id!="bag" or copy.base_slots()>k.base_slots():
-			return copy
-	return k
 
 
 func _floor_left() -> int:
@@ -1906,7 +1870,7 @@ func _detail(id: String, k: Kit, v: Kit) -> String:
 		"bag":
 			return _change(P.count(k.capacity()),P.count(v.capacity()))+" pieces"
 		"tips":
-			return _change("$%.2f"%(k.cents_per_piece()*0.01),"$%.2f"%(v.cents_per_piece()*0.01))+" per piece"
+			return _change(_rate(k),_rate(v))+" per piece"
 		"empty":
 			# Every paid sale arms +50% pull; it starts on the next productive pull, including RMB but excluding Q.
 			# Legacy campaigns timed only the hotel. Collection uses one timer everywhere.
@@ -1982,16 +1946,22 @@ static func _secs(seconds: float) -> String:
 	return ("%.1f"%seconds).trim_suffix(".0")
 
 
+## A retained +50% money perk can make half of a Tip Jar tier pay half a cent.
+static func _rate(k: Kit) -> String:
+	var units := k.sale_units()
+	return ("$%.3f" if units%(Kit.DOLLAR/100) else "$%.2f")%(float(units)/Kit.DOLLAR)
+
+
 static func _pulse(k: Kit) -> String:
 	var units := k.mean_power_hundredths()
 	var number := P.count(units/100)
-	if units%100 and units<100000:
+	if units%100:
 		number += (".%02d"%(units%100)).trim_suffix("0")
 	return number
 
 
 func _pulse_change(k: Kit, v: Kit) -> String:
-	var average := (k.mean_power_hundredths()%100 and k.mean_power_hundredths()<100000) or (v.mean_power_hundredths()%100 and v.mean_power_hundredths()<100000)
+	var average := k.mean_power_hundredths()%100 or v.mean_power_hundredths()%100
 	return _change(_pulse(k),_pulse(v))+(" avg per pulse" if average else " per pulse")
 
 
@@ -2044,7 +2014,7 @@ func _draft_detail(id: String, k: Kit, v: Kit) -> String:
 			var timing := _change("%.2f"%now,"%.2f"%next)+" s" if next>0.0 else "%.2f s › instant"%now
 			return "Unload "+timing+", then "+boost
 		"tips":
-			return _change("$%.2f"%(k.cents_per_piece()*0.01),"$%.2f"%(v.cents_per_piece()*0.01))+" per piece"
+			return _change(_rate(k),_rate(v))+" per piece"
 		"overdrive", "magnet":
 			# Strength, time on and rest, each its own current › next.
 			var power := func(t: int) -> String:
@@ -2104,7 +2074,7 @@ func _bag_loads(k: Kit, v: Kit, short := false) -> String:
 		var old_loads := Kit.Bags.loads_left(total,0,k.capacity())
 		var new_loads := Kit.Bags.loads_left(total,0,v.capacity())
 		if old_loads>new_loads:
-			var where := "After Hours" if room==1 else ("Express" if room==Journey.LAST else str(Journey.DRIVE_STOPS[room-2]))
+			var where := "After Hours" if room==1 else _journey.title(room)
 			var here := "1 here, " if now else ""
 			return "%s, %s%s %s › %s %s"%[holds,here,where,P.count(old_loads),P.count(new_loads),"load" if new_loads==1 else "loads"]
 	if now==0:

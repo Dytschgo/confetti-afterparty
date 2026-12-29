@@ -65,7 +65,7 @@ PRIMARY = {
     "campaign_money_fit": "Wallet, prices and bag labels at the largest displayed values.",
     "cash_delta": "Show individual purchase and sale deltas beneath the wallet.",
     "collection_unload": "Actual held sale, cancellation, paid chutes and instant unloading.",
-    "bag_ladder": "Bag capacities, upgrade steps and gates.",
+    "bag_ladder": "Bag capacities, half-tier gains, retained storage and remaining loads.",
     "collection_effects": "Equipment effects, fractional carry and caps on productive pulls.",
     "collection_economy": "Simulate campaign income and equipment upgrades through real quotes.",
     "economy_cash": "Capture sales, foil, purchases and Works balances for the paired economy report.",
@@ -73,8 +73,8 @@ PRIMARY = {
     "skill_tree_shop": "Spend SP in the tree, move active and passive slots, reset and roll back failed saves.",
     "skill_point_notice": "Queue and present SP awards across room changes.",
     "skill_training": "Ring training costs, receipts, legacy credit, resets, persistence and rejected checkpoints.",
-    "skill_cleaning": "Live smart pickups and Afterglow in the hotel and a hall.",
-    "skill_passives": "Passive triggers, cooldowns and resets across cleaning and combat.",
+    "skill_cleaning": "Live smart pickups, Afterglow, passive names and sounds in the hotel and a hall.",
+    "skill_passives": "Passive triggers, restore, combat feedback, cooldowns and retries.",
     "wave11_swappable_skills_annihilator": "Skill registry, belt swaps, persistence and Annihilator tiers.",
     "wave7_boosts_keys_voices": "Boost registry, saved keys and voice event routing.",
     "cast_feedback": "Cast receipts and belt feedback against the HUD.",
@@ -457,6 +457,8 @@ CHANGES = (
     (r"^ui/", "ui"),
     (r"^ui/(campaign_menus|party_title|interface|journey_overlay)\.", "title quits"),
     (r"^ui/(skill_|show_skills|loadout_page|ability_strip|cast_receipt)", "skills shop"),
+    (r"^ui/passive_cues\.", "skills"),
+    (r"^game/campaign/passive_bank\.|^assets/audio/passives/|^scripts/audio/passives\.py$", "skills audio"),
     (r"^ui/(campaign_shop|journey_overlay|port_counter|hud|vacuum_preview)", "shop economy"),
     (r"^ui/(room_card|room_assets)\.|^game/scale/maps/mould\.", "rooms quits"),
     # All hosts preload the overlay. It keeps catalog layouts alive during threaded builds.
@@ -525,9 +527,11 @@ def _paths(paths):
             raise ValueError(f"expected a repository-relative path, got {raw!r}")
         if path.parts[0] == "docs" or path.suffix in {".md", ".rst"}:
             continue
-        # The Windows runner copies this driver beside a private EXE after export.
-        # Neither external file has a Godot .uid sidecar.
+        # The package audit, external driver and PowerShell selector have their
+        # own checks outside the headless game. None has a Godot .uid sidecar.
         if not name.endswith(".uid") and str(path) in (
+                "scripts/check_windows_package.py", "scripts/test_windows_package.py",
+                "scripts/verify-focused.ps1", "scripts/test-focused-selection.ps1",
                 "scripts/verify_windows_game.py", "verify/packaged/windows_game.gd.txt"):
             continue
         # Reviewed commands are checked independently even after manifest edits.

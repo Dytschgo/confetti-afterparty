@@ -1,6 +1,6 @@
 """Read-only consistency audit of one private campaign-tour journey.
 
-python -B scripts/whole-game/campaign-audit.py evidence/c07-journey-v2/normal/journey [--sha256 EXE_DIGEST]
+python -B scripts/whole-game/campaign-audit.py PATH/normal/journey --pickup-tips [--sha256 EXE_DIGEST]
 Use --rehearsal only for the older async headless game.log + save/ fixture.
 No engine or file writes. The package digest can be pinned to an external
 receipt. This verifies agreement, not authenticity, frame content, individual
@@ -29,12 +29,12 @@ PRICES = {
 }
 BASE = dict(vacuum=1, motor=3, wide=1, speed=0, bag=0, tips=0, empty=0,
             walk=0, sprint=0, find=0, shock=0, overdrive=0, magnet=0)
-STORAGE = (84, 192, 1200, 100000, 220000, 520000, 1200000, 2500000, 4800000,
+EARLY_STORAGE = (84, 192, 1200, 100000, 220000, 520000, 1200000, 2500000, 4800000,
            8600000, 16000000, 25600000)
 
 
-# Earlier unrestricted captures used the previous storage curve.
-PACED_STORAGE = (84, 192, 1200, 100000, 400000, 1100000, 3000000, 6000000,
+# Current and archived one-rate routes reach the same final storage.
+STORAGE = (84, 192, 1200, 100000, 400000, 1100000, 3000000, 6000000,
                  13000000, 14500000, 16000000, 25600000)
 
 
@@ -75,14 +75,14 @@ def checkpoint(folder):
     return final
 
 
-def capacity(levels, room, paced=False):
+def capacity(levels, room, legacy=False):
     # The skate and all keys through this floor add slots. The last key
     # can be found en route to a station after the bag has already filled.
-    storage = PACED_STORAGE if paced else STORAGE
+    storage = EARLY_STORAGE if legacy else STORAGE
     return storage[levels["motor"]] * (4 + levels["bag"]) // 4 + 15 + room - 1
 
 
-def check_denial(lines, buys):
+def check_archived_denial(lines, buys):
     denied = [parse(line.split(" ",1)[1]) for line in lines if line.startswith("TOUR_DENIED ")]
     require(len(denied)==1, "one funded Winter denial")
     record = denied[0]
@@ -123,8 +123,7 @@ def reconcile(lines, legacy=False, paced=False, pickup_tips=False):
         if i > 2:
             for item, prices in PRICES.items():
                 while levels[item] < len(prices) and cash >= prices[levels[item]]:
-                    # Room 3 = fresh Winter. V needs 750k or key102.
-                    # The previous hall is complete, this one untouched.
+                    # Only the explicitly selected archival route had one Motor per room.
                     if paced and item=="motor" and levels[item]>=i+1:
                         break
                     price = prices[levels[item]]
@@ -146,7 +145,7 @@ def reconcile(lines, legacy=False, paced=False, pickup_tips=False):
         match(report, ROOMS[i], stage=i-2, ok=True, fault="", initial=TOTALS[i], removed=TOTALS[i],
               live=0, mode="caller", spent=0, model_upgrades=0, inspections=1, cash=cash,
               station_paid=paid, motor=min(4, motor), campaign_motor=motor)
-        cap = capacity(levels, i, paced)
+        cap = capacity(levels, i, legacy)
         require(0 < report["holds"] <= report["pulses"] <= report["ticks"]
                 and 0 < report["deposits"] <= report["pulses"]
                 and report["deposits"] * cap >= TOTALS[i] > (report["deposits"]-1) * (cap-1)
@@ -156,8 +155,12 @@ def reconcile(lines, legacy=False, paced=False, pickup_tips=False):
                            levels=levels.copy(), deposits=report["deposits"]))
     require(next(events, None) is None, "extra events")
     if paced:
-        check_denial(lines, buys)
+        check_archived_denial(lines, buys)
         require(len(buys)==23 and [b["room"] for b in buys if b["id"]=="motor"]==list(range(3,11)), "drive ladder")
+    elif not legacy:
+        require(not any(s.startswith("TOUR_DENIED ") or (s.startswith("CHAPTER ") and "funded but locked" in s)
+                        for s in lines), "unexpected funded refusal")
+        require(len(buys) == 23 and all(b["room"] == 3 for b in buys), "all 23 purchases on Winter entry")
     return buys, reports, ledger, tuple(map(int, crossing.groups()))
 
 
@@ -240,12 +243,12 @@ def gallery(shots, wallet):
         match(shot, name, room=room, cash=wallet, bag=0, left=0, levels=BASE, lifetime=sum(TOTALS[:3]))
 
 
-def first_sale(shots, tag, row, begin, paced=False):
+def first_sale(shots, tag, row, begin):
     i = row["room"]
     first = shots[tag+"first-sale"]
     key_tick = shots[tag+"key-1"]["tick"]
     require(shots[tag+"entry"]["tick"] < first["tick"] < shots[tag+"clear"]["tick"], tag+"sale order")
-    cap = capacity(row["levels"], i, paced)
+    cap = capacity(row["levels"], i)
     count = TOTALS[i] - first["left"]
     earned = key_tick < first["tick"]
     require(min(cap-1, TOTALS[i]) <= count <= min(cap if earned else cap-1, TOTALS[i]),
@@ -255,7 +258,26 @@ def first_sale(shots, tag, row, begin, paced=False):
           lifetime=sum(TOTALS[:i])+count)
 
 
-def recorded(folder, lines, final, buys, reports, ledger, crossing, digest):
+def winter_receipts(shots, wallet):
+    prefix = "tour-04-"
+    require(prefix+"motor-5-denied" not in shots, "unexpected Winter refusal shot")
+    last = shots["tour-03-report"]["tick"]
+    for tier in range(4, 12):
+        wallet -= PRICES["motor"][tier-1]
+        shot = shots[prefix+"motor-"+str(tier)]
+        match(shot, f"Winter Motor {tier}", room=3, left=TOTALS[3], bag=0, cash=wallet,
+              levels=dict(BASE, motor=tier), lifetime=sum(TOTALS[:3]))
+        require(last < shot["tick"], f"Winter Motor {tier} order")
+        last = shot["tick"]
+    receipt = shots[prefix+"receipt"]
+    levels = {**BASE, **{item: len(prices) for item, prices in PRICES.items()}}
+    wallet -= sum(sum(prices[BASE[item]:]) for item, prices in PRICES.items() if item != "motor")
+    match(receipt, "Winter receipt", room=3, left=TOTALS[3], bag=0, cash=wallet,
+          levels=levels, lifetime=sum(TOTALS[:3]))
+    require(last < receipt["tick"] < shots[prefix+"entry"]["tick"], "Winter purchases before cleaning")
+
+
+def recorded(folder, lines, final, buys, reports, ledger, crossing, digest, paced=False):
     proof = parse((folder / "receipt.json").read_bytes())
     campaign = parse((folder / "campaign.json").read_bytes())
     shots = campaign["shots"]
@@ -294,7 +316,9 @@ def recorded(folder, lines, final, buys, reports, ledger, crossing, digest):
     match(shots["00-title"], "new title", lifetime=0, cash=0, bag=0, room=0, left=520,
           levels=dict.fromkeys(BASE, 0))
     gallery(shots, ledger[0]["cash"])
-    if final.get("drives_paced") is True:
+    if not paced:
+        winter_receipts(shots, ledger[0]["cash"])
+    else:
         denied = shots["tour-04-motor-5-denied"]
         match(denied, "locked Motor V", room=3, cash=buys[0]["after"], bag=0, left=TOTALS[3], focus="Buy_motor", mode="shop",
               lifetime=sum(TOTALS[:3]), levels=dict(BASE,motor=4))
@@ -324,7 +348,7 @@ def recorded(folder, lines, final, buys, reports, ledger, crossing, digest):
               levels=row["levels"], lifetime=sum(TOTALS[:i]))
         for label in ("held", "key-1", "first-sale"):
             match(shots[tag+label], tag+label, room=i, levels=row["levels"])
-        first_sale(shots, tag, row, begin, final.get("drives_paced",False))
+        first_sale(shots, tag, row, begin)
         for label in ("clear", "report"):
             match(shots[tag+label], tag+label, room=i, left=0, cash=row["cash"], bag=0,
                   levels=row["levels"], lifetime=sum(TOTALS[:i+1]))
@@ -344,14 +368,16 @@ def audit(folder, rehearsal=False, digest=None, paced=False, pickup_tips=False):
     final = checkpoint(folder / ("save" if rehearsal else "shift"))
     # Only the explicitly selected old source rehearsal predates rate_version.
     legacy = rehearsal and "rate_version" not in final["kit"]
-    require(final.get("drives_paced",False) is paced, "check --paced and final run flag")
+    # An old save flag alone cannot establish a sales restriction. Check the actual transactions.
+    if paced:
+        require(final.get("drives_paced") is True, "archived paced recording missing its run flag")
     buys, reports, ledger, crossing = reconcile(lines, legacy, paced, pickup_tips)
     saved(final, ledger, legacy)
     if rehearsal:
         require(not digest and f"RESULT true count {87 if paced else 86} reports 9 purchases 23" in lines, "async result")
         source = dict(rehearsal=True, chapters=len(chapters(lines)), package_verified=False)
     else:
-        source = recorded(folder, lines, final, buys, reports, ledger, crossing, digest)
+        source = recorded(folder, lines, final, buys, reports, ledger, crossing, digest, paced)
     return dict(source=source, tip_at="pickup" if pickup_tips else "entry", seq=final["seq"], lifetime=sum(TOTALS), ballroom_wallet=3829 if legacy else 2449,
                 buys=len(buys), tour_spent=sum(b["price"] for b in buys),
                 tour_paid=sum(r["paid"] for r in ledger), guest_keys=sum(r["key"] for r in ledger),
@@ -363,7 +389,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--sha256", help="require this independently supplied Windows executable digest")
-    parser.add_argument("--paced",action="store_true",help="require new Winter–Express motor ladder and funded refusal")
+    parser.add_argument("--paced",action="store_true",help="archived recordings only, require the earlier one-Motor-per-room ladder and funded refusal")
     parser.add_argument("--rehearsal", action="store_true", help="older headless fixture, no native receipts")
     parser.add_argument("--pickup-tips",action="store_true",help="require the motor fitted at each key pickup, after shopping")
     args = parser.parse_args()

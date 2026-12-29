@@ -2,7 +2,7 @@
 
 On a fresh Collection save, you can afford the cheapest fully upgraded fight kit **halfway through Aurora** for **76 SP**, with no minigames or guest keys. To buy the **entire skill tree** for your first fight, you need every qualifying win, every set and a full Works sweep.
 
-These figures are a **beta.16 snapshot**. [Run the local balance report](#run-the-local-balance-report) to check the current game or try a change.
+The **beta.18 equipment changes** leave the skill-point rules intact. [Run the local balance report](#run-the-local-balance-report) to check the current game or try a change.
 
 ## Skill points
 
@@ -61,55 +61,77 @@ Older Collection saves retain compatible skills and slots. The [training rules](
 
 ## Cash upgrades
 
-Buying all 12 equipment tracks outright costs **$1,187,641,968** across 103 tiers and 171 purchases. Seven tracks split tiers after the first into 40% and 60% payments. Motor IV to XI split 45% and 55%. The [equipment prices](../game/campaign/upgrade_trials.gd) exclude skill resets, room fittings and boss supplies.
+The beta.18 Collection shop (J) keeps the **11 rooms, 12 equipment tracks and 103 named tiers**. Buying everything outright takes **193 purchases** instead of 171 and costs **$1,546,058,778**. Every payment improves the equipment immediately. The [prices](../game/campaign/upgrade_trials.gd) exclude room fittings, boss supplies and skill resets.
+
+You can buy the next part in any room as soon as you own the required equipment and can pay. No cleanup percentage, achievement or milestone locks these upgrades. You can buy the $30 Roomy Bag before the $108 Lobby Vac. Motor requires the vacuum.
+
+| Equipment | Share of the tier price per purchase | Effect |
+| --- | --- | --- |
+| Motor IV–XI, Roomy Bag VI–XIV, Tip Jar III–X | 45%, 55% | Half the increase each time. Bag XIV reaches 75 million slots, then 100 million. |
+| Pull Power VI–X | 30%, 33%, 37% | Each part adds a third of the increase. Round the resulting percentage down. Pull X goes from 289% to 309%, 329% and 350%. |
+| Pull Power II–V, Fast Motor, Big Sweep, Reach, Quick Step, Second Wind and Easy Empty from tier II | 40%, 60% | Half the increase each time. |
+
+A guest key pays for one randomly selected step among the three cheapest eligible next purchases. The Tidal clam lets you choose one from the same pool. Either gift can cover a single part of a tier or a stock tune-up.
 
 ### Fitting the Motor
 
-The $108 Lobby Vac starts at six scraps per pulse. Each fitting requires the preceding one. Clean the named floor to unlock a purchase, even with a prize card. You can buy it later from another room. After both hotel clears, optional free service fits the vacuum and Motor through III and refunds covered purchases once.
+The Lobby Vac starts at six pieces per pulse. Buy the **24 Motor steps** in order. After clearing both hotel floors, optional free service fits the vacuum and Motor through III and refunds covered purchases once. Gifts add nothing to the refund.
 
-| Fitting | Floor progress needed | Cost of each purchase | Base pull after each purchase |
-| --- | --- | ---: | ---: |
-| Lobby Vac tuning | Own the vacuum | 20 / 25 / 30 / 35 / 50 | 8 / 10 / 13 / 16 / 20 |
-| I | Finish tuning | 160 | 36 |
-| II | After Hours 20% | 340 | 145 |
-| III | After Hours 70% | 620 | 780 |
-| IV | Sunrise 5% / 45% | 787 / 963 | 1,115 / 1,450 |
-| V | Winter 15% / 50% | 135,000 / 165,000 | 2,375 / 3,300 |
-| VI | Ocean 15% / 50% | 607,500 / 742,500 | 5,150 / 7,000 |
-| VII | Neon 15% / 50% | 1,890,000 / 2,310,000 | 8,400 / 9,800 |
-| VIII | Foundry 15% / 50% | 4,050,000 / 4,950,000 | 11,500 / 13,200 |
-| IX | Orbital 15% / 50% | 7,200,000 / 8,800,000 | 19,100 / 25,000 |
-| X | Tidal 25% / Express 30% | 12,150,000 / 14,850,000 | 33,900 / 42,800 |
-| XI | Aurora 30% / Works 35% | 22,185,000 / 27,115,000 | 54,664 / 66,528 |
+| Fitting | Price of each step ($) | Base pull after each step |
+| --- | ---: | ---: |
+| Lobby Vac tuning | 20 / 25 / 30 / 35 / 50 | 8 / 10 / 13 / 16 / 20 |
+| I | 160 | 36 |
+| II | 340 | 145 |
+| III | 620 | 780 |
+| IV | 51,750 / 63,250 | 1,115 / 1,450 |
+| V | 213,750 / 261,250 | 2,725 / 4,000 |
+| VI | 2,340,000 / 2,860,000 | 5,800 / 7,600 |
+| VII | 4,950,000 / 6,050,000 | 8,700 / 9,800 |
+| VIII | 9,450,000 / 11,550,000 | 11,500 / 13,200 |
+| IX | 41,850,000 / 51,150,000 | 18,600 / 24,000 |
+| X | 63,900,000 / 78,100,000 | 31,000 / 38,000 |
+| XI | 83,250,000 / 101,750,000 | 46,000 / 54,000 |
+
+**Older Collection saves keep their purchases and previous bag capacity.** A paid half of Pull Power VI–X converts to two thirds. The new Motor and Pull Power values apply to existing saves too. Maximum sustained suction falls from about 2.87 million to **1.85 million pieces per second** before bonuses, travel and unloading.
+
+Classic imports retain the original power and timing values for save validation. In Collection, the same unboosted limits apply to imported gear and fresh purchases. At maximum, the vacuum pulls **189,000 pieces per pulse** every **19/186 seconds** (about 0.102 seconds).
 
 ### Finishing a room
 
-**Big Sweep** gains extra width from 55% to 80% clean. At tier X the nozzle radius rises from 2.34 m to 4.50 m before relics. **Tip Jar** raises the [sale rate](one-rate-model.md) from $1 to $2 per piece in $0.10 steps. **Luck** pays for [gold foil](../game/campaign/foil.gd) immediately on new pickups. Each level adds one find per hundred pieces after the first 108 Lobby pieces. A Works find pays $70. Unsold paper counts as pending income.
+- **Big Sweep** gains width from 55% to 80% clean. At X the radius rises from 2.34 m to 4.50 m before relics. In Tidal, completed Motor VIII or higher and Big Sweep IV or higher qualify for the $24,000 **Riptide** fitting at the station after clearing at least two pumps.
+- **Tip Jar** raises the [sale rate](one-rate-model.md) from $1 to $2 per piece. The first two purchases add $0.10 each. The next 16 add $0.05 each. The rate applies to the entire bag when you sell.
+- **Luck** pays for [gold foil](../game/campaign/foil.gd) on pickup. Each level adds one find per hundred pieces after the first 108 Lobby pieces. A Works find pays $70. Unsold paper stays pending.
 
 ## Purchasing power by venue
 
-The **paper and foil model** uses shop quotes, bag capacity, sales with Tip Jar and immediate foil income. On all nine routes, the [simulated shopper](../verify/focused/collection_shopper.gd) saves for the **$108 Lobby Vac first**, passing up the $30 Roomy Bag at $36. The cheapest-first strategy applies after that purchase. It sells and shops at full bags, room ends or after at most a tenth of a room.
+All ten [Godot shopping routes](../verify/fixtures/economy_cash_route.gd) save for the Lobby Vac first. They count only paper sales, Tip Jar and foil. Standard stops are at a full bag, the room exit or after at most a tenth of a room. The cheapest-first shopper enters the Works with **187 purchases and $15,000,435**. You can detonate without sweeping there.
 
-- On arrival at the Works, this shopper has **169 of 171 purchases** and **$70,695,970**. A zero-sweep finish earns no Works paper or foil income.
-- The last Motor fitting unlocks at **35%**. Buying it while carrying paper can finish all equipment with $46,080,970 in cash. Selling the bag adds $70,000,000, enough to cover both boss aids. The regular shopper finishes at 40%, the full-bag shopper at 50% and shoppers who defer Tip Jar or Luck until the Works at 90%.
-- Selling the entire Works floor leaves the cheapest-first shopper **$473,580,970**. This surplus assumes all 100 million optional pieces.
+The last two columns assume you sell all **100 million optional Works pieces**. Cash left is spendable. The shortfall is the cost of all missing equipment after using that cash.
 
-In live play the hotel adds **$634** ($500 for clears and $134 in discovery tips). The Skate adds 15 bag slots and 10% foot speed. The model omits these, the Lobby demo, free service and refunds, inherited perks, boosts and arcade prizes. Earlier cash and capacity change what you can buy next, so adding $634 to the final balance won't reproduce a live run.
+| Strategy | Steps at Works entry | All gear by Works sweep | Final steps | Cash left | Shortfall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cheapest first | 187 | 80% | 193 | $118,000,435 | $0 |
+| Tip Jar, Luck, Motor first | 187 | 80% | 193 | $145,923,950 | $0 |
+| Motor, Pull Power, Fast Motor first | 186 | 90% | 193 | $77,531,932 | $0 |
+| Save for income and Motor | 182 | 80% | 193 | $151,420,112 | $0 |
+| Sell and shop only at full bags or exits | 187 | 100% | 193 | $114,438,474 | $0 |
+| Hold Works paper until full or leaving | 187 | 100% | 193 | $118,000,435 | $0 |
+| Hold Works paper with a 35% shop stop | 187 | 100% | 193 | $118,000,435 | $0 |
+| Delay Tip Jar until Works | 160 | Unfinished | 189 | $43,120,106 | $285,979,894 |
+| Delay Luck until Works | 174 | Unfinished | 190 | $25,932,516 | $237,167,484 |
+| Skip both income tracks | 141 | Unfinished | 146 | $19,320,727 | $1,032,056,878 |
 
-The SP routes track arcade cash separately. Finishing all 18 games pays **$5,625,000** in first-completion envelopes even if you miss Lighthouse gold.
+Saving for income and Motor buys Motor XI at **80% of Tidal**, well before the last equipment purchase. The separate [pacing check](../verify/focused/collection_pacing.gd) takes hotel service and moves directly between patches. It excludes shopping, searching and minigame time.
 
-For simulated travel, pickup and unload times, use the separate [pacing check](../verify/focused/collection_pacing.gd). It takes hotel service and moves directly between patches. It excludes time spent shopping, searching and playing minigames.
+The cash model excludes the Lobby demo, $634 in hotel clears and finds, the Skate (+15 slots and 10% foot speed), service and refunds, gifts, inherited perks, boosts and arcade prizes. These can change purchase order. The SP routes track the **$5,625,000** in first-completion envelopes separately, including Lighthouse without gold.
 
-### Selling at the Motor gate or after a full sweep
+### Selling at 35% or after a full sweep
 
-At each endpoint, `income_grid.csv` compares 66 pairs of Luck and Tip Jar limits. Each run starts fresh, buys the vacuum then the cheapest upgrades, and sells all carried paper. To qualify, a run must reach both limits, finish the other ten tracks and keep **$55 million** for an Extra Sun Tonic and a Second try. Filter for `best=True` to find the qualifying runs with the lowest spending on Luck and Tip Jar, including ties.
+**35% is a comparison point only.** The extra shop visit finds $19,600,435 in cash and $70 million in unsold paper, with 189 purchases. Selling there instead lets the cheapest-first shopper complete Bag XIV for $66 million, reaching 190 purchases with $23,600,435 left.
 
-| Works swept | Luck | Tip Jar | Spent on both | Cash before aids |
-| --- | --- | --- | ---: | ---: |
-| 35% | V | VII | $12,664,495 | $59,380,970 |
-| 100% | IV | III | $464,495 | $77,740,970 |
+At each endpoint, `income_grid.csv` compares **66 pairs** of Luck and Tip Jar limits. Each fresh run buys the vacuum, shops cheapest first within its limits and sells all carried paper. To qualify, reach both **whole-tier** limits, finish the other ten tracks and keep **$55 million** for an Extra Sun Tonic and a Second try.
 
-Under this strategy, leaving at 35% means sweeping 65 million fewer pieces and spending $12.2 million more on income upgrades. The full-sweep plan uses lower limits from the start.
+No pair qualifies at 35%. After a full sweep, **Luck V with Tip Jar VIII, IX or X** qualifies. The cheapest pair, **V and VIII**, costs **$27,977,605** across 5 Luck and 14 Tip Jar purchases. That leaves **$66,400,435** before aids, or **$11,400,435** after both.
 
 ## Run the local balance report
 
@@ -122,9 +144,10 @@ python -B scripts/economy.py --out evidence/economy
 Open `evidence/economy/report.html` locally. The script runs `economy_sp` and `economy_cash` with isolated Godot saves and the [headless worker and CPU settings](focused-tests.md#cpu-and-workers). These cases stage progress and exercise purchases without playing every input. The script imports on a clean checkout. Use `--import` after asset changes.
 
 - `sp.csv` shows SP by venue and source. Use `works.csv` for the first loadout, `goals.csv` for build costs and `mixes.csv` for feasible wins and sets.
-- `cash.csv` shows venue and Works balances. `cash_routes.csv` compares strategies and flags the first unaffordable purchase.
-- In [`income_grid.csv`](#selling-at-the-motor-gate-or-after-a-full-sweep), `luck` and `tips` are requested limits. Check `luck_level` and `tips_level` for levels reached, `investment` for their cost and `balance` for cash after selling.
-- `report.json` holds the combined data. Keep `capture.json`, `economy_sp.json` and `economy_cash.json` together for fast reruns.
+- `cash.csv` shows room and Works balances. Each track has a completed level and a part index and count. For example, Pull level 5 with index 2 and count 3 means two thirds of VI are fitted. Zero means no part of the next tier is fitted.
+- `cash_routes.csv` compares steps bought, wallet balance, remaining equipment cost and shortfall. A blank `complete_at` means the shopper never finished. `first_infeasible` flags a projected payment that exceeds available cash.
+- In [`income_grid.csv`](#selling-at-35-or-after-a-full-sweep), `luck` and `tips` are whole-tier limits. Compare `luck_level` and `tips_level` with `luck_steps` and `tips_steps` for actual payments. `investment` includes partial purchases. Filter for `best=True` to see the lowest qualifying investment, including ties.
+- `report.json` holds the combined data. Keep `capture.json`, `economy_sp.json` (schema 1) and `economy_cash.json` (schema 2) together. The manifest and report use schema 2. Regenerate older captures before using `--reuse`.
 
 ### Project a change without running Godot
 
@@ -134,17 +157,17 @@ Open `evidence/economy/report.html` locally. The script runs `economy_sp` and `e
 python -B scripts/economy.py --reuse evidence/economy --out evidence/early --path straight --start-sp 4 --finale-sp 2
 python -B scripts/economy.py --reuse evidence/economy --out evidence/wins --path completionist --win-sp 2
 python -B scripts/economy.py --reuse evidence/economy --out evidence/mix --wins 17 --sets 10
-python -B scripts/economy.py --reuse evidence/economy --out evidence/motor --cash-route gate --track motor --price-percent 110
+python -B scripts/economy.py --reuse evidence/economy --out evidence/motor --cash-route checkpoint --track motor --price-percent 110
 ```
 
-These experiments model **fresh runs**. Beta.16 still gives 2 SP at the start, 4 extra at Aurora and 3 per qualifying win.
+These experiments model **fresh runs**. The game gives 2 SP at the start, 4 extra at Aurora and 3 per qualifying win.
 
 - **4 starting SP and 2 extra at Aurora** let you buy Find and three actives immediately. On the straight route the first free passive becomes affordable at 50% of Sunrise instead of 75%. The total after victory stays at 94 SP.
 - At **2 SP per win**, a perfect run ends at 148 SP, 15 short of the full tree. Converted saves can still reach 166 with legacy credit.
 
 Use `--clear-sp` for quarters, clears and victory together, or `--set-sp` for every set. Choose a captured `--path` (`straight`, `keys`, `middle`, `missing_part`, `no_gold` or `completionist`) **or** specify a mix. Include After Hours in `--sets`. The third example reaches 163 SP only after victory. The script rejects impossible combinations and fills in the highest feasible missing count. For example, `--wins 0` allows seven sets.
 
-The last projection prices each Motor purchase at 110% on the route that shops at the gate. Omit `--track` for all equipment. Income and purchase order stay fixed. In beta.16 the higher tuning costs leave the shopper **$5 short on the first bag upgrade** in the Lobby. The route stops there. The remaining margin is only a budget comparison.
+The last projection prices each Motor purchase at 110% on the route with the extra 35% stop. Omit `--track` for all equipment. Income and purchase order stay fixed. Higher tuning costs leave the shopper **$5 short on the first bag upgrade** in the Lobby. The replay stops there. Margin and shortfall still compare full-sweep income with the cost of all gear. Lower prices never add purchases the measured shopper skipped.
 
 ### Measure an edited game
 

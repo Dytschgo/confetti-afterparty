@@ -150,14 +150,17 @@ var closing := false
 var first_ready_ms := 0
 
 func _ready() -> void:
-	if OS.get_cmdline_user_args().has("--factory-playtest") or OS.get_cmdline_user_args().has("--boss-playtest"):
+	var args := OS.get_cmdline_user_args()
+	var boss := args.has("--boss-playtest") or args.has("--boss-maxed")
+	if args.has("--factory-playtest") or boss:
+		# Standalone arenas leave before opening a profile. The host supplies
+		# the full Works reserve when no campaign paper was handed over.
 		process_mode = Node.PROCESS_MODE_DISABLED
-		var args := OS.get_cmdline_user_args()
 		get_tree().set_meta("factory_launch", {
-			"mode": "boss" if args.has("--boss-playtest") else "valley",
+			"mode": "boss" if boss else "valley",
+			"maxed_practice": args.has("--boss-maxed"),
 			"low": args.has("--low"),
 			"reduced": args.has("--reduced"),
-			"confetti": 1000000000 if args.has("--boss-playtest") else 0,
 			"campaign_return": false,
 		})
 		get_tree().change_scene_to_file.call_deferred("res://game/factory/factory_host.tscn")
@@ -587,7 +590,11 @@ func set_mode(next: String) -> void:
 	if journey:
 		# Supplies and the menus show what the player owns, not what is lent.
 		journey.kit.demo_held = mode=="play"
-		if mode!="play":
+		if mode=="play":
+			pages.watch_passives(_on_passive_fired)
+		else:
+			sound.stop_passives()
+			pages.bar.clear_passives()
 			if is_instance_valid(aim_indicator):
 				aim_indicator.hide()
 			collecting_last_tick = false
@@ -796,10 +803,8 @@ func _menu_action(name: String, value: Variant = null) -> void:
 					for cue in narrator_voice.mark_through(&"buy_vacuum"):
 						ledger.mark_narrator_seen(cue)
 					narrator_voice.queue_cue(&"vacuum_sweep",0.25,false,true)
-				elif id=="motor" and (not journey.kit.level(id) or journey.kit.half(id)):
-					sound.play_upgrade(4 if journey.kit.half(id) else mini(journey.kit.motor_steps,4))
 				elif id=="motor":
-					sound.machine_cue(&"motor",journey.kit.level(id))
+					sound.motor_fitting(journey.kit)
 				else:
 					sound.play_upgrade(4 if id=="temper" else clampi(journey.kit.level(id),1,4))
 				var save_started := Time.get_ticks_usec()
@@ -887,6 +892,7 @@ func _award_discovery(item: StringName) -> void:
 
 func _inspect(item: StringName, replay := false) -> void:
 	sound.set_vacuum_intent(false)
+	sound.stop_passives()
 	ui.hide()
 	if not walkthrough and DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -1131,6 +1137,13 @@ func _take_loose(point: Vector2, eye: Vector3) -> PackedInt32Array:
 
 var _scrap_run := false
 
+func _on_passive_fired(id: String) -> void:
+	if mode != "play" or switching or closing or finds.current or journey.current != ledger.room \
+			or pages.bar.belt != journey.kit.belt or not pages.mode.is_empty():
+		return
+	pages.bar.notify_passive(id, _calm_effects())
+	sound.play_passive(id)
+
 func _take_aimed(point: Vector2, eye: Vector3) -> PackedInt32Array:
 	var ids := ledger.take(point,eye,_sweep_bonus())
 	if ids.is_empty() and journey and not ledger.shock_active and Cleaning.can_magnet(journey.kit):
@@ -1138,7 +1151,6 @@ func _take_aimed(point: Vector2, eye: Vector3) -> PackedInt32Array:
 		ids = ledger.take(point,eye,_sweep_bonus()+belt.Passives.EXTRA_REACH)
 		if not ids.is_empty():
 			belt.effects.fire("magnet",belt.training)
-			sound.machine_cue(&"magnet",journey.kit.level("magnet"))
 	return ids
 
 func _mark_loose(ready_now: bool, pulling := false) -> void:
@@ -1773,6 +1785,8 @@ func interact() -> void:
 			message("The fan needs a clear runway  ·  %d left" % ledger.fields[1].lane_obstructions())
 
 func change_room(next_room: int) -> void:
+	if pages:
+		pages.bar.clear_passives()
 	sound.play_door(&"door_open", flat(ledger.position).distance_to(venue.door()))
 	cleaner_voice.cancel_pending()
 	narrator_voice.cancel_pending()
@@ -1909,6 +1923,8 @@ func _save_beside() -> void:
 		_autosave()
 
 func _exit_tree() -> void:
+	if pages and pages.bar and pages.bar.belt.passive_fired.is_connected(_on_passive_fired):
+		pages.bar.belt.passive_fired.disconnect(_on_passive_fired)
 	if journey:
 		journey.finish_autosave()
 
@@ -2530,7 +2546,7 @@ func _smart_sweep_hotel(amount: int, finding := false) -> int:
 	if result.id == "shock":
 		journey.pace().record_shock(ids.size())
 	paper.picked(ids,flat(ledger.position),{},ledger.level("vacuum") > 0)
-	Flash.new().play(self,result,_calm_effects(),pages.receipt,kit.pending()-held,sound,journey.tour.tempered())
+	Flash.new().play(self,result,_calm_effects(),pages.receipt,kit.pending()-held,journey.tour.tempered())
 	update_signs()
 	_after_plugin_pickup_hotel(field,gate_before)
 	if ledger.bag_full():

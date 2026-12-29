@@ -5,7 +5,8 @@ const Fixture = preload("res://verify/focused/fixture.gd")
 const Foil = Journey.Tour.Foil
 const Identity = Journey.Identity
 
-var motor_target := 0 # Extra shop visit, even when this shopper cannot see the final offer yet.
+## Compare a partial Works sweep with a full sale. This has no effect on shop eligibility.
+const CHECKPOINT := Identity.WORKS_TOTAL * 35 / 100
 var _pieces := 0
 var _sales := 0
 var _paid := 0
@@ -63,7 +64,8 @@ func income_case(t: Fixture, swept: int) -> Dictionary:
 	return {
 		"swept": game.valley_swept, "pct": 100.0 * game.valley_swept / Identity.WORKS_TOTAL,
 		"luck": caps.luck, "tips": caps.tips, "luck_level": kit.level("luck"), "tips_level": kit.level("tips"),
-		"caps_reached": kit.level("luck") == caps.luck and kit.level("tips") == caps.tips,
+		"luck_steps": kit.step_index("luck"), "tips_steps": kit.step_index("tips"),
+		"caps_reached": kit.progress("luck") == caps.luck and kit.progress("tips") == caps.tips,
 		"investment": _investment, "earned": _paid + kit.foil_earned, "spent": spent,
 		"balance": kit.cash, "purchases": purchases, "other_complete": complete,
 	}
@@ -73,7 +75,7 @@ func _cadence() -> String:
 	match strategy:
 		"bag-only": return "Sell and shop at a full bag or room end."
 		"carry": return "Standard stops, but in Works sell only at a full bag or room end."
-		"gate": return "As carry, plus a shop visit at the exact Works Motor gate."
+		"checkpoint": return "As carry, plus a comparison stop at 35% of the Works. No equipment is locked."
 	return "Sell and shop after at most one tenth of the room, a full bag or room end."
 
 
@@ -82,11 +84,11 @@ func _batch(room: int, size: int, swept: int) -> int:
 	if strategy == "bag-only":
 		return count
 	var tenth := maxi(1, size / 10)
-	if strategy == "gate" and room == Journey.WORKS:
+	if strategy == "checkpoint" and room == Journey.WORKS:
 		# Keep the ordinary tenth stops on either side of the extra shop visit.
 		count = mini(count, tenth - swept % tenth)
-		if swept < motor_target:
-			count = mini(count, motor_target - swept)
+		if swept < CHECKPOINT:
+			count = mini(count, CHECKPOINT - swept)
 	return mini(count, tenth)
 
 
@@ -115,7 +117,7 @@ func _stop(stage: int, room: int, size: int, swept: int, batch: int) -> String:
 	var sold := 0
 	var paid := 0
 	var cents := kit.cents_per_piece()
-	var carry_bag := room == Journey.WORKS and strategy in ["carry", "gate"]
+	var carry_bag := room == Journey.WORKS and strategy in ["carry", "checkpoint"]
 	if not carry_bag or kit.count == kit.capacity() or after == size:
 		sold = kit.count
 		var due := kit.carry + sold * cents * (Kit.DOLLAR / 100)
@@ -158,16 +160,21 @@ func _receipt(id: String, cost: int, bought: Array[Dictionary]) -> void:
 		if id in caps:
 			_investment += cost
 		return
-	bought.append({"id": id, "cost": cost, "level": kit.level(id), "half": kit.half(id),
+	# Post-purchase state, including the denominator of the next tier when the last part just closed.
+	bought.append({"id": id, "cost": cost, "level": kit.level(id),
+		"part_index": kit.part_index(id), "part_count": kit.part_count(id),
 		"tunes": kit.motor_steps, "rate": rate(), "capacity": kit.capacity(),
 		"cents_per_piece": kit.cents_per_piece()})
 
 
 func _snapshot(stage: int, room: int, size: int, swept: int) -> Dictionary:
 	var levels := {}
+	var partials := {}
 	var maxed := true
 	for id: String in EQUIPMENT:
 		levels[id] = kit.level(id)
+		if kit.part_index(id):
+			partials[id] = [kit.part_index(id), kit.part_count(id)]
 		maxed = maxed and levels[id] == kit.max_level(id)
 	var base := (_pieces - kit.count) * _stock_cents / 100
 	return {
@@ -176,9 +183,9 @@ func _snapshot(stage: int, room: int, size: int, swept: int) -> Dictionary:
 		"swept": swept, "pct": 100.0 * swept / size, "pieces": _pieces,
 		"sales": _sales, "base": base, "tips": _paid - base, "foil": kit.foil_earned,
 		"earned": _paid + kit.foil_earned, "spent": spent, "net": kit.cash,
-		"purchases": purchases, "levels": levels, "halves": kit.halves.duplicate(),
+		"purchases": purchases, "levels": levels, "partials": partials,
 		"motor": drive(), "tunes": kit.motor_steps, "rate": rate(), "capacity": kit.capacity(),
 		"pending": kit.pending(), "held": kit.count, "carry": kit.carry,
 		"cents_per_piece": kit.cents_per_piece(), "foil_per_find": Foil.VALUE[room],
-		"next_motor_gate": game.drive_gate(), "maxed": maxed,
+		"maxed": maxed,
 	}

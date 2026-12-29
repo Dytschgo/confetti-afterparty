@@ -139,6 +139,10 @@ var _chained := false
 var _chime := false
 var _wake := false
 var _withdraw := 0.0
+var _blind := false
+var _slip := Vector3.ZERO
+var signature_beat := 0
+var parried := false
 ## One small, fallible guess made before the wind-up, never recalculated.
 var aim_offset := Vector3.ZERO
 ## Combo options of the current attack (see begin_attack).
@@ -270,14 +274,14 @@ func is_busy() -> bool:
 
 ## He turns with Nick through a wind-up, then the blow is thrown where it was aimed.
 func facing_locked() -> bool:
-	return is_move() and rig.move_clock() >= _plant_at()
+	return is_move() and (_blind or rig.move_clock() >= _plant_at())
 
 
 func _plant_at() -> float:
 	var spec: Dictionary = Rig.MOVES[attack]
 	# Telegraph scaling lengthens the draw, never the turn after the
 	# feet plant. Both hands stop tracking the same real time before a cut.
-	var plant := 0.32 if spec.get("reach", false) else 0.22 if attack == &"thrust" else 0.16 / maxf(1.0, _tscale)
+	var plant := 0.32 if spec.get("reach", false) else 0.22 if spec.has("lunge") else 0.16 / maxf(1.0, _tscale)
 	return float(spec.tell) - plant
 
 ## Restore the entire recovery when the second blow is no longer appropriate.
@@ -333,9 +337,13 @@ func begin_attack(kind: StringName, boss_phase: int, player_pos: Vector3, option
 		_hold = maxf(_hold, 0.24)
 	_tscale = clampf(float(options.get("tempo", 1.0)), 0.4, 2.0)
 	_chained = bool(options.get("chained", false))
+	parried = false
+	signature_beat = int(options.get("signature", 0))
+	_slip = Vector3.ZERO
 	_chime = bool(options.get("chime", false))
 	_wake = kind == &"leap" and phase == 1 and bool(options.get("wake", false))
 	_withdraw = float(options.get("withdraw", 0.0))
+	_blind = bool(options.get("blind", false))
 	aim_offset = options.get("lead", Vector3.ZERO)
 	var phi := atan2(player_pos.z - _origin.z, player_pos.x - _origin.x)
 	match kind:
@@ -358,10 +366,18 @@ func begin_attack(kind: StringName, boss_phase: int, player_pos: Vector3, option
 			_struck_at = -1.0
 			_landed = false
 			rig.set_pose(&"idle")
-			rig.start_move(kind, _hold, _tscale, clampf(_flat(_player + aim_offset - _origin).length() - 2.7, 1.0, 26.0))
+			if Rig.MOVES[kind].has("slip"):
+				var side := _flat(rig.global_basis.x).normalized() * signf(float(options.get("side", 1.0)))
+				_slip = side * float(Rig.MOVES[kind].slip)
+				if (_origin + _slip).length() > Arena.BOSS_RADIUS:
+					_slip *= -1.0
+			var reach := 1.0 if _blind else clampf(_flat(_player + aim_offset - _origin).length() - 2.7, 1.0, 26.0)
+			rig.start_move(kind, _hold, _tscale, reach)
 	attack_started.emit(kind)
 	if WIND_UPS.has(kind):
-		cue.emit(WIND_UPS[kind], rig.hand_position(1 if kind == &"claw" else 0))
+		cue.emit(WIND_UPS[kind], rig.hand_position(1 if kind in [&"claw", &"snatch"] else 0))
+	if signature_beat > 0:
+		cue.emit(&"chime_low" if signature_beat == 2 else &"chime_high", rig.head_position())
 	if _chime:
 		cue.emit(&"chime_high", rig.head_position())
 	if kind in SPELLS:
@@ -370,7 +386,10 @@ func begin_attack(kind: StringName, boss_phase: int, player_pos: Vector3, option
 ## Each family of blows draws back with its own sound.
 const WIND_UPS := {&"thrust": &"wind_thrust", &"dash": &"wind_thrust", &"overhead": &"wind_heavy", &"leap": &"wind_heavy",
 	&"cleave": &"wind_sweep", &"backhand": &"wind_sweep", &"spin": &"wind_sweep", &"claw": &"wind_claw",
-	&"retreat": &"wind_sweep"}
+	&"retreat": &"wind_sweep", &"flick": &"wind_sweep", &"needle": &"wind_thrust",
+	&"lift": &"wind_sweep", &"kick": &"wind_claw", &"snatch": &"wind_claw",
+	&"traverse": &"wind_sweep", &"false_hour": &"wind_heavy", &"stutter": &"wind_thrust", &"intercept": &"wind_thrust",
+	&"reap": &"wind_sweep", &"impale": &"wind_thrust", &"wing_cut": &"wind_sweep", &"plummet": &"wind_heavy"}
 
 func _gap() -> float:
 	return _flat(_player - rig.global_position).length()
@@ -389,18 +408,23 @@ func _step_move(delta: float) -> void:
 			rig.reach = clampf(_flat(_player + aim_offset - _origin).length() - 2.7, 1.0, 26.0)
 		# A planted chop lands close enough to cover the front foot even
 		# when Nick steps forward during the last part of the descent.
-		var space := 3.65 if attack == &"overhead" else 2.7
+		var space := 3.90 if attack == &"snatch" else 3.65 if attack == &"overhead" else 2.7
 		rig.tuck = lerpf(rig.tuck, clampf(space - _gap(), 0.0, 1.1), 1.0 - exp(-12.0 * delta))
 	var prior := rig.move_clock()
 	var moved: Dictionary = rig.step_move(delta)
 	rig.rotation.y += float(moved.turn)
+	if not _slip.is_zero_approx():
+		var slide := smoothstep(0.16, 0.54, rig.move_clock()) - smoothstep(0.16, 0.54, prior)
+		rig.position = _clamp_radius(rig.position + _slip * slide, Arena.BOSS_RADIUS)
 	if _withdraw > 0.0 and stage == &"telegraph":
 		var plant := _plant_at()
 		var drawn := smoothstep(0.0, plant, rig.move_clock()) - smoothstep(0.0, plant, prior)
 		_carry(-_withdraw * drawn)
-	var stride := armor.stride() if armor and attack in [&"dash",&"thrust"] else 1.0
+	var stride := armor.stride() if armor and attack in [&"dash",&"thrust",&"stutter",&"impale",&"intercept"] else 1.0
 	_carry(float(moved.advance)*stride)
 	var at: float = rig.move_clock()
+	if spec.has("turn_at") and prior < spec.turn_at and at >= spec.turn_at:
+		cue.emit(&"wind_sweep" if attack == &"false_hour" else &"boot", rig.hand_position(0))
 	# Tie the lower note to the animation so a stagger silences it.
 	if _chime and prior < 0.36 and at >= 0.36:
 		cue.emit(&"chime_low", rig.head_position())
@@ -412,7 +436,7 @@ func _step_move(delta: float) -> void:
 		_draw_windup(stride)
 	# The first-half answer to prolonged retreat has the same violet blade
 	# as a winged slam. It pulses sooner and leaves more time to jump.
-	var ring := _wake or (phase >= 2 and attack in [&"leap", &"overhead"])
+	var ring := _wake or (phase >= 2 and attack in [&"leap", &"overhead", &"plummet"])
 	var warning := 0.85 if _wake else 0.50
 	rig.omen = smoothstep(float(spec.hit) - warning, float(spec.hit) - 0.25, at) if ring and stage != &"recover" else 0.0
 	if stage == &"active":
@@ -437,10 +461,12 @@ func _step_move(delta: float) -> void:
 ## not a damage area. The real weapon still owns every contact. Use the same
 ## floor mesh as the paper waves so no extra draw or effect nodes are needed.
 func _draw_windup(stride: float) -> void:
-	var straight := attack in [&"thrust", &"dash", &"leap", &"overhead"]
+	var spec: Dictionary = Rig.MOVES[attack]
+	var straight := spec.has("lunge") or spec.has("reach") or spec.has("line") or attack == &"overhead" \
+			or (attack == &"false_hour" and rig.move_clock() < float(spec.turn_at))
 	if not straight and not _chained:
 		return
-	var center := (_flat(rig.global_position) if _withdraw > 0.0 else _origin) + Vector3.UP * 0.075
+	var center := (_flat(rig.global_position) if _withdraw > 0.0 or not _slip.is_zero_approx() else _origin) + Vector3.UP * 0.075
 	var forward := _flat(rig.global_basis.z).normalized()
 	var side := forward.cross(Vector3.UP)
 	var k := windup()
@@ -457,8 +483,8 @@ func _draw_windup(stride: float) -> void:
 	if not straight:
 		return
 	var length := 3.4
-	if attack != &"overhead":
-		var travel := clampf(rig.reach, 3.0, 6.8) if attack == &"thrust" else rig.reach
+	if spec.has("lunge") or spec.has("reach"):
+		var travel := clampf(rig.reach, 3.0, 6.8) if spec.has("lunge") else rig.reach
 		length = clampf(travel * stride + 2.7, 3.4, 16.0)
 	var point := center + forward * length
 	var shoulder := point - forward * 0.95
@@ -490,17 +516,41 @@ func _carry(advance: float) -> void:
 	var ahead := _flat(rig.global_basis.z).normalized()
 	var to := _flat(_player - rig.global_position)
 	if advance > 0.0 and to.dot(ahead) > 0.0 and to.slide(ahead).length() < 1.1:
-		advance = minf(advance, maxf(0.0, to.dot(ahead) - (1.8 if attack == &"claw" else 2.5)))
+		var close := attack in [&"claw", &"snatch", &"kick"]
+		advance = minf(advance, maxf(0.0, to.dot(ahead) - (1.8 if close else 2.5)))
 	rig.position += ahead * advance
 	rig.position = _clamp_radius(rig.position, Arena.BOSS_RADIUS)
 
 func weapon_segments() -> Array:
-	if attack == &"claw":
+	if attack == &"kick":
+		return rig.boot_segment()
+	if attack in [&"claw", &"snatch"]:
 		return [rig.glove_position(),rig.glove_position()+rig.glove_reach()]
 	return rig.blade_segment()+[rig.elbow(0)]
 
+
+## Steel must actually meet steel during the short crossguard pose. A
+## strike outside the guard, a heavy blow, a shot or an Ultra still lands.
+func binds(hilt: Vector3, tip: Vector3) -> bool:
+	if attack != &"traverse" or stage != &"telegraph" or parried:
+		return false
+	var at := rig.move_clock()
+	if at < 0.18 or at > 0.43:
+		return false
+	var edge := rig.blade_segment()
+	if seg_seg_distance(edge[0], edge[1], hilt, tip) > 0.23:
+		return false
+	var contact := Geometry3D.get_closest_points_between_segments(edge[0], edge[1], hilt, tip)
+	parried = true
+	_spark(contact[0], true)
+	cue.emit(&"seal", contact[0])
+	return true
+
+
 func _sweep_weapon(spec: Dictionary, at: float, prior: float) -> void:
 	var glove := bool(spec.get("glove", false))
+	var boot := bool(spec.get("boot", false))
+	var spinning := attack in [&"spin", &"reap"]
 	var now := weapon_segments()
 	var was := _edge_was if not _edge_was.is_empty() else now
 	_edge_was = now
@@ -526,11 +576,11 @@ func _sweep_weapon(spec: Dictionary, at: float, prior: float) -> void:
 		var head := center + Vector3.UP*1.45
 		var hilt := (was[0] as Vector3).lerp(now[0], k)
 		var tip := (was[1] as Vector3).lerp(now[1], k)
-		var gap := seg_seg_distance(hilt, tip, feet, head) - (0.62 if glove else BLADE_REACH)
-		if not glove:
+		var gap := seg_seg_distance(hilt, tip, feet, head) - (0.62 if glove else 0.47 if boot else BLADE_REACH)
+		if not glove and not boot:
 			gap = minf(gap, seg_seg_distance((was[2] as Vector3).lerp(now[2], k), hilt, feet, head) - ARM_REACH)
 		if gap > 0.0:
-			if gap < ROLL_BRUSH and attack != &"spin" and rolling.is_valid() and bool(rolling.call()):
+			if gap < ROLL_BRUSH and not spinning and rolling.is_valid() and bool(rolling.call()):
 				_struck_at = at
 				return
 			continue
@@ -544,7 +594,7 @@ func _sweep_weapon(spec: Dictionary, at: float, prior: float) -> void:
 			_struck_at = at
 			_spark(_player + Vector3(0, 1.1 + _hop, 0), true)
 		else:
-			if attack != &"spin" and rolling.is_valid() and bool(rolling.call()):
+			if not spinning and rolling.is_valid() and bool(rolling.call()):
 				# He rolled through the steel: this blow is settled. Its tail may
 				# not catch him again as he comes up. Only the spin comes round.
 				_struck_at = at
@@ -553,6 +603,9 @@ func _sweep_weapon(spec: Dictionary, at: float, prior: float) -> void:
 ## Stop the current attack (stagger, phase change, defeat). Hazards already
 ## in flight keep flying unless clear_hazards() is also called.
 func cancel_attack() -> void:
+	signature_beat = 0
+	_blind = false
+	_chained = false
 	if attack == &"":
 		return
 	_drop_orbiting()
@@ -645,6 +698,9 @@ func _set_stage(next: StringName) -> void:
 
 func _finish() -> void:
 	var kind := attack
+	signature_beat = 0
+	_blind = false
+	_chained = false
 	attack = &""
 	stage = &""
 	_t = 0.0

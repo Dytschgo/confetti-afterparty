@@ -32,7 +32,16 @@ Assert-FocusedSelection 'verify/focused/uniform_sales.gd' @('full-belt', 'partia
 Assert-FocusedSelection 'game/campaign/venue_link.gd' @('full-belt', 'partial-service', 'migrated-q-low')
 Assert-FocusedSelection 'ui/ability_strip.gd' @('full-belt')
 Assert-FocusedSelection 'verify/focused/boost_visits.gd' @('boost-visits')
-Assert-FocusedSelection 'ui/ability_strip.gd' @('boost-visits', 'cast-feedback')
+Assert-FocusedSelection 'ui/ability_strip.gd' @('boost-visits', 'cast-feedback', 'skill-cleaning', 'skill-passives')
+Assert-FocusedSelection 'ui/journey_overlay.gd' @('skill-cleaning')
+foreach ($path in 'ui/passive_cues.gd', 'game/campaign/passive_bank.gd', 'assets/audio/passives/shock.wav.import',
+        'scripts/audio/passives.py') {
+    Assert-FocusedSelection $path @('skill-cleaning', 'skill-passives')
+}
+foreach ($part in 'scene', 'hud', 'audio') {
+    Assert-FocusedSelection "game/factory/boss/boss_$part.gd" @('skill-passives')
+    Assert-FocusedSelection "game/factory/valley/valley_$part.gd" @('beta-journey')
+}
 Assert-FocusedSelection 'game/campaign/venue_link.gd' @('boost-visits', 'connected-excursions')
 Assert-FocusedSelection 'game/scale/orbital_passage.gd' @('connected-service-save')
 Assert-FocusedSelection 'game/scale/tidal_passage.gd' @('connected-service-save')
@@ -54,6 +63,7 @@ Assert-FocusedSelection 'ui/loadout_page.gd' @('beta-journey', 'finale-saves')
 Assert-FocusedSelection 'game/sounds.gd' @('beta-journey', 'works-reserve', 'finale-saves')
 Assert-FocusedSelection 'game/factory/valley/valley_scene.gd' @('beta-journey', 'works-reentry', 'works-reserve', 'finale-saves')
 Assert-FocusedSelection 'game/factory/boss/proprietor_director.gd' @('boss-decisions', 'boss-replay', 'beta-journey', 'finale-saves')
+Assert-FocusedSelection 'verify/fixtures/proprietor_trials.gd' @('boss-decisions', 'boss-fairness') @('boss-replay', 'boss-melee-duels')
 Assert-FocusedSelection 'scripts/play_boss.py' @('boss-replay')
 Assert-FocusedSelection 'verify/focused/boss_play.gd' @('boss-replay')
 $meleeCounts = @{ mechanics = 90; duels = 17; gunners = 12 }

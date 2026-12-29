@@ -77,6 +77,7 @@ class WindowsPackage(unittest.TestCase):
     def test_live_banks_and_caption_only_boss_dialogue(self):
         self.assertEqual(sum(name.startswith("ui/art/") for name in self.targets), 34)
         self.assertEqual(sum(name.startswith("ui/fonts/") for name in self.targets), 3)
+        self.assertEqual(sum(name.startswith("assets/audio/passives/") for name in self.targets), 6)
         self.assertEqual(audit(self.files), len(self.files))
 
     def test_registered_scripts_are_required(self):
@@ -122,7 +123,8 @@ class WindowsPackage(unittest.TestCase):
 
     def test_named_assets_cannot_be_replaced_by_an_unrelated_import(self):
         for name in ("ui/art/title_party.jpg", "ui/art/wake_prism.png", "ui/art/wake_saw.png",
-                     "assets/audio/gallery/place_monocle.mp3", "assets/audio/valley/mill_loop.wav"):
+                     "assets/audio/gallery/place_monocle.mp3", "assets/audio/valley/mill_loop.wav",
+                     "assets/audio/passives/time_warp.wav"):
             with self.subTest(name=name):
                 files = self.files.copy()
                 files[name + ".unused.import"] = files.pop(name + ".import")

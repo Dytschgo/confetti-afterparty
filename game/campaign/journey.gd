@@ -70,8 +70,7 @@ var donated := 0
 var ship_award := false
 var warning := ""
 var started := false
-# This saved flag belongs to the classic route. Collection looks up the
-# next fitting by venue so the reordered doors do not change its meaning.
+# Historical classic saves can carry this flag. It no longer affects offers.
 var drives_paced := false
 # The shop hint follows a visit back to the hotel but is never saved.
 var seen_drive := 0
@@ -183,9 +182,6 @@ func _block() -> bool:
 
 func _bind() -> void:
 	kit.bonuses(milestone)
-	kit.motor_offer = drive_gate
-	kit.motor_prize_offer = collection_drive_gate.bind(true) if collection else Callable()
-	kit.bag_offer = bag_gate
 	hotel.bank = null
 	hotel.kit = kit
 	hotel.levels = kit.levels
@@ -351,58 +347,7 @@ func title(id: int) -> String:
 	return ["Hotel Lobby","The After Hours"][id] if id < 2 else Tour.NAMES[id-2]
 
 const DRIVE_NUMERALS := ["","I","II","III","IV","V","VI","VII","VIII","IX","X","XI"]
-const FIRST_PACED_DRIVE := 5
-const DRIVE_STOPS := ["Ballroom","Winter","Ocean","Neon","Orbital","Aurora","Ember","Tidal"]
 
-## Fit the next part at any shop once the named floor is far enough along.
-## Neither a later room ID nor a souvenir key is proof of a sweep. Already
-## installed parts, including equipment in older saves, never pass this check.
-func collection_drive_gate(whole := false) -> Dictionary:
-	var level := kit.level("motor")
-	if level>=Kit.Trial.MOTOR_STOPS.size():
-		return {}
-	var stops: Array = Kit.Trial.MOTOR_STOPS[level]
-	if stops.is_empty():
-		return {}
-	var step: Array = stops[0] if not whole and kit.half_next("motor") else stops.back()
-	var venue: String = step[0]
-	var percent: int = step[1]
-	var room := WORKS if venue=="works" else Identity.room_for(venue)
-	var size: int = Identity.WORKS_TOTAL if room==WORKS else TOTALS[room]
-	var target := (size*percent+99)/100
-	var cleaned := 0
-	if room==WORKS:
-		cleaned = valley_swept
-	elif room==current:
-		cleaned = removed()
-	elif room<clocks.size():
-		cleaned = clocks[room].removed
-	if cleaned>=target:
-		return {}
-	var label := "Orbital" if venue=="orbit" else venue.capitalize()
-	return {"room":room,"label":"%s %d%%"%[label,percent],"target":target,"cleaned":cleaned}
-
-## Motor IV is within reach after the first $1,800 sale. The seven
-## later machines each have a venue launch. Your access follows your
-## progress to every shop, including on the way back to the hotel.
-## Keys on the item wall grant early access even on voluntary replays.
-func drive_gate() -> Dictionary:
-	if collection:
-		return collection_drive_gate()
-	var next := kit.level("motor")+1
-	if not drives_paced or next < FIRST_PACED_DRIVE or next > Kit.COSTS.motor.size():
-		return {}
-	var room := next-2
-	var key := "key%d"%(room+99)
-	if kit.items.has(key) or (visited >> (room+1)) != 0:
-		return {}
-	var target: int = TOTALS[room]/4
-	var cleaned: int = removed() if current==room else clocks[room].removed
-	if cleaned >= target:
-		return {}
-	return {"room":room,"label":DRIVE_STOPS[room-2]+" 25%","target":target,"cleaned":cleaned,"key":key}
-
-## The regular motor offer already checks the vac, cash, and room gate.
 ## Leave the first three motors to the free service or deliberate purchase.
 func unseen_drive() -> int:
 	var tier := kit.level("motor")+1
@@ -410,24 +355,16 @@ func unseen_drive() -> int:
 		return 0
 	return 0 if not collection and kit.service_ready(hotel_clean()) else tier
 
-## B opens Supplies on the floor. Mention a fitting once when the player
-## has both the cleanup milestone and enough spendable cash, even mid-bag.
+## Mention each affordable fitting once, even mid-bag.
 func fitting_notice() -> String:
 	if not collection or kit.level("motor")<3 or not kit.count:
 		return ""
-	var mark := 2*kit.level("motor")+int(kit.half("motor"))
+	var mark := kit.step_index("motor")
 	if mark==_announced_fitting or not unseen_drive():
 		return ""
 	_announced_fitting = mark
 	var step := "Finish Motor " if kit.half("motor") else "Fit Motor "
 	return "B  Supplies   ·   "+step+DRIVE_NUMERALS[kit.level("motor")+1]
-
-## The first bag for the big halls would swallow all of After Hours at once.
-func bag_gate() -> Dictionary:
-	if not collection or Kit.Bags.next_level(kit.level("bag"),kit.former_capacity) != 3 or current > 1 or visited >> 2 != 0 or hotel_clean():
-		return {}
-	var target: int = TOTALS[1]
-	return {"room":1,"label":"After Hours 100%","target":target,"cleaned":target-hotel.fields[1].left}
 
 func buy(id: String) -> bool:
 	if not kit.buy(Kit.HOTEL.get(id,id)):
@@ -971,7 +908,7 @@ func begin() -> bool:
 		return false
 	started = true
 	hotel.campaign_started = true
-	drives_paced = not collection
+	drives_paced = false
 	# Restored games keep their original lane positions.
 	var prior_fields := hotel.fields
 	var old_wake: bool = prior_fields[1].fan_wake

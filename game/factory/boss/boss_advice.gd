@@ -8,6 +8,19 @@ const Controls = preload("res://game/controls.gd")
 
 ## Blow: [name, what he does first, what helps, the answer as boss_answers.gd names it].
 const BLOWS := {
+	&"flick": ["the quick cut", "He crooks his wrist at his hip.", "Roll in through the cut. Watch for the return.", "roll in"],
+	&"needle": ["the short stab", "The guard tucks into his ribs.", "Roll right as his elbow straightens.", "roll right"],
+	&"lift": ["the rising cut", "The point drops to the paving.", "Roll in as the blade rises.", "roll in"],
+	&"kick": ["the brass heel", "He leans back and lifts one knee.", "Roll back before the boot straightens.", "roll back"],
+	&"snatch": ["the iron grip", "The empty glove opens above you.", "Roll back as his fingers close.", "roll back"],
+	&"traverse": ["the guard counter", "He guards across his chest and slips sideways.", "Wait for the side step, then roll in.", "roll in"],
+	&"false_hour": ["the false hour", "The glove lets go above his head.", "Wait for the sword to turn flat, then roll in.", "roll in"],
+	&"stutter": ["the broken step", "His front foot checks the first lunge.", "Wait through the check. Roll right on the second step.", "roll right"],
+	&"intercept": ["the stop-thrust", "He springs forward with the point up.", "Roll right before it levels. Drink while he recovers.", "roll right"],
+	&"reap": ["the reverse sweep", "The point winds to the opposite side.", "Roll back as he turns. Stay outside the second pass.", "roll back"],
+	&"impale": ["the running point", "His glove brushes the stones.", "Break sideways once the point is set.", "roll left"],
+	&"wing_cut": ["the wing cut", "He banks under one wing.", "Roll in under the edge. Watch for a dive.", "roll in"],
+	&"plummet": ["the bell drop", "He hangs above a downward point.", "Roll left as he drops. Jump the ring.", "roll left"],
 	&"cleave": ["the wide cut", "His sword swings far out to the side.", "Roll in, through the blade, as it comes round.", "roll in"],
 	&"backhand": ["the backhand", "He draws the sword behind his shoulder.", "Roll in as the blade comes forward.", "roll in"],
 	&"overhead": ["the overhead chop", "His sword goes high over his head.", "Roll to the side as it falls.", "roll left"],
@@ -48,6 +61,8 @@ static func slip(blow: Dictionary) -> String:
 
 
 static func title(blow: Dictionary) -> String:
+	if int(blow.get("signature", 0)) > 0:
+		return "The Thirteenth Hour"
 	if blow.get("chime", false):
 		return "The Last Chime"
 	return "Last blow: " + String(BLOWS[blow.source][0]) if BLOWS.has(blow.get("source")) else ""
@@ -59,7 +74,9 @@ static func words(blow: Dictionary, hits: Dictionary) -> String:
 	if entry.is_empty():
 		return ""
 	var said := "%s %s" % [entry[1], entry[2]]
-	if blow.get("chime", false):
+	if int(blow.get("signature", 0)) > 0:
+		said = "Three diamonds. Turn through the wing, read the return, then dodge the dive and jump the ring."
+	elif blow.get("chime", false):
 		said = "Wait through both bells. Roll sideways as the hands meet at the diamond."
 	elif blow.get("follow", false):
 		said = "Two gold ticks warn of a second strike. " + entry[2]

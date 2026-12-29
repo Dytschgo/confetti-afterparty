@@ -53,7 +53,7 @@ static func fresh_journey(path: String) -> Journey:
 	if not j.open(profile,hotel) or not j.begin():
 		return null
 	j.visited = 2047
-	j.kit.cash = 475000000
+	j.kit.cash = 700000000
 	hotel.settings.low_graphics = true
 	hotel.settings.volume = 0.0
 	return j

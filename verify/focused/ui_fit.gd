@@ -32,7 +32,6 @@ func _journey(cash: int) -> Journey:
 	j.kit = Kit.new(true)
 	j.tour.kit = j.kit
 	j.tour.upgrades = j.kit.levels
-	j.drives_paced = false
 	j.kit.cash = cash
 	return j
 

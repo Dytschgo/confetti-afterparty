@@ -128,60 +128,45 @@ func _travel(destination: int) -> bool:
 	return _check(g.journey==j and j.current==destination,"entered "+j.title(destination))
 
 
-# Only the first locked row is intentionally attempted. Zero funds would
-# exercise affordability rather than the new Winter contract condition.
-func _try_locked_drive() -> bool:
-	var j = g.journey
-	var k = j.kit
-	var gate: Dictionary = j.drive_gate()
-	var row := g.pages.shop.find_child("Buy_motor",true,false) as Button
-	var wallet: int = k.cash
-	if not _check(j.current==3 and j.drives_paced and k.level("motor")==4 and k.price("motor")==3900
-			and wallet>=3900 and not k.affordable("motor") and not k.count and not j.removed()
-			and gate.get("room")==3 and gate.get("key")=="key102" and gate.get("target")==750000
-			and gate.get("cleaned")==0 and row!=null and row.get_node("Status").text=="Winter 25%",
-			"funded Motor V awaits Winter key or quarter"):
-		return false
-	host.chapter(_name+" / Motor V funded but locked")
-	var cues: Array = []
-	var note := func(id): cues.append(id)
-	g.sound.cue_dispatched.connect(note)
-	var entered := await _choose(g.pages.shop,"Buy_motor")
-	g.sound.cue_dispatched.disconnect(note)
-	var reply := g.pages.shop.get_node("SupplyShell/Receipt") as Label
-	if not _check(entered and cues.count(&"shop_denied")==1 and not cues.has(&"shop_upgrade")
-			and reply.is_visible_in_tree() and reply.text=="Opens at Winter 25%"
-			and g.pages.mode=="shop" and k.level("motor")==4 and k.cash==wallet and not k.count
-			and j.drive_gate()==gate and not g.save_failed,"denied once, no payment or fit"):
-		return false
-	print("TOUR_DENIED ",JSON.stringify({"room":3,"tier":5,"price":3900,"before":wallet,
-			"after":k.cash,"motor":k.level("motor"),"gate":gate,"denials":cues.count(&"shop_denied")}))
-	return await _snap("motor-5-denied",24)
-
-
+# Spend the Ballroom proceeds before touching Winter paper or its key.
+# Iterate to the end of each ladder so a blocked sale cannot silently end it.
 func _shop() -> bool:
-	var kit = g.journey.kit
+	var j = g.journey
+	var kit = j.kit
+	var room: int = j.current
 	host.chapter(_name+" / Supplies")
 	await h.tap(KEY_B)
-	if not _check(g.pages.mode=="shop","B opens supplies"):
+	if not _check(g.pages.mode=="shop" and not kit.count and not j.removed(),"B opens supplies on arrival"):
 		return false
 	var start := purchases.size()
-	var room: int = g.journey.current
-	if not _check(g.journey.drives_paced and kit.level("motor")==room and kit.affordable("motor"),
-			"next drive now available"):
+	if room==3 and not _check(start==0 and kit.level("motor")==3 and not kit.items.has("key102"),
+			"Winter entry with the serviced Motor and no Winter key"):
 		return false
 	for id in ["motor","tips","speed","wide","bag"]:
-		while kit.affordable(id):
-			if id=="motor" and not _check(kit.level(id)==room,"only one new drive at entry"):
-				return false
+		while kit.level(id)<kit.max_level(id):
 			var price: int = kit.price(id)
 			var cash: int = kit.cash
 			var tier: int = kit.level(id)+1
-			if not await _choose(g.pages.shop,"Buy_"+id):
+			var offer: Dictionary = g.pages.shop.fact(id)
+			if not _check(room==3 and price>0 and cash>=price and kit.affordable(id)
+					and offer.cost==price and offer.status=="Ready" and not offer.locked,
+					"funded %s %d ready before the first pickup"%[id,tier]):
 				return false
-			if not _check(kit.cash==cash-price and kit.level(id)==tier and not g.save_failed,"paid %s %d"%[id,tier]):
+			var cues: Array = []
+			var note := func(cue): cues.append(cue)
+			g.sound.cue_dispatched.connect(note)
+			var entered := await _choose(g.pages.shop,"Buy_"+id)
+			g.sound.cue_dispatched.disconnect(note)
+			if not _check(entered and cues.count(&"shop_upgrade")==1 and not cues.has(&"shop_denied")
+					and kit.cash==cash-price and kit.level(id)==tier and not g.save_failed,
+					"paid %s %d once"%[id,tier]):
 				return false
-			var record := {"room":g.journey.current,"id":id,"tier":tier,"price":price,"after":kit.cash}
+			if id=="motor" and tier==5:
+				var reply := g.pages.shop.get_node("SupplyShell/Receipt") as Label
+				if not _check(price==3900 and reply.is_visible_in_tree() and reply.text=="Motor V  −$3,900"
+						and not j.removed() and not kit.items.has("key102"),"Motor V receipt before Winter progress"):
+					return false
+			var record := {"room":room,"id":id,"tier":tier,"price":price,"after":kit.cash}
 			print("TOUR_BUY ",JSON.stringify(record))
 			purchases.append(record)
 			await h.frames(5)
@@ -189,9 +174,8 @@ func _shop() -> bool:
 				host.chapter(_name+" / Motor "+str(tier)+" installed")
 				if not await _snap("motor-"+str(tier),9):
 					return false
-				if room==3 and not await _try_locked_drive():
-					return false
-	if not _check(kit.level("motor")==room+1 and not kit.affordable("motor"),"one paid tier per arrival"):
+	if not _check(purchases.size()==23 and kit.level("motor")==11 and kit.level("bag")==4,
+			"all 23 Winter purchases retained"):
 		return false
 	if not await _snap("supplies" if start==purchases.size() else "receipt",9):
 		return false
@@ -347,7 +331,7 @@ func _cold(final: bool) -> bool:
 	if not await _choose(g.ui,"ResumeButton") or not await _bind():
 		return false
 	var j = g.journey
-	if not _check(j!=old and j.drives_paced and j.current==(10 if final else 0) and j.completed==final and j.warning.is_empty()
+	if not _check(j!=old and j.current==(10 if final else 0) and j.completed==final and j.warning.is_empty()
 			and j.kit.levels==levels and j.kit.cash==wallet and not j.kit.count and not j.kit.carry
 			and j.milestone.lifetime==lifetime and j.hotel_clean() and j.rooms["2"].gallery_mask==7
 			and j.rooms["2"].gallery_found==7 and j.rooms["2"].live==0 and j.kit.items.has("key101")
@@ -365,7 +349,7 @@ func run(observer: Node, pilot_script: Script) -> bool:
 	floor_script = pilot_script
 	if not await _bind():
 		return false
-	if not _check(g.journey.current==2 and g.journey.kit.serviced and g.journey.kit.cash==2315
+	if not _check(g.journey.current==2 and g.journey.kit.serviced and g.journey.kit.cash==2449
 			and g.journey.kit.level("motor")==3 and g.journey.kit.level("wide")==1 and g.journey.hotel_clean()
 			and g.hunt.found==0 and g.hunt.placed==0,"earned Ballroom loadout"):
 		return false

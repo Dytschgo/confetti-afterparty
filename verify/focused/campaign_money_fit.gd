@@ -175,10 +175,8 @@ func _shop(j: Journey) -> void:
 	shop.find_child("AbilitiesTab",true,false).pressed.emit()
 	await _settle()
 	await _prices(shop,j)
-	# Smallest bag: the longest shortfalls. Every drive key is held, so no gate
-	# replaces them.
+	# The smallest carried sale leaves the longest shortfalls.
 	shop.find_child("SuppliesTab",true,false).pressed.emit()
-	j.drives_paced = true
 	while j.kit.pending()==0 and j.kit.deposit(1):
 		pass
 	await _short_prices(shop,j)

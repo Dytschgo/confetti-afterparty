@@ -1,7 +1,7 @@
 extends CanvasLayer
 ## The Proprietor fight. It leaves the hotel's glass behind: thin gold bars and
 ## carved letters stand straight on the picture, as in the fights it takes after.
-## - Top left: health over stamina, and the two boss passives beside them.
+## - Top left: health over stamina, and the boss passives beside them.
 ## - Bottom left: the tonic and the Ultras he brought, the chosen one first.
 ## - Bottom centre: the boss, with a mark where the second phase starts, his
 ##   poise under it, and the damage just dealt. What to press shows above.
@@ -88,10 +88,9 @@ var _strong := ThemeKit.font(700)
 var _carved := ThemeKit.fight(700, 1)
 var _back := ThemeKit.A.glass("room_plate")
 var _cap := ThemeKit.A.glass("keycap")
-## Boss passives: the longest wait seen since each was last ready, and the
-## moment of light when one fires.
+## The cooldown ring can be restored without replaying the activation.
 var _passive_wait := {}
-var _passive_fired := {}
+var cues := preload("res://ui/passive_cues.gd").new()
 var _name_time := 0.0
 ## 1 right after [C], while the medallions move up one place.
 var _turn := 0.0
@@ -171,6 +170,8 @@ func _ready() -> void:
 	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_canvas.painter = _paint
 	root.add_child(_canvas)
+	cues.fight = true
+	_canvas.add_child(cues)
 	_build_banner(root)
 	_build_menu(root)
 
@@ -203,7 +204,7 @@ func update_view(view: Dictionary, delta: float) -> void:
 	if more > 0 and not _view.is_empty():
 		_freed = more + (_freed if _freed_left > 0.0 else 0)
 		_freed_left = 1.6
-	_watch_passives(view, delta)
+	_watch_passives(view)
 	_view = view
 	_time += delta
 	# The ammunition steps aside while the sword does the work.
@@ -266,6 +267,8 @@ static func hint_text() -> String:
 	return "\n".join(rows)
 
 func reset_feedback() -> void:
+	clear_passives()
+	_passive_wait.clear()
 	_hit = 0.0
 	_bloom = 0.0
 	_spread = 0.0
@@ -285,6 +288,13 @@ func start_boss_at(ratio: float) -> void:
 func set_hud_visible(on: bool) -> void:
 	_hud_visible = on
 	_canvas.visible = on
+
+func notify_passive(id: String, quiet := false) -> void:
+	if _hud_visible and not menu_open():
+		cues.play(id, quiet or reduced_motion)
+
+func clear_passives() -> void:
+	cues.clear()
 
 func show_banner(title: String, subtitle: String, seconds: float, color := Look.GOLD_PALE, kind := &"") -> void:
 	_banner_kind = kind
@@ -384,9 +394,12 @@ func show_phase_two(refilled := false) -> void:
 var _half_offered := false
 ## The campaign, for "Where to?". Null outside of one.
 var campaign: RefCounted
+var maxed_practice := false
 
 ## The way out of the fight, the same in the pause menu and after a loss.
 func _ways_out() -> Array:
+	if maxed_practice:
+		return [["Quit practice", &"quit"]]
 	return [["Where to?", &"places"]] if campaign else [["Leave", &"lobby"]]
 
 ## The same choice of places as in every pause menu.
@@ -396,17 +409,22 @@ func open_places() -> void:
 
 func show_pause(half := _half_offered) -> void:
 	_half_offered = half
-	var rows := [["Resume", &"resume"], ["Restart fight", &"restart"]] + _ways_out() + [["Settings", &"settings"], ["Controls", &"controls"],
-			["Main menu", &"title"], ["Quit game", &"quit"]]
+	var rows := [["Resume", &"resume"], ["Restart fight", &"restart"]]
+	if not maxed_practice:
+		rows.append_array(_ways_out())
+	rows.append_array([["Settings", &"settings"], ["Controls", &"controls"]])
+	rows.append_array(_ways_out() if maxed_practice else [["Main menu", &"title"], ["Quit game", &"quit"]])
 	if half:
 		rows.insert(2, ["Start at the second half", &"half"])
 	if kit_enabled:
 		rows.insert(3 if half else 2, ["Prepare next attempt", &"kit"])
-	_open_menu(&"pause", "The Proprietor", "", Look.GOLD_PALE, rows)
+	_open_menu(&"pause", "The Proprietor", "Maxed practice · No saves" if maxed_practice else "", Look.GOLD_PALE, rows)
 
 func show_victory(summary: Dictionary, crown := false) -> void:
 	clear_banner()
 	var rows := [["To the Lobby", &"continue"], ["Fight the whole fight" if summary.get("half", false) else "Fight again", &"fight_again"]]
+	if maxed_practice:
+		rows = [rows[1]] + _ways_out()
 	if kit_enabled:
 		rows.append(["Change fight kit", &"kit"])
 	_open_menu(&"victory", "", "", ThemeKit.IVORY, rows)
@@ -416,6 +434,8 @@ func show_victory(summary: Dictionary, crown := false) -> void:
 func show_defeat(summary: Dictionary, half := false) -> void:
 	clear_banner()
 	var body := "The Proprietor had %d%% health remaining." % int(ceil(float(summary.get("boss_hp_ratio", 1.0)) * 100.0))
+	if summary.has("boss_hp_remaining"):
+		body = "%d HP left   ·   %.1f DPS" % [ceili(summary.boss_hp_remaining), summary.effective_dps]
 	var blow: Dictionary = summary.get("last_blow", {})
 	_menu_blow.text = Advice.title(blow)
 	_menu_advice.text = Advice.words(blow, summary.get("hits", {}))
@@ -600,6 +620,7 @@ func _menu_label(parent: Control, style: String) -> Label:
 	return label
 
 func _open_menu(kind: StringName, title: String, body: String, color: Color, buttons: Array) -> void:
+	clear_passives()
 	_menu_kind = kind
 	_menu_title.text = title
 	_menu_title.add_theme_color_override("font_color", color)
@@ -939,20 +960,18 @@ func _paint_player(c: Control, size: Vector2) -> void:
 	c.draw_arc(tag, 10.0, 0.0, TAU, 32, Look.GOLD if flasks > 0 else Look.GOLD_DIM, 1.5, true)
 	_say(c, Rect2(tag - Vector2(16, 12), Vector2(32, 24)), tag.x - _wide(_strong, str(flasks), 15) * 0.5, tag.y, str(flasks), 15, ThemeKit.IVORY if flasks > 0 else ThemeKit.STEEL, _strong)
 
-func _watch_passives(view: Dictionary, delta: float) -> void:
+func _watch_passives(view: Dictionary) -> void:
+	if view.get("paused", false) or view.get("state") in ["victory", "defeat"]:
+		clear_passives()
 	var waits: Dictionary = view.get("passive_cooldowns", {})
 	for id: String in view.get("passives", []):
-		_passive_fired[id] = maxf(0.0, float(_passive_fired.get(id, 0.0)) - delta * 1.6)
 		var left := float(waits.get(id, 0.0))
 		if left <= 0.0:
 			_passive_wait.erase(id)
 		elif left > float(_passive_wait.get(id, 0.0)):
-			# It has just answered something Nick did.
 			_passive_wait[id] = left
-			if not _view.is_empty():
-				_passive_fired[id] = 1.0
 
-## The two passives he brought. They act by themselves, so they have no key: lit
+## The passives he brought. They act by themselves, so they have no key: lit
 ## is ready, a filling ring is the wait, and the flash is the moment one works.
 func _paint_passives(c: Control, beside: Rect2) -> void:
 	var waits: Dictionary = _view.get("passive_cooldowns", {})
@@ -965,7 +984,7 @@ func _paint_passives(c: Control, beside: Rect2) -> void:
 		slot += 1
 		painted["passive%d" % slot] = Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0)
 		var left := float(waits.get(id, 0.0))
-		var flash := 0.0 if reduced_motion else float(_passive_fired.get(id, 0.0))
+		var flash := cues.flash(id)
 		if left <= 0.0 or flash > 0.0:
 			Glow.glow(c, at, r * (1.5 + 0.5 * flash), Color(ThemeKit.AMBER, 0.3 + 0.5 * flash))
 		Glow.face(c, at, r - 1.5, id, left <= 0.0)
@@ -1210,9 +1229,10 @@ func _paint_crosshair(c: Control, size: Vector2) -> void:
 ## so the weapon sight, target and direction of the blade stay unobstructed.
 func _paint_windup(c: Control, core: Vector2, k: float) -> void:
 	var chime := bool(_view["chime"])
+	var part := int(_view.get("signature_beat", 0))
 	var count := 2 if _view.get("follow_up", false) else 1
-	var r := 42.0 if chime else 35.0
-	var tint := Color("f9b8ff") if chime else ThemeKit.AMBER
+	var r := 42.0 if chime or part > 0 else 35.0
+	var tint := Color("f9b8ff") if chime or part > 0 else ThemeKit.AMBER
 	var light := ThemeKit.IVORY if _view["planted"] else tint
 	var top := -PI * 0.5
 	var travel := PI * 0.57
@@ -1224,6 +1244,17 @@ func _paint_windup(c: Control, core: Vector2, k: float) -> void:
 		var hand := core + Vector2.from_angle(end) * r
 		c.draw_circle(hand, 4.6, DARK, true, -1.0, true)
 		c.draw_circle(hand, 3.0, light, true, -1.0, true)
+	if part > 0:
+		# Three facets count the signature. The raised, solid one is
+		# readable even without colour or the bell.
+		for i in range(1, 4):
+			var at := core + Vector2(16.0 * (i - 2), -r - (9.0 if i == part else 3.0))
+			var facet := PackedVector2Array([at + Vector2.UP * 8, at + Vector2.RIGHT * 5,
+					at + Vector2.DOWN * 8, at + Vector2.LEFT * 5, at + Vector2.UP * 8])
+			c.draw_colored_polygon(facet.slice(0, 4), light if i == part else DARK)
+			c.draw_polyline(facet, DARK, 4.0, true)
+			c.draw_polyline(facet, tint, 1.5, true)
+		return
 	if chime:
 		# A single heavy diamond at noon. Reserve the two strokes for a pair.
 		var crown := core + Vector2.UP * (r + 1.0)

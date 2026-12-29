@@ -34,9 +34,10 @@ GROUPS = {
     "cash": ("collection_economy", *ECONOMY),
     "economy": ECONOMY,
     "cleaning": ("piles", "vacuum_suction", "first_sale"),
+    "passives": ("skill_cleaning", "skill_passives"),
     "tour": ("tour_entry", "scale_field", "tour_motion"),
     "rooms": ("door_save", "quick_hotel", "card_lobby_club_close0"),
-    "boss": ("factory_boss", "boss_decisions", "boss_fairness"),
+    "boss": ("factory_boss", "boss_decisions", "boss_fairness", "skill_passives"),
     "melee": tuple(CASES["boss_melee"]),
     "audio": ("music", "foley", "collector_audio", "voice_checks"),
     "shutdown": ("quit_loading_8_100", "connected_mix", "connected_speech", "works_help"),
@@ -66,6 +67,10 @@ PATH_GROUPS = {
 # full_plan reads PATH_GROUPS as impact topics. Keep local-only selections separate.
 LOCAL_CASES = {
     "game/campaign/room_audio.gd": ("music", *GROUPS["shutdown"]),
+    "game/sounds.gd": (*GROUPS["audio"], "skill_cleaning"),
+    "game/factory/valley/valley_scene.gd": ("beta_journey", *ECONOMY),
+    "game/factory/valley/valley_hud.gd": ("beta_journey",),
+    "game/factory/valley/valley_audio.gd": ("beta_journey",),
 }
 
 

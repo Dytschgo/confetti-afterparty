@@ -68,7 +68,7 @@ func _key(code: Key) -> void:
 func _works() -> Boss:
 	# Pass the directory alone. The host must reconstruct the kit from disk.
 	set_meta("factory_launch", {"mode": "valley", "save_dir": path, "campaign_return": true,
-			"volume": 0.0, "low_graphics": true, "reduce_motion": true})
+			"volume": 0.0, "low_graphics": true, "reduce_motion": true, "reduced": true})
 	var host := Host.instantiate()
 	root.add_child(host)
 	current_scene = host
@@ -101,6 +101,22 @@ func _works() -> Boss:
 			and v.collected_confetti == swept * 5 and v.belt.effects.sweep_wait > 0.0,
 			"Afterglow adds paper once to both the bag and the gun (%d pieces)" % swept):
 		return null
+	# Start a second equipped cooldown without taking any more of the reserve.
+	t.check(v.belt.activate_skill("phantom_express"), "the Works have two skills cooling down")
+	v._sweep(DT, 0.0)
+	var cues := v.hud._strip.cues
+	t.check(cues.is_visible_in_tree() and cues.active.keys() == ["time_warp"]
+			and "Time Warp" in cues.accessibility_name, "the Works name Time Warp on the first qualifying tick")
+	targets = v.banks.crests(v.player_pos, v.player_pos, 32.0, 1)
+	if not t.check(not targets.is_empty(), "fresh paper remains for the Works Shockwave"):
+		return null
+	v.player_pos = Vector3(targets[0].x, 0, targets[0].z)
+	v._look()
+	var taken := v._smart_sweep(j.kit.power())
+	swept += taken
+	t.check(taken > 0 and j.kit.count == swept and cues.active.get("shock", {}).get("still", false)
+			and v.banks._wave_reach == 0.0, "reduced Works sweep takes %d with %s, ring reach %s"
+			% [taken, cues.active.keys(), v.banks._wave_reach])
 	# Shorten the four locks and reveal. The real blackout saves and hands
 	# off the four blasts plus the live pickups, well below the reserve cap.
 	v.trigger_test_detonate_all()
@@ -296,7 +312,9 @@ func _refit(b: Boss) -> bool:
 func _win(b: Boss) -> bool:
 	b.skip_intro()
 	var cooldown := 0.0
-	for tick in 60 * 120:
+	# The 9,000 HP rehearsal uses the same player actions all the way
+	# through the reveal, ending as soon as the real victory menu opens.
+	for tick in 60 * 360:
 		b.step(DT)
 		if b.hud().menu_kind() == &"victory":
 			break

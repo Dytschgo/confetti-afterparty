@@ -15,7 +15,10 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent.parent
-CASES = ("economy_sp", "economy_cash")
+SCHEMAS = {"economy_sp": 1, "economy_cash": 2}
+CASES = tuple(SCHEMAS)
+MANIFEST_VERSION = 2
+DOLLAR = 1_000_000  # Kit.carry is recorded in millionths of a dollar.
 JS_MAX_INT = 2**53 - 1
 AWARDS = {"start": "start", "quarter": "clear", "clear": "clear",
           "finale_bonus": "finale_bonus", "game": "win", "set": "set_bonus"}
@@ -179,76 +182,84 @@ def _snapshot(row, tracks):
             "invalid paper count")
     require(row["earned"] == row["base"] + row["tips"] + row["foil"] == row["net"] + row["spent"],
             "cash sources and balance do not reconcile")
+    require(row["carry"] < DOLLAR and row["pending"] ==
+            (row["carry"] + row["held"] * row["cents_per_piece"] * (DOLLAR // 100)) // DOLLAR,
+            "wrong pending sale or fractional change")
     require(type(row["maxed"]) is bool and isinstance(row["levels"], dict) and row["levels"].keys() == tracks.keys()
-            and isinstance(row["halves"], dict) and row["halves"].keys() <= tracks.keys()
-            and all(value is True for value in row["halves"].values()), "invalid equipment state")
-    gate = row["next_motor_gate"]
-    require(isinstance(gate, dict), "invalid Motor gate")
-    if gate:
-        _ints(gate, "room target cleaned")
-        _name(gate["label"])
-        require(gate["cleaned"] < gate["target"], "Motor gate is already open")
+            and isinstance(row["partials"], dict) and row["partials"].keys() <= tracks.keys()
+            and "halves" not in row and "next_motor_gate" not in row, "invalid equipment state")
     for key, track in tracks.items():
         tier = row["levels"][key]
-        require(type(tier) is int and 0 <= tier <= track["tiers"] - int(key in row["halves"]),
-                f"invalid equipment tier {key}")
+        require(type(tier) is int and 0 <= tier <= track["tiers"], f"invalid equipment tier {key}")
+        if key in row["partials"]:
+            part = row["partials"][key]
+            require(tier < track["tiers"] and isinstance(part, list) and len(part) == 2
+                    and all(type(n) is int for n in part) and 0 < part[0] < part[1] == track["parts"][tier],
+                    f"invalid partial fitting on {key}")
     for key in ("pct", "rate", "motor"):
         value = row[key]
         require(type(value) in (int, float) and math.isfinite(value) and value >= 0, f"invalid {key}")
-    require(row["motor"] == row["levels"]["motor"] + 0.5 * ("motor" in row["halves"]),
+    fitted, count = row["partials"].get("motor", (0, 1))
+    require(row["motor"] == row["levels"]["motor"] + fitted / count,
             "Motor level disagrees with installed parts")
     require(abs(row["pct"] - 100 * row["swept"] / row["size"]) < 0.01, "wrong progress percentage")
 
 
-def installments(data, route):
-    """Use the live shop quote when the measured run couldn't buy every part."""
-    if "installments" in data:
-        return data["installments"]
-    schedule = {track["id"]: [] for track in data["tracks"]}
-    for event in route["events"]:
-        for item in event["bought"]:
-            schedule[item["id"]].append(item["cost"])
-    return schedule
+def _payment_states(track, due):
+    """Map each paid step count to (whole levels, fitted parts, next tier size)."""
+    key, parts = track["id"], track["parts"]
+    require(isinstance(due, list) and len(due) == track["purchases"] and
+            all(type(n) is int and n > 0 for n in due) and sum(due) == track["cost"],
+            f"invalid installment schedule for {key}")
+    require(isinstance(parts, list) and len(parts) == track["tiers"] > 0 and
+            all(type(n) is int and 1 <= n <= (3 if key == "pull" else 2) for n in parts),
+            f"invalid tier parts for {key}")
+    tunes = len(due) - sum(parts)
+    require(tunes == 0 or (key == "motor" and tunes > 0), f"wrong number of installments for {key}")
+    # A completed tier reports zero fitted parts and the size of the NEXT
+    # tier. Tuning purchases precede Motor I. A maxed track reports 0/1.
+    return ([(0, 0, 1)] * tunes +
+            [(level, index, count) for level, count in enumerate(parts) for index in range(count)] +
+            [(len(parts), 0, 1)])
 
 
-def _income_grid(data, tracks, route, schedule, changed):
-    """Reconcile the grid with the actual gate, installment prices and aid quotes."""
+def _income_grid(data, tracks, route, states):
+    """Caps are whole tiers. Charge exactly the steps installed, including partials."""
     size = route["stages"][-1]["size"]
-    pending = route["minimum"]["next_motor_gate"]
-    if "works_motor_target" in data:
-        require(changed and pending.get("room") != route["minimum"]["room"], "unexpected Works Motor target")
-        gate = data["works_motor_target"]
-    else:
-        require(pending["room"] == route["minimum"]["room"], "wrong Works Motor gate")
-        gate = pending["target"]
-    require(type(gate) is int and 0 < gate < size, "invalid Works Motor target")
     aids = data["optional_costs"]["tonic"] + data["optional_costs"]["second_try"]
-    prices = {k: list(itertools.accumulate(schedule[k], initial=0)) for k in ("luck", "tips")}
+    prices = {k: list(itertools.accumulate(data["installments"][k], initial=0)) for k in ("luck", "tips")}
     other = sum(t["cost"] for k, t in tracks.items() if k not in prices)
     purchases = sum(t["purchases"] for k, t in tracks.items() if k not in prices)
     limit = {k: tracks[k]["tiers"] for k in prices}
-    require(all(len(prices[k]) == limit[k] + 1 for k in prices), "missing income invoices")
-    remaining = {(s, luck, tips) for s in (gate, size) for luck in range(limit["luck"] + 1)
+    remaining = {(s, luck, tips) for s in (data["works_checkpoint"], size) for luck in range(limit["luck"] + 1)
                  for tips in range(limit["tips"] + 1)}
     best = {}
     for row in data["income_grid"]:
-        _ints(row, "swept luck tips investment earned spent balance purchases luck_level tips_level")
+        _ints(row, "swept luck tips investment earned spent balance purchases luck_level tips_level luck_steps tips_steps")
         key = (row["swept"], row["luck"], row["tips"])
         require(key in remaining, f"duplicate or unknown income scenario {key}")
         remaining.remove(key)
         require(type(row["pct"]) in (int, float) and abs(row["pct"] - 100 * row["swept"] / size) < 0.01,
                 "wrong income checkpoint")
-        levels = {k: row[k + "_level"] for k in prices}
-        require(all(levels[k] <= row[k] for k in prices) and
-                row["caps_reached"] is all(levels[k] == row[k] for k in prices), "wrong income caps")
-        paid = sum(prices[k][level] for k, level in levels.items())
+        steps = {k: row[k + "_steps"] for k in prices}
+        caps = {k: sum(tracks[k]["parts"][:row[k]]) for k in prices}
+        require(all(steps[k] <= caps[k] and states[k][steps[k]][0] == row[k + "_level"] for k in prices)
+                and row["caps_reached"] is (steps == caps), "wrong income steps, levels or caps")
+        paid = sum(prices[k][n] for k, n in steps.items())
         equipment = row["spent"] - paid
-        count = row["purchases"] - sum(levels.values())
+        count = row["purchases"] - sum(steps.values())
         require(paid == row["investment"] and row["spent"] + row["balance"] == row["earned"] and
                 0 <= equipment <= other and 0 <= count <= purchases, "wrong income investment or balance")
         require(row["other_complete"] is (equipment == other) and row["other_complete"] is (count == purchases),
                 "wrong equipment completion in income grid")
         require(row["aids_affordable"] is (row["balance"] >= aids), "wrong boss aid affordability")
+        if row["swept"] == size and all(row[k] == limit[k] for k in prices):
+            final = route["stages"][-1]
+            require(all(row[k] == final[k] for k in ("earned", "spent", "purchases")) and
+                    row["balance"] == final["net"] and all(
+                        row[k + "_level"] == final["levels"][k] and
+                        states[k][steps[k]][1] == final["partials"].get(k, [0])[0] for k in prices),
+                    "unrestricted income run disagrees with the final sale")
         if row["caps_reached"] and row["other_complete"] and row["aids_affordable"]:
             best[row["swept"]] = min(paid, best.get(row["swept"], paid))
     require(not remaining, f"incomplete income grid ({len(remaining)} missing)")
@@ -258,110 +269,143 @@ def _income_grid(data, tracks, route, schedule, changed):
                 "wrong minimum qualifying income investment")
 
 
+def _cash_route(data, route, tracks, states, order):
+    _name(route["label"])
+    _name(route["cadence"])
+    require(list(_rows(route["stages"])) == order, f"wrong stage order for {route['id']}")
+    minimum = route["minimum"]
+    _snapshot(minimum, tracks)
+    last = route["stages"][-1]
+    require(minimum["id"] == "works" and minimum["swept"] == 0 and
+            all(minimum[k] == last[k] for k in ("stage", "room", "name", "size", "foil_per_find")),
+            "invalid Works arrival")
+    counts = dict.fromkeys(tracks, 0)
+    levels, partials = counts.copy(), {}
+    tuning = tracks["motor"]["purchases"] - sum(tracks["motor"]["parts"])
+    pieces = stage = swept = sales = sold = sale_count = spent = carry = foil = 0
+    capacity = rate = None
+    stock_cents = cents = route["events"][0]["sale_cents"]
+    for event in route["events"]:
+        _snapshot(event, tracks)
+        _ints(event, "sold paid sale_cents pickup_luck")
+        require(stage < len(order) and event["id"] == order[stage] and event["stage"] == stage + 1,
+                "cash events out of campaign order")
+        require(all(event[k] == route["stages"][stage][k] for k in ("room", "size", "name", "foil_per_find")),
+                "inconsistent room in cash receipts")
+        require(event["swept"] > swept and event["pieces"] == pieces + event["swept"],
+                "cash event skipped or repeated paper")
+        swept = event["swept"]
+        require(event["pickup_luck"] == levels["luck"] and event["sale_cents"] == cents and cents > 0,
+                "income rate changed before shopping")
+        require(event["foil"] >= foil and (levels["luck"] or event["foil"] == foil),
+                "foil receipts disagree with pickup Luck")
+        foil = event["foil"]
+        paid, carry = divmod(carry + event["sold"] * cents * (DOLLAR // 100), DOLLAR)
+        require((paid, carry) == (event["paid"], event["carry"]), "sale price or fractional change disagrees")
+        sold += event["sold"]
+        sale_count += int(event["sold"] > 0)
+        require(sold + event["held"] == event["pieces"] and sale_count == event["sales"] and
+                not (event["sold"] and event["held"]), "sale receipts disagree with pickups")
+        sales += paid
+        require(sales == event["base"] + event["tips"] and event["base"] == sold * stock_cents // 100,
+                "sale receipts disagree with cash earned")
+        require(isinstance(event["bought"], list), "missing equipment receipts")
+        for item in event["bought"]:
+            _ints(item, "cost level tunes part_index part_count capacity cents_per_piece")
+            key = item["id"]
+            require(key in counts and (counts["vacuum"] or key == "vacuum"), "expected the vacuum first")
+            require("half" not in item and counts[key] < tracks[key]["purchases"] and
+                    data["installments"][key][counts[key]] == item["cost"], f"wrong installment on {key}")
+            counts[key] += 1
+            level, index, count = states[key][counts[key]]
+            require((item["level"], item["part_index"], item["part_count"]) == (level, index, count)
+                    and item["tunes"] == min(counts["motor"], tuning), f"invalid equipment progress on {key}")
+            levels[key] = level
+            if index:
+                partials[key] = [index, count]
+            else:
+                partials.pop(key, None)
+            spent += item["cost"]
+            require(spent <= event["earned"], f"unaffordable installment on {key}")
+            require(type(item["rate"]) in (float, int) and math.isfinite(item["rate"]) and item["rate"] >= 0,
+                    "invalid equipment rate")
+            require((item["cents_per_piece"] > cents if key == "tips" else item["cents_per_piece"] == cents)
+                    and (capacity is None or (item["capacity"] > capacity if key == "bag" else item["capacity"] == capacity))
+                    and (rate is None or (item["rate"] > rate if key in ("vacuum", "motor", "pull", "speed")
+                                          else item["rate"] == rate)), f"inconsistent equipment effects on {key}")
+            cents, capacity, rate = item["cents_per_piece"], item["capacity"], item["rate"]
+        require(event["cents_per_piece"] == cents and (capacity is None or event["capacity"] == capacity)
+                and (rate is None or event["rate"] == rate), "shop effects disagree with receipts")
+        capacity, rate = event["capacity"], event["rate"]
+        require(spent == event["spent"] and sum(counts.values()) == event["purchases"],
+                "equipment invoices disagree with cash spent or purchase count")
+        require((levels, partials, min(counts["motor"], tuning)) ==
+                (event["levels"], event["partials"], event["tunes"]), "installed equipment disagrees with invoices")
+        require(event["maxed"] == (event["purchases"] == data["equipment_purchases"]),
+                "equipment status disagrees with invoices")
+        if swept == event["size"]:
+            final = route["stages"][stage]
+            _snapshot(final, tracks)
+            require(not event["held"] and all(event[k] == v for k, v in final.items()),
+                    "cash stage differs from closing sale")
+            if stage == len(order) - 2:
+                preserved = ("pieces", "base", "tips", "foil", "earned", "spent", "purchases", "sales", "carry",
+                             "levels", "partials", "tunes", "motor", "held", "pending", "capacity", "cents_per_piece",
+                             "maxed", "rate")
+                require(all(minimum[k] == final[k] for k in preserved), "Works arrival changed the preceding balance")
+            pieces += swept
+            swept = 0
+            stage += 1
+    require(stage == len(order), f"incomplete cash route {route['id']}")
+    if route["id"] == "checkpoint":
+        require(any(e["id"] == "works" and e["swept"] == data["works_checkpoint"] for e in route["events"]),
+                "missing extra Works checkpoint")
+    if route["id"] == "low":
+        require(not counts["luck"] and not counts["tips"], "unexpected income purchases on low route")
+    if route["id"] in ("tips-last", "luck-last"):
+        key = route["id"].split("-")[0]
+        require(not minimum["levels"][key] and key not in minimum["partials"], f"expected {key} deferred until Works")
+
+
 def _cash(data, changed):
     require(data["currency"] == "cash", "expected cash capture")
-    _ints(data, "equipment_cost equipment_purchases")
+    _ints(data, "equipment_cost equipment_purchases works_checkpoint")
     _ints(data["excluded"], "first_win_envelopes")
     _ints(data["optional_costs"], "riptide temper tonic second_try reset")
     require(isinstance(data["assumptions"], list) and all(_name(s) for s in data["assumptions"]),
             "invalid cash assumptions")
-    tracks = _rows(data["tracks"])
-    for track in tracks.values():
+    tracks = _rows(data["tracks"], ["vacuum", "motor", "luck", "tips"])
+    schedule = data["installments"]
+    require(isinstance(schedule, dict) and schedule.keys() == tracks.keys(), "missing equipment quotes")
+    states = {}
+    for key, track in tracks.items():
+        _name(track["label"])
         _ints(track, "cost purchases tiers")
+        states[key] = _payment_states(track, schedule[key])
     for key in ("cost", "purchases"):
         require(sum(t[key] for t in tracks.values()) == data["equipment_" + key],
                 f"equipment {key} does not equal track totals")
     routes = _rows(data["routes"], ["route"])
     order = list(_rows(routes["route"]["stages"]))
-    require(order[-1] == "works", "cash route must end in the Works")
-    incomplete = any(not r["stages"][-1]["maxed"] for r in routes.values())
-    require(not incomplete or (changed and "installments" in data), "incomplete equipment without live quotes")
-    schedule = installments(data, routes["route"])
-    require(isinstance(schedule, dict) and schedule.keys() == tracks.keys(), "missing equipment quotes")
-    for key, track in tracks.items():
-        due = schedule[key]
-        require(isinstance(due, list) and len(due) == track["purchases"] and
-                all(type(n) is int and n > 0 for n in due) and sum(due) == track["cost"],
-                f"invalid installment schedule for {key}")
+    require(len(order) >= 2 and order[-1] == "works", "cash route must end in the Works")
+    size = routes["route"]["stages"][-1]["size"]
+    require(0 < data["works_checkpoint"] == size * 35 // 100 and
+            "works_motor_target" not in data and "gate" not in routes, "invalid Works checkpoint")
     for route in routes.values():
-        _name(route["label"])
-        _name(route["cadence"])
-        require(list(_rows(route["stages"])) == order, f"wrong stage order for {route['id']}")
-        minimum = route["minimum"]
-        _snapshot(minimum, tracks)
-        require(minimum["id"] == "works" and minimum["swept"] == 0, "invalid Works arrival")
-        spent = dict.fromkeys(tracks, 0)
-        counts = dict.fromkeys(tracks, 0)
-        levels, halves, tunes = dict.fromkeys(tracks, 0), {}, 0
-        pieces = stage = swept = sales = sold = sale_count = 0
-        for event in route["events"]:
-            _snapshot(event, tracks)
-            _ints(event, "sold paid sale_cents pickup_luck")
-            require(stage < len(order) and event["id"] == order[stage] and event["stage"] == stage + 1,
-                    "cash events out of campaign order")
-            require(all(event[k] == route["stages"][stage][k] for k in ("room", "size", "name")),
-                    "inconsistent room in cash receipts")
-            require(event["swept"] > swept and event["pieces"] == pieces + event["swept"],
-                    "cash event skipped or repeated paper")
-            swept = event["swept"]
-            sold += event["sold"]
-            sale_count += int(event["sold"] > 0)
-            require(sold + event["held"] == event["pieces"] and sale_count == event["sales"],
-                    "sale receipts disagree with pickups")
-            sales += event["paid"]
-            require(sales == event["base"] + event["tips"], "sale receipts disagree with cash earned")
-            for item in event["bought"]:
-                _ints(item, "cost level tunes")
-                require(type(item["half"]) is bool and item["cost"] > 0, "invalid equipment payment")
-                key = item["id"]
-                require(schedule[key][counts[key]] == item["cost"], f"wrong installment on {key}")
-                # A receipt installs a fitting, finishes a tier or adds a tune.
-                change = (item["level"] - levels[key], item["tunes"] - tunes)
-                if item["half"]:
-                    require(key not in halves and change == (0, 0), f"invalid partial fitting on {key}")
-                    halves[key] = True
-                else:
-                    require(change == (1, 0) or (change == (0, 1) and key not in halves),
-                            f"invalid equipment progress on {key}")
-                    halves.pop(key, None)
-                levels[key], tunes = item["level"], item["tunes"]
-                spent[key] += item["cost"]
-                counts[key] += 1
-                if key in ("luck", "tips"):
-                    require(not item["half"] and item["level"] == counts[key], "review income-track installments")
-            require(sum(spent.values()) == event["spent"] and sum(counts.values()) == event["purchases"],
-                    "equipment invoices disagree with cash spent or purchase count")
-            require((levels, halves, tunes) == (event["levels"], event["halves"], event["tunes"]),
-                    "installed equipment disagrees with invoices")
-            require(event["maxed"] == (event["purchases"] == data["equipment_purchases"]),
-                    "equipment status disagrees with invoices")
-            if swept == event["size"]:
-                final = route["stages"][stage]
-                _snapshot(final, tracks)
-                require(all(event[k] == v for k, v in final.items()), "cash stage differs from closing receipt")
-                if stage == len(order) - 2:
-                    preserved = ("pieces", "base", "tips", "foil", "earned", "spent", "purchases",
-                                 "levels", "halves", "tunes", "motor", "held", "pending", "capacity", "cents_per_piece")
-                    require(all(minimum[k] == final[k] for k in preserved),
-                            "Works arrival changed the preceding balance")
-                pieces += swept
-                swept = 0
-                stage += 1
-        require(stage == len(order), f"incomplete cash route {route['id']}")
-        for key, track in tracks.items():
-            require(counts[key] <= track["purchases"] and spent[key] <= track["cost"],
-                    f"excess purchases on {key}")
-            if route["stages"][-1]["maxed"]:
-                require(counts[key] == track["purchases"] and spent[key] == track["cost"],
-                        f"incomplete payments on {key}")
-    _income_grid(data, tracks, routes["route"], schedule, changed)
+        _cash_route(data, route, tracks, states, order)
+        # The late-income and no-income comparisons can exhaust the entire
+        # floor with items still on the shelf. This is a measured outcome.
+        require(changed or route["id"] in ("tips-last", "luck-last", "low") or route["stages"][-1]["maxed"],
+                f"unexpected incomplete equipment on {route['id']}")
+    _income_grid(data, tracks, routes["route"], states)
 
 
 def validate_capture(label, path, *, measure=False):
     """Read a single engine artifact. Used by check_all even for sharded runs."""
     try:
         data = read_json(path)
-        require(type(data["schema_version"]) is int and data["schema_version"] == 1, "unknown schema version")
+        require(type(data["schema_version"]) is int and data["schema_version"] == SCHEMAS[label],
+                f"expected {label} schema version {SCHEMAS[label]}")
         # Only the caller may opt into measuring a changed balance. The engine
         # must still disclose deviations, and receipts must always reconcile.
         warnings = data.get("warnings", [])
@@ -444,8 +488,11 @@ def captures(dest, reuse=None, refresh=False, *, jobs=1):
     else:
         prior = read_json(reuse / manifest.name)
         require(prior["producer"] == "scripts/economy.py" and type(prior["schema_version"]) is int
-                and prior["schema_version"] == 1, "unsupported capture manifest")
+                and prior["schema_version"] == MANIFEST_VERSION and prior.get("capture_schemas") == SCHEMAS,
+                "unsupported capture manifest, rerun without --reuse")
+        _ints(prior["capture_schemas"], " ".join(CASES))
         source = prior["source"]
+        require(source["measurement"] is True, "expected a measured economy capture")
         require(source["fingerprint"] == fingerprint(), "stale capture, rerun without --reuse")
         _name(source["engine"])
         _name(source["revision"])
@@ -457,7 +504,8 @@ def captures(dest, reuse=None, refresh=False, *, jobs=1):
             digest = hashlib.sha256((dest / filename).read_bytes()).hexdigest()
             require(digest == source["sha256"][name], f"changed {filename}, rerun without --reuse")
     sp, cash = (validate_capture(k, dest / f"{k}.json", measure=True) for k in CASES)
-    metadata = {"schema_version": 1, "producer": "scripts/economy.py", "source": source}
+    metadata = {"schema_version": MANIFEST_VERSION, "capture_schemas": SCHEMAS,
+                "producer": "scripts/economy.py", "source": source}
     manifest.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     return sp, cash, {**source, "mode": "reuse" if reuse else "fresh"}
 

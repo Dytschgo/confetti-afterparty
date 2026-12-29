@@ -16,9 +16,10 @@ const BUILDS := {
 	"bank": "Bank for income and Motor",
 	"tips-last": "Delay Tip Jar until Works",
 	"luck-last": "Delay Luck until Works",
+	"low": "Skip Tip Jar and Luck",
 	"bag-only": "Vacuum, then cheapest at full bags",
 	"carry": "Vacuum, then cheapest with paper held",
-	"gate": "Vacuum, then cheapest at the Motor gate",
+	"checkpoint": "Hold paper with an extra Works stop at 35%",
 }
 const OPTIONAL := {
 	"reset": Journey.Training.RESET_PRICE,
@@ -30,7 +31,6 @@ const OPTIONAL := {
 var t := Fixture.new("economy-cash")
 var _measure := Fixture.flag("economy-measure")
 var _warnings: Array[String] = []
-var _motor_target := 0
 
 
 func _initialize() -> void:
@@ -68,23 +68,17 @@ func _run() -> void:
 		"Expected $%d for %d purchases. Current shop costs $%d for %d."
 		% [Baseline.BUDGET, Baseline.PURCHASES, budget, count])
 	var routes := {}
-	var incomplete: Array[String] = []
 	for id: String in BUILDS:
 		var player := Route.new(id)
-		player.motor_target = _motor_target
 		var route := player.simulate(t, BUILDS[id])
 		if route.is_empty():
 			t.finish(self)
 			return
 		var last: Dictionary = route.stages.back()
 		t.check(last.maxed == (player.spent == budget) and last.maxed == (player.purchases == count),
-			id + " completion matches the live tier prices, halves and tuning parts")
+			id + " completion agrees with both the price and number of installments")
 		_check_route(player, route, schedule)
-		if not last.maxed:
-			incomplete.append("%s (%d/%d)" % [id, last.purchases, count])
 		routes[id] = route
-	if not incomplete.is_empty():
-		_balance(false, "Equipment remains unfinished after the full Works sale for %s." % ", ".join(incomplete))
 	if not t.failures:
 		_check_strategies(routes)
 	if t.failures:
@@ -93,14 +87,10 @@ func _run() -> void:
 	var grid := _income_grid(routes, tracks, schedule)
 	if not t.failures:
 		var excluded := _excluded()
-		var report := {"schema_version": 1, "currency": "cash", "equipment_cost": budget,
+		var report := {"schema_version": 2, "currency": "cash", "equipment_cost": budget,
 			"equipment_purchases": count, "tracks": tracks.values(), "optional_costs": OPTIONAL,
 			"excluded": excluded, "assumptions": _assumptions(excluded), "routes": routes.values(),
-			"income_grid": grid}
-		if not incomplete.is_empty():
-			report.installments = schedule
-		if routes.route.minimum.next_motor_gate.get("room") != Journey.WORKS:
-			report.works_motor_target = _motor_target
+			"income_grid": grid, "installments": schedule, "works_checkpoint": Route.CHECKPOINT}
 		if not _warnings.is_empty():
 			report.warnings = _warnings
 		_write(folder, report)
@@ -117,19 +107,15 @@ func _income_grid(routes: Dictionary, tracks: Dictionary, schedule: Dictionary) 
 		if id not in ["luck", "tips"]:
 			other_cost += tracks[id].cost
 			other_parts += tracks[id].purchases
-		elif tracks[id].tiers != tracks[id].purchases:
-			t.check(false, "income caps require whole Luck and Tip Jar tiers, cannot represent split " + id)
-			return []
-	# Sell at the real gate, even when buying the last item now takes longer.
-	# A separate uncapped sale keeps both the carry and full-route cadence intact.
-	var sold := Route.new("route").simulate(t, "Gate cash-out", _motor_target)
+	# Compare selling and carrying at the same voluntary stop. Selling may pay
+	# for another part, so compare gross income rather than the two baskets.
+	var sold := Route.new("route").simulate(t, "Checkpoint cash-out", Route.CHECKPOINT)
 	if sold.is_empty():
 		return []
-	var held := _gate_visit(routes.gate)
+	var held := _checkpoint_visit(routes.checkpoint)
 	var settled: Dictionary = sold.stages.back()
-	_balance(settled.earned == held.earned + held.pending and settled.spent == held.spent
-		and settled.purchases == held.purchases and settled.net == held.net + held.pending,
-		"Selling at the Motor gate should leave the same purchases and settle all pending paper.")
+	_balance(settled.earned == held.earned + held.pending and settled.purchases == 190 and held.purchases == 189,
+		"Selling at 35% should fund a bag installment from the pending paper.")
 	for stop: Dictionary in [settled, routes.route.stages.back()]:
 		var candidates: Array[Dictionary] = []
 		var minimum := Kit.LIMIT
@@ -141,12 +127,13 @@ func _income_grid(routes: Dictionary, tracks: Dictionary, schedule: Dictionary) 
 					return []
 				var investment := 0
 				for id in ["luck", "tips"]:
-					for level in player.kit.level(id):
-						investment += schedule[id][level]
-				if row.swept != stop.swept or player.kit.count or row.luck_level > luck or row.tips_level > tips \
+					for step in player.kit.step_index(id):
+						investment += schedule[id][step]
+				if row.swept != stop.swept or player.kit.count or player.kit.progress("luck") > luck \
+						or player.kit.progress("tips") > tips \
 						or row.investment != investment or row.balance + row.spent != row.earned \
 						or row.other_complete != (row.spent - row.investment == other_cost) \
-						or row.other_complete != (row.purchases - row.luck_level - row.tips_level == other_parts):
+						or row.other_complete != (row.purchases - row.luck_steps - row.tips_steps == other_parts):
 					t.check(false, "unsettled or invalid income case " + str(row))
 					return []
 				row.aids_affordable = row.balance >= OPTIONAL.tonic + OPTIONAL.second_try
@@ -157,7 +144,11 @@ func _income_grid(routes: Dictionary, tracks: Dictionary, schedule: Dictionary) 
 				rows.append(row)
 		for row: Dictionary in candidates:
 			row.best = row.investment == minimum
-		_balance(not candidates.is_empty(), "Gear and both aids should be affordable after selling at %s%%." % stop.pct)
+		if stop.swept == Route.CHECKPOINT:
+			_balance(candidates.is_empty(), "No income pair should cover all other gear and both aids at 35%.")
+		else:
+			_balance(candidates.size() == 3 and minimum == 27977605,
+				"Three income pairs should fund gear and both aids, starting at $27,977,605.")
 		var full: Dictionary = rows.back()
 		_balance(full.caps_reached, "Unrestricted shopping should reach both income caps by %s%%." % stop.pct)
 		t.check(not stop.pending and full.earned == stop.earned and full.spent == stop.spent
@@ -172,45 +163,37 @@ func _tracks() -> Dictionary:
 	for id: String in Kit.Trial.EQUIPMENT:
 		var cost := 0
 		var count := 0
+		var parts: Array[int] = []
 		for level in kit.max_level(id):
 			cost += kit.costs()[id][level]
-			count += 1 + int(Kit.Trial.splits(id, level))
+			parts.append(Kit.Trial.parts(id, level))
+			count += parts.back()
 		if id == "motor":
 			for tune: int in Kit.Trial.TUNE_COST:
 				cost += tune
 				count += 1
 		tracks[id] = {"id": id, "label": Kit.LABELS[id], "tiers": kit.max_level(id),
-			"purchases": count, "cost": cost}
+			"purchases": count, "cost": cost, "parts": parts}
 	return tracks
 
 
 ## Catalog only. Never grant a shopper these funds or fill in missing receipts.
-## Ask Journey about the final gate even if no shopper can afford the preceding part.
 func _installments(tracks: Dictionary) -> Dictionary:
-	var catalog := Journey.new()
-	catalog.collection = true
-	catalog.kit = Kit.new(true)
-	var kit := catalog.kit
+	var kit := Kit.new(true)
 	var schedule := {}
 	for id: String in tracks:
 		var prices: Array[int] = []
 		var total := 0
 		for part in tracks[id].purchases:
-			if id == "motor" and part == tracks[id].purchases - 1:
-				var gate := catalog.drive_gate()
-				_motor_target = gate.get("target", 0)
-				if not t.check(gate.get("room") == Journey.WORKS and _motor_target > 0
-						and _motor_target < Journey.Identity.WORKS_TOTAL,
-						"cash grid requires a final Motor gate inside the Works sweep"):
-					return {}
 			var price := kit.price(id)
 			kit.cash = price
-			if price <= 0 or not kit.buy(id) or kit.cash != 0:
+			if price <= 0 or kit.step_index(id) != part or not kit.buy(id) or kit.cash != 0:
 				t.check(false, "invalid %s quote or debit on installment %d" % [id, part + 1])
 				return {}
 			total += price
 			prices.append(price)
-		if not t.check(total == tracks[id].cost and kit.level(id) == tracks[id].tiers and kit.price(id) < 0,
+		if not t.check(total == tracks[id].cost and kit.level(id) == tracks[id].tiers and kit.price(id) < 0
+				and kit.step_index(id) == kit.step_count(id) and kit.step_count(id) == prices.size(),
 				id + " installments match the complete tier cost"):
 			return {}
 		schedule[id] = prices
@@ -221,9 +204,14 @@ func _check_route(player: Route, route: Dictionary, schedule: Dictionary) -> voi
 	var last: Dictionary = route.stages.back()
 	var entry: Dictionary = route.minimum
 	var name: String = route.id
+	var expected: Dictionary = Baseline.OUTCOMES[name]
 	t.check(player.game.can_enter_factory() and entry.swept == 0 and not entry.maxed
 		and entry.net == route.stages[-2].net and entry.pieces == route.stages[-2].pieces,
 		name + " reaches Works without counting an optional Works sweep")
+	_balance(entry.purchases == expected.entry and entry.earned == expected.gross
+		and last.purchases == expected.paid and last.net == expected.cash and last.motor == expected.motor,
+		"%s expected %d purchases and $%d earned on entry, %d purchases and $%d left after the full sale."
+		% [name, expected.entry, expected.gross, expected.paid, expected.cash])
 	var counts := {}
 	for event: Dictionary in route.events:
 		for item: Dictionary in event.bought:
@@ -232,14 +220,21 @@ func _check_route(player: Route, route: Dictionary, schedule: Dictionary) -> voi
 				t.check(false, "%s paid an incorrect %s installment" % [name, item.id])
 				return
 			counts[item.id] = part + 1
-	if player.final_room >= 0:
-		t.check(player.final_room == Journey.WORKS and player.final_at >= _motor_target,
-			name + " respects the final Motor gate")
+	var copy := Kit.new(true)
+	if not t.check(copy.restore(player.kit.snapshot()) and copy.cash == last.net and copy.carry == last.carry,
+			name + " preserves the wallet and fractional change on reload"):
+		return
+	var finish := _first_max(route)
+	t.check(last.maxed == (not finish.is_empty()) and (player.final_room >= 0) == (last.motor == player.kit.max_level("motor")),
+		name + " records only actual final purchases")
+	_balance(finish.get("pct", 0) == expected.finish, name + " matches the expected Works completion point")
 	for id: String in schedule:
 		var parts: int = counts.get(id, 0)
 		var complete: bool = parts == schedule[id].size()
 		var next: int = -1 if complete else schedule[id][parts]
-		t.check(player.kit.price(id) == next and (player.kit.level(id) == player.kit.max_level(id)) == complete,
+		t.check(player.kit.price(id) == next and (player.kit.level(id) == player.kit.max_level(id)) == complete
+			and copy.price(id) == next and copy.step_index(id) == parts
+			and copy.progress(id) == player.kit.progress(id),
 			"%s receipts match the installed %s parts and next quote" % [name, id])
 	var extras := 0
 	for price: int in OPTIONAL.values():
@@ -247,9 +242,6 @@ func _check_route(player: Route, route: Dictionary, schedule: Dictionary) -> voi
 	t.check(last.swept == last.size and not last.held and not last.pending, name + " sells the full Works sweep")
 	if last.maxed:
 		_balance(last.net >= extras, name + " should also cover optional fittings, both aids and one reset.")
-	var copy := Kit.new(true)
-	t.check(copy.restore(player.kit.snapshot()) and copy.cash == last.net and copy.carry == last.carry,
-		name + " preserves the wallet and fractional change on reload")
 
 
 func _first_max(route: Dictionary) -> Dictionary:
@@ -259,50 +251,48 @@ func _first_max(route: Dictionary) -> Dictionary:
 	return {}
 
 
-func _gate_visit(route: Dictionary) -> Dictionary:
+func _checkpoint_visit(route: Dictionary) -> Dictionary:
 	for event: Dictionary in route.events:
-		if event.room == Journey.WORKS and event.swept == _motor_target:
+		if event.room == Journey.WORKS and event.swept == Route.CHECKPOINT:
 			return event
 	return {}
 
 
 func _check_strategies(routes: Dictionary) -> void:
 	var normal: Dictionary = routes.route.minimum
-	var gate := _gate_visit(routes.gate)
-	if not t.check(not gate.is_empty(), "extra Works stop at the actual final Motor gate"):
+	var held := _checkpoint_visit(routes.checkpoint)
+	if not t.check(not held.is_empty(), "extra Works stop at the voluntary 35% checkpoint"):
 		return
-	if normal.next_motor_gate.get("room") == Journey.WORKS:
-		t.check(normal.next_motor_gate.target == _motor_target, "Works entry agrees with the final Motor gate")
-	else:
-		_balance(false, "The final Motor offer was unavailable at Works entry. The shop gate is %d pieces." % _motor_target)
 	var ordinary := _first_max(routes.route)
 	var carry := _first_max(routes.carry)
-	_balance(gate.maxed and gate.held == _motor_target and gate.pending > 0 and not gate.paid and gate.net >= 0,
-		"The extra shop visit should finish all gear at the Motor gate without selling the bag.")
+	_balance(not held.maxed and held.held == Route.CHECKPOINT and held.pending == 70000000
+		and not held.paid and held.net == 19600435,
+		"Paper held at 35% should be quoted separately from spendable cash.")
 	if not ordinary.is_empty() and not carry.is_empty():
-		_balance(ordinary.swept > _motor_target and ordinary.swept - _motor_target <= ordinary.size / 10
-			and carry.swept == ordinary.swept and carry.pending > 0
-			and carry.net + carry.pending == ordinary.net and ordinary.swept < ordinary.size,
-			"Ordinary and carry routes should finish together at the first stop past the gate.")
+		_balance(carry.swept > ordinary.swept and carry.net == routes.route.stages.back().net
+			and carry.net == routes.checkpoint.stages.back().net,
+			"Holding paper should delay the final purchase without changing the final balance.")
 	_balance(routes.bank.minimum.earned > routes.eco.minimum.earned and routes.eco.minimum.earned > normal.earned
 		and normal.earned > routes.motor.minimum.earned and routes.bank.minimum.purchases < normal.purchases,
 		"Banking and early income should beat cheapest, which should beat Motor first at Works entry.")
 	for id in ["tips", "luck"]:
 		var delayed: Dictionary = routes[id + "-last"]
-		var finish := _first_max(delayed)
-		t.check(not delayed.minimum.levels[id], id + " deferred until Works")
-		if not ordinary.is_empty() and not finish.is_empty():
-			_balance(delayed.minimum.earned < normal.earned and finish.swept > ordinary.swept,
-				"Delaying %s should reduce entry income and postpone completion." % id)
+		t.check(not delayed.minimum.levels[id] and not delayed.minimum.partials.has(id), id + " deferred until Works")
+		_balance(delayed.minimum.earned < normal.earned and _first_max(delayed).is_empty(),
+			"Delaying %s should reduce entry income and leave some gear unfinished." % id)
+	var low: Dictionary = routes.low.stages.back()
+	t.check(not low.tips and not low.foil and not low.levels.tips and not low.levels.luck
+		and not low.partials.has("tips") and low.earned == low.base, "skipping both income tracks pays only base cash")
 	var bag := _first_max(routes["bag-only"])
 	if not ordinary.is_empty() and not bag.is_empty():
 		_balance(routes["bag-only"].minimum.sales < normal.sales and bag.swept > ordinary.swept,
 			"Waiting for full bags should trade fewer sales for later completion.")
 	var orbit := Journey.Identity.position(Journey.Activities.ORBIT)
 	var reference: Dictionary = routes.route.stages[orbit]
-	_balance(routes.eco.stages[orbit].levels.tips > reference.levels.tips
+	var neon := Journey.Identity.position(Journey.Identity.room_for("neon"))
+	_balance(routes.eco.stages[neon].cents_per_piece > routes.route.stages[neon].cents_per_piece
 		and routes.motor.stages[orbit].rate > reference.rate and reference.rate > routes.bank.stages[orbit].rate,
-		"Income first should have more Tip Jar and Motor first higher sustained pull through Orbital.")
+		"Income first should pay more in Neon and Motor first pull faster through Orbital.")
 
 
 func _excluded() -> Dictionary:
@@ -337,8 +327,9 @@ func _assumptions(x: Dictionary) -> Array:
 	return [
 		"Paper sales and immediate foil only. Purchase timing and margins apply to this model.",
 		opening,
+		"The 35% Works stop is a comparison point only. Equipment is available wherever the cash and vacuum requirements are met.",
 		"The grid buys the vacuum first, then the cheapest affordable upgrades within the Luck and Tip Jar caps. "
-			+ "Each endpoint sells the entire bag. "
+			+ "Caps count full tiers. Half a Tip Jar tier pays another five cents per piece. Each endpoint sells the entire bag. "
 			+ "Best minimizes actual income spending among attained pairs with all other equipment and cash for both aids.",
 		"Full venue clears with Sunrise portraits placed. Minimum arms all Works sites and confirms the warning "
 			+ "with zero Works pickups. Full sells all Works paper before the fight.",

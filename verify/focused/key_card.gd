@@ -2,6 +2,8 @@ extends "res://verify/focused/connected_excursions.gd"
 ## Inherit the strict fresh absolute --save-dir, headless and Dummy guards.
 ## Stage venues, kit and the exposed key column. Actual walk-over handler,
 ## checkpoint, card and keyboard reinspection. No synthetic reward call.
+const Facts = preload("res://verify/fixtures/old_save_facts.gd")
+const Hall = preload("res://game/scale/grand_tour.gd")
 
 func _initialize() -> void:
 	super._initialize()
@@ -36,8 +38,81 @@ func _excursions() -> void:
 	if current_scene:
 		current_scene.queue_free()
 	await process_frame
-	await create_timer(0.45).timeout
+	await _collection_key()
+	if current_scene:
+		current_scene.queue_free()
+	await Fixture.drain_audio(self,0.45)
 	t.finish(self)
+
+## Leave just Pull Power available to get a reproducible card from the real
+## random picker. A paid third while it's open must not silently buy the next.
+func _collection_key() -> void:
+	var folder := t.work_dir("pull-key")
+	if folder.is_empty():
+		return
+	var run := Facts.open(folder)
+	if not t.check(run!=null and run.begin() and Facts.clean(run,0,1.0) and run.travel(1)
+			and Facts.clean(run,1,1.0) and run.travel(2),"open a fresh Collection hall"):
+		return
+	var kit := run.kit
+	kit.unload()
+	kit.cash = 1546058778
+	for id: String in kit.Trial.EQUIPMENT:
+		for step in kit.step_count(id):
+			if id=="pull" and kit.level(id)==5:
+				break
+			if not kit.buy(id):
+				t.check(false,"stage "+id+" step "+str(step))
+				return
+	if not t.check(kit.eligible_free_upgrades()==["pull"],"one fitting remains on offer"):
+		return
+	run.hotel.settings.low_graphics = true
+	run.hotel.settings.volume = 0.0
+	set_meta("journey_session",run)
+	var hall := Hall.new()
+	root.add_child(hall)
+	current_scene = hall
+	await process_frame
+	hall.set_physics_process(false)
+	var cell := hall.lost_key.cell
+	var amount: int = hall.field.remaining[cell]
+	if amount:
+		if not t.check(run.tour.collect(amount),"clear the real key column"):
+			return
+		hall.field.remaining[cell] = 0
+		hall.field.live_count -= amount
+	hall.eye.position = Vector3(hall.lost_key.site.x,1.64,hall.lost_key.site.y)
+	var cash := kit.cash
+	hall._check_key(0.0)
+	var card := hall.finds.current
+	if not t.check(card!=null and hall._pending_key_upgrade.get("part")==1 and kit.cash==cash
+			and card.button.accessibility_name.contains("Part 1/3") and card.body.text.contains("Worth $2,400,000 · +1 bag slot"),
+			"the key previews one third at the current cash price"):
+		return
+	await process_frame
+	t.check(card.body.get_visible_line_count()==card.body.get_line_count() and card.body.get_rect().end.y<card.button.position.y,
+			"the gain and key hint fit above the button")
+	var saved := Facts.open(folder)
+	t.check(saved!=null and not saved.tour.saved_field.get("lost_key",false) and not saved.kit.items.has("key101")
+			and saved.kit.part_index("pull")==0,"pending reward and wall slot are absent together on disk")
+	t.check(kit.buy("pull") and kit.level("pull")==5 and kit.part_index("pull")==1,"install a paid third before accepting")
+	card.dismiss()
+	t.check(not hall.field.lost_key and not kit.items.has("key101") and kit.part_index("pull")==1
+			and kit.cash==cash-2400000 and hall._pending_key_upgrade.is_empty(),"a stale key leaves the next third claimable")
+	hall._check_key(0.0)
+	card = hall.finds.current
+	if not t.check(card!=null and card.button.accessibility_name.contains("Part 2/3")
+			and card.body.text.contains("Worth $2,640,000"),"a new key card quotes the second third"):
+		return
+	card.dismiss()
+	card.dismiss()
+	hall._check_key(0.0)
+	t.check(hall._checkpoint() and hall.field.lost_key and kit.items.has("key101") and kit.part_index("pull")==2
+			and kit.level("pull")==5 and kit.cash==cash-2400000,"the second third is fitted once for free")
+	saved = Facts.open(folder)
+	t.check(saved!=null and saved.kit.items.has("key101") and saved.tour.saved_field.get("lost_key",false)
+			and saved.kit.part_index("pull")==2 and saved.kit.price("pull")==2960000 and saved.kit.cash==kit.cash,
+			"the key, slot, one free third and unchanged balance reopen together")
 
 func _read_card(number: int, reward: String) -> bool:
 	await process_frame

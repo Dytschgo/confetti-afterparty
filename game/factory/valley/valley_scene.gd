@@ -253,7 +253,7 @@ func _ready() -> void:
 	layer.layer = 11
 	add_child(layer)
 	layer.add_child(hud)
-	hud.bind_belt(belt)
+	_watch_passives()
 	await Card.beat("hud", true)
 	_skills.card = preload("res://ui/cast_receipt.gd").new()
 	_skills.card.reduced = _low or _reduced
@@ -343,6 +343,24 @@ func _vacuum_owned() -> bool:
 	return not _journey or _journey.kit.level("vacuum") > 0
 
 
+func _watch_passives() -> void:
+	if _journey and belt != _journey.kit.belt:
+		if belt.passive_fired.is_connected(_on_passive_fired):
+			belt.passive_fired.disconnect(_on_passive_fired)
+		belt = _journey.kit.belt
+	if not belt.passive_fired.is_connected(_on_passive_fired):
+		hud.bind_belt(belt)
+		belt.passive_fired.connect(_on_passive_fired)
+
+
+func _on_passive_fired(id: String) -> void:
+	if phase != "explore" or _paused or shopping or (_journey and belt != _journey.kit.belt):
+		return
+	hud.notify_passive(id, _low or _reduced)
+	if audio.campaign:
+		audio.campaign.play_passive(id)
+
+
 func _refresh_kit() -> void:
 	if banks:
 		for floor_part in banks.floors:
@@ -366,6 +384,8 @@ func _refresh_kit() -> void:
 
 
 func _exit_tree() -> void:
+	if belt.passive_fired.is_connected(_on_passive_fired):
+		belt.passive_fired.disconnect(_on_passive_fired)
 	if _heaps:
 		_heaps.wait_to_finish()
 	if DisplayServer.get_name() != "headless" and phase not in ["complete", "exit"]:
@@ -393,6 +413,8 @@ func _clear_input() -> void:
 func _pause(value: bool) -> void:
 	if shopping:
 		_resume()
+	if not value:
+		_watch_passives()
 	_paused = value
 	_clear_input()
 	_mouse(not value)
@@ -525,8 +547,8 @@ func _smart_sweep(amount: int, finding := false) -> int:
 			{"chain":_flow,"rollers":in_vehicle},_shock_radius())
 	if result.is_empty():
 		return 0
-	Flash.new().play(self,result,_low or _reduced,_skills.card,tour.kit.pending()-held,audio.campaign,tour.tempered())
-	if result.id == "shock":
+	Flash.new().play(self,result,_low or _reduced,_skills.card,tour.kit.pending()-held,tour.tempered())
+	if result.id == "shock" and not _reduced:
 		banks.shock_ring(to_global(from),result.radius)
 	_save_at = minf(_save_at,_clock+1.0)
 	return result.taken
@@ -710,6 +732,7 @@ func _show_offers() -> void:
 func _resume() -> void:
 	if not shopping:
 		return
+	_watch_passives()
 	shopping = false
 	_skills.suspend(false)
 	hud.close_shop()
@@ -769,7 +792,7 @@ func _buy_upgrade(id: String) -> void:
 		_resume()
 	var fitted_vacuum := not equipped and _vacuum_owned()
 	var tier := 4 if id in ["riptide", "temper"] else tour.upgrade_level(id)
-	audio.purchase(id, tier, fitted_vacuum)
+	audio.purchase(id, tier, fitted_vacuum, tour.kit)
 	if fitted_vacuum:
 		world.tool.equip_vacuum()
 	_update_hud()
@@ -1111,8 +1134,7 @@ func _pull_paper(alt: bool, burst: bool) -> int:
 					radius+Belt.Passives.EXTRA_REACH,_brush_reach(alt)+Belt.Passives.EXTRA_REACH,style)
 			if got > 0:
 				belt.effects.fire("magnet",belt.training)
-				audio.ability("magnet",kit.level("magnet"))
-	if burst and got > 0:
+	if burst and got > 0 and not _reduced:
 		banks.shock_ring(to_global(banks.last_hit), radius)
 	if got > 0 and alt and not burst:
 		if machine == 7:
@@ -1373,6 +1395,8 @@ func _begin_chain() -> bool:
 	_skills.suspend(true)
 	world.nozzle.hide()
 	banks.hide()
+	if audio.campaign:
+		audio.campaign.stop_passives()
 	audio.vacuum(false,false,1)
 	audio.collector_stop()
 	audio.mill_near(Vector3.INF)

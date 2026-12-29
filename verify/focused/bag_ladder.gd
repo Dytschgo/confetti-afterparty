@@ -2,16 +2,16 @@ extends SceneTree
 ## Standalone in-memory contract. No saves, renderer, scene or player state.
 const Fixture = preload("res://verify/focused/fixture.gd")
 const Ladder = preload("res://game/campaign/bag_ladder.gd")
-const SLOTS := [18, 100, 500, 50000, 150000, 250000, 350000, 800000, 1000000,
+const SLOTS := [18, 100, 500, 5000, 25000, 120000, 350000, 800000, 1000000,
 	2500000, 5000000, 10000000, 20000000, 50000000, 100000000]
-const SPEND := [0, 30, 150, 550, 1050, 1650, 41650, 131650, 331650,
-	731650, 2231650, 7231650, 22231650, 82231650, 202231650]
+const SPEND := [0, 30, 150, 800, 3800, 21800, 96800, 236800, 496800,
+	896800, 2396800, 7396800, 22396800, 82396800, 202396800]
 
 
 func _initialize() -> void:
 	var t := Fixture.new("bag-ladder")
 	t.check(Ladder.MAX_LEVEL == 14 and Ladder.COSTS.size() == 14 and Ladder.BASE == SLOTS,
-			"18 by hand and exactly 14 storage purchases")
+			"18 by hand and exactly 14 storage tiers")
 	var wall := {"skate":true, "lens":true, "cam":true, "remote":true, "impeller":true}
 	for number in range(101, 110):
 		wall["key%d" % number] = true
@@ -35,7 +35,11 @@ func _initialize() -> void:
 		var price := Ladder.price(level)
 		paid += price
 		t.check(price > 0 and paid == SPEND[level + 1] and Ladder.next_level(level) == level + 1,
-				"one incremental charge from %d" % level)
+				"whole tier price from %d" % level)
+		if level >= 5:
+			var fitted: int = (slots + SLOTS[level+1])/2
+			t.check(Ladder.base_slots(level,0,true) == fitted and Ladder.base_slots(level,fitted+1,true) == fitted+1,
+					"first fitting gives half the gain without shrinking retained storage at %d" % level)
 		var between: int = SLOTS[level + 1] - 1
 		t.check(Ladder.credited_level(between) == level and Ladder.base_slots(0, between) == between
 				and Ladder.next_level(0, between) == level + 1 and Ladder.price(0, between) == price,

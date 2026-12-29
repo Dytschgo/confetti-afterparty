@@ -14,6 +14,7 @@ class Fight extends BossScene:
 	func _start_attempt(first: bool, half := false) -> void:
 		super._start_attempt(first, half)
 		_director.rng.seed = replay_seed + (_attempts - 1) * 10000
+		_attacks._rng.seed = _director.rng.seed + 1000
 
 	## Leave the desktop's own pointer alone.
 	func _set_mouse_captured(_on: bool) -> void:

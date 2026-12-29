@@ -93,13 +93,22 @@ func current_ready(pumps: PackedInt32Array) -> bool:
 	return pumps.size()==3 and pumps_ready(pumps.count(0))
 
 func pumps_ready(count: int) -> bool:
-	var compatible := machine()==7 or (kit != null and machine()==8)
-	return stage==7 and compatible and upgrades.wide>=MAX_LEVEL and count in [2,3]
+	if stage!=7 or count not in [2,3]:
+		return false
+	# In Collection the head changes on the first fitting. Count the
+	# completed drive so the first half of Motor VIII cannot power the jets.
+	if kit and kit.collection:
+		return kit.level("motor")>=8 and kit.level("wide")>=MAX_LEVEL
+	return (machine()==7 or (kit != null and machine()==8)) and upgrades.wide>=MAX_LEVEL
 
-# The paid Tidal fitting carries the Nautilus inlet forward to Motor XI.
+# The paid Tidal fitting includes the Nautilus inlet on compatible motors.
 # The normal Void ray, other rooms and the service passage stay unchanged.
 func riptide_reach() -> float:
 	return reach() + NAUTILUS_REACH + RIPTIDE_REACH
+
+func riptide_metres() -> String:
+	# Reach fittings can add centimetres, even between named tiers.
+	return ("%.2f"%riptide_reach()).trim_suffix("0")
 
 func fit_riptide(pumps: PackedInt32Array) -> bool:
 	return pumps.size()==3 and fit_with_pumps(pumps.count(0))

@@ -381,7 +381,7 @@ func hotel() -> bool:
 	chapter("After Hours complete")
 	if not await shot("08-ballroom-report"):
 		return false
-	return check(j.current==1 and j.hotel_clean() and j.kit.cash==2315 and j.kit.serviced,"complete hotel")
+	return check(j.current==1 and j.hotel_clean() and j.kit.cash==2315+Floors.LOBBY_TIPS+Floors.CLUB_TIPS and j.kit.serviced,"complete hotel")
 
 func helper(id: String) -> Script:
 	return load(OS.get_executable_path().get_base_dir().path_join(id+".gd"))

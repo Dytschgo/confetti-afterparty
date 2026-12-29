@@ -33,6 +33,7 @@ var _sensitivity := 1.0
 var _confetti := 0
 var _save_dir := ""
 var _campaign_return := false
+var _maxed_practice := false
 var _campaign_journey: Journey
 var _campaign_jets := false
 var _pending_paper := -1
@@ -79,6 +80,8 @@ func _ready() -> void:
 	_confetti = int(cfg.get("confetti", 0))
 	_save_dir = str(cfg.get("save_dir", ""))
 	_campaign_return = bool(cfg.get("campaign_return", false))
+	_maxed_practice = _mode == "boss" and not _campaign_return and _save_dir.is_empty() \
+		and is_same(cfg.get("maxed_practice"), true)
 	if _campaign_return and not _save_dir.is_empty():
 		var session := cfg.get("journey") as Journey
 		if session and session.profile.root == _save_dir and session.can_enter_factory():
@@ -379,6 +382,8 @@ func _make_boss(confetti_ammo: int) -> Node3D:
 	elif _campaign_return:
 		# A failed save read must never turn a campaign into the testing arena.
 		boss.set_ultras([])
+	elif _maxed_practice:
+		boss.equip_maxed_practice()
 	boss.settings = _settings
 	boss.from_works = _campaign_journey != null and _campaign_return
 	boss.fight_lost.connect(_on_fight_lost)
@@ -658,6 +663,10 @@ func _go_on(place: int) -> void:
 ## Main menu, Quit game or the last hall. The campaign is opened again from its save, just as
 ## it is when the player leaves from a hall.
 func _leave_game(id: String) -> void:
+	# Returning to the title would reprocess the practice command line.
+	if _maxed_practice:
+		_depart("quit")
+		return
 	if _can_leave_finale() and _save_before(id):
 		_depart(id)
 

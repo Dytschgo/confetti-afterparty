@@ -191,6 +191,12 @@ func _encores(hall: Hall) -> void:
 			_arrows(hall,show,"star section %d in flight" % i)
 		_run_clock(hall,Recipe.length(1))
 		_arrows(hall,show,"landed star")
+		var perk := Journey.Milestones.new()
+		perk.perks.money = 1
+		var kit := hall.journey.kit
+		kit.bonuses(perk)
+		t.check(kit.buy("tips") and kit.buy("tips") and kit.buy("tips") and kit.half("tips") \
+				and show._tip() == 168750,"90,000 scraps at $1.875 each add $168,750 to the pot")
 
 func _prizes(hall: Hall) -> void:
 	hall.field.land_all()
@@ -259,8 +265,8 @@ func _solo_pickup(hall: Hall, pieces: int, bonus: int) -> void:
 	var n := hall.field.gather(hall.eye.position,pieces)
 	t.check(n == pieces and hall.tour.collect(n),"pick up %d pieces during the solo" % pieces)
 	hall.arena_show._prize._process(0.05)
-	t.check(hall.tour.cash-cash == bonus,"%d pieces at %d cents earn a $%d bonus, got $%d" % [
-			pieces,hall.journey.kit.cents_per_piece(),bonus,hall.tour.cash-cash])
+	t.check(hall.tour.cash-cash == bonus,"%d pieces at $%.3f earn a $%d bonus, got $%d" % [
+			pieces,float(hall.journey.kit.sale_units())/Journey.Kit.DOLLAR,bonus,hall.tour.cash-cash])
 
 # Let the hall handle these keys without advancing a frame between them.
 func _tap(hall: Hall, code: Key) -> void:
@@ -312,7 +318,9 @@ func _solo_shop(hall: Hall) -> void:
 	_solo_pickup(hall,3,3)
 	t.check(hall.journey.buy("tips"),"buy Tip Jar II")
 	_solo_pickup(hall,2,2)
-	t.check(hall.journey.buy("tips"),"buy Tip Jar III")
+	t.check(kit.price("tips") == 90000 and hall.journey.buy("tips") and kit.cents_per_piece() == 125
+			and kit.half("tips") and kit.level("tips") == 2 and kit.price("tips") == 110000
+			and hall.journey.buy("tips") and kit.cents_per_piece() == 130, "both parts of Tip Jar III reprice the held bag")
 	_solo_pickup(hall,2,3)
 	cash = hall.tour.cash
 	hall.journey.tick(prize.SOLO)
@@ -340,7 +348,25 @@ func _solo_shop(hall: Hall) -> void:
 	var taken := hall.tour.removed-before
 	if not _buy_tips(hall):
 		return
-	t.check(Engine.get_process_frames() == frame and taken >= 10 and kit.cents_per_piece() == 140,
-			"Q collects %d pieces and B buys Tip Jar IV in the same frame" % taken)
+	t.check(Engine.get_process_frames() == frame and taken >= 10 and price == 270000 and kit.cents_per_piece() == 135
+			and kit.level("tips") == 3 and kit.half("tips"),
+			"Q collects %d pieces and B buys the first half of Tip Jar IV in the same frame" % taken)
 	prize._process(0.05)
 	t.check(hall.tour.cash == cash-price+(90+taken*130)/100,"Q keeps the $1.30 rate and the solo's 90 cents")
+	cash = hall.tour.cash
+	t.check(kit.price("tips") == 330000 and _buy_tips(hall) and hall.tour.cash == cash - 330000
+			and kit.level("tips") == 4 and not kit.half("tips") and kit.cents_per_piece() == 140,
+			"finish Tip Jar IV for the remaining 55 percent without repeating the solo bonus")
+	# A new solo accounts for half cents independently of the pending sale.
+	hall.journey.tick(prize.SOLO)
+	prize._process(0.05)
+	hall.arena_show.won(0,hall)
+	prize._process(prize.DELAY)
+	var perk := Journey.Milestones.new()
+	perk.perks.money = 1
+	kit.bonuses(perk)
+	t.check(kit.buy("tips") and kit.sale_units() == 2175000,"half of Tip Jar V with retained +50% pay")
+	var carry := kit.carry
+	_solo_pickup(hall,17,36)
+	_solo_pickup(hall,23,51)
+	t.check(prize._paid == 87 and kit.carry == carry,"40 pieces at $2.175 pay $87 without consuming sale change")

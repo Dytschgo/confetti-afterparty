@@ -77,8 +77,8 @@ $Cases = [ordered]@{
     'works-ocean' = @{ Script = 'res://verify/focused/works_ocean.gd'; Marker = 'FOCUSED works-ocean PASS'; Timeout = 60; NoSave = $true; About = 'Ocean Terminal luggage, crane and lighthouse course' }
     'works-orbital' = @{ Script = 'res://verify/focused/works_orbital.gd'; Marker = 'FOCUSED works-orbital PASS'; Timeout = 75; NoSave = $true; About = 'Orbital crystals, shutters and comet flight' }
     'skill-training' = @{ Script = 'res://verify/focused/skill_training.gd'; Marker = 'FOCUSED skill-training PASS'; Timeout = 90; About = 'SP receipts, ring training, resets, migration and checkpoint rollback' }
-    'skill-cleaning' = @{ Script = 'res://verify/focused/skill_cleaning.gd'; Marker = 'FOCUSED skill-cleaning PASS'; Timeout = 90; Extra = @('--collection-06'); About = 'Smart pickups and Afterglow in real hotel and hall scenes' }
-    'skill-passives' = @{ Script = 'res://verify/focused/skill_passives.gd'; Marker = 'FOCUSED skill-passives PASS'; Timeout = 90; NoSave = $true; About = 'Afterglow cleaning and boss triggers, cooldowns and retries' }
+    'skill-cleaning' = @{ Script = 'res://verify/focused/skill_cleaning.gd'; Marker = 'FOCUSED skill-cleaning PASS'; Timeout = 90; Extra = @('--collection-06'); About = 'Smart pickups, Afterglow, live passive names and sounds in the hotel and halls' }
+    'skill-passives' = @{ Script = 'res://verify/focused/skill_passives.gd'; Marker = 'FOCUSED skill-passives PASS'; Timeout = 90; NoSave = $true; About = 'Passive triggers, restore, boss feedback, cooldowns and retries' }
     'skill-tree-shop' = @{ Script = 'res://verify/focused/skill_tree_shop.gd'; Marker = 'FOCUSED skill-tree-shop PASS'; Timeout = 90; NoSave = $true; About = 'Training tree controls and layout' }
     'skill-point-notice' = @{ Script = 'res://verify/focused/skill_point_notice.gd'; Marker = 'FOCUSED skill-point-notice PASS'; Timeout = 45; NoSave = $true; About = 'Award receipt queue across rooms' }
     'collection-economy' = @{ Script = 'res://verify/focused/collection_economy.gd'; Marker = 'FOCUSED collection-economy PASS'; Timeout = 75; NoSave = $true; About = 'Full campaign upgrade and income simulation' }
@@ -446,8 +446,9 @@ $ChangeMap = @(
     @('^(game/scale/activities/ocean/|verify/focused/works_ocean)', 'works-ocean'),
     @('^(game/scale/orrery_(arcade|space|trials)|game/scale/activities/orbital_|verify/focused/works_orbital)', 'works-orbital'),
     @('^(game/campaign/(skill_training|skill_ring|journey|supplies|ability_belt)|verify/focused/skill_training)', 'skill-training'),
-    @('^(game/(main|scale/grand_tour|campaign/(skill_ring|skill_passives|cleaning_|ability_belt|paper_scan|venue_link))|verify/focused/skill_cleaning)', 'skill-cleaning'),
-    @('^(game/(campaign/(skill_ring|skill_passives|ability_belt|boss_build)|factory/boss/(boss_scene|boss_projectiles))|verify/focused/skill_passives)', 'skill-passives'),
+    @('^(game/(main|sounds\.|scale/grand_tour|campaign/(skill_ring|skill_passives|cleaning_|ability_belt|paper_scan|venue_link))|ui/(ability_strip|journey_overlay)|verify/focused/skill_cleaning)', 'skill-cleaning'),
+    @('^(game/(campaign/(skill_ring|skill_passives|ability_belt|boss_build)|factory/boss/boss_(scene|projectiles|hud|audio))|ui/ability_strip|verify/focused/skill_passives)', 'skill-passives'),
+    @('^(ui/passive_cues\.|game/campaign/passive_bank\.|assets/audio/passives/|scripts/audio/passive)', 'skill-cleaning', 'skill-passives'),
     @('^(game/(campaign/(paper_finish|ability_belt)|scale/(material_pull|paper_response|paper_finish|field\.|view\.|ridge|grand_tour\.)|sounds\.)|assets/audio/foley/paper_|scripts/audio/paper_contacts|ui/paper_hint|verify/focused/paper_(finishes|play))', 'paper-finishes', 'paper-play'),
     @('^(game/(main\.|ledger\.|paper_field\.|paper_view\.|confetti\.gdshader|campaign/paper_finish|sounds\.)|ui/paper_hint|verify/focused/paper_(finishes|play))', 'paper-static', 'paper-finishes'),
     @('^(ui/(campaign_shop|skill_tree)|verify/focused/skill_tree_shop)', 'skill-tree-shop'),
@@ -472,9 +473,9 @@ $ChangeMap = @(
     @('^(game/campaign/(foil|journey|upgrade_trials|supplies|stride)|verify/focused/collection_(pacing|shopper))', 'collection-pacing'),
     @('^(game/factory/(boss/(boss_scene|boss_audio)|factory_host)|verify/focused/boss_entry)', 'boss-entry'),
     @('^(game/factory/(boss/|factory_host|valley/valley_(scene|hud|architecture))|game/campaign/(ability_belt|boss_build|skill_|journey)|ui/(campaign_shop|loadout_page|skill_tree)|verify/focused/(boss_build|fight_kit_shots))', 'boss-build'),
-    @('^(game/factory/boss/|verify/focused/boss_fairness)', 'boss-fairness'),
+    @('^(game/factory/boss/|verify/focused/boss_fairness|verify/fixtures/proprietor_trials)', 'boss-fairness'),
     @('^(game/factory/boss/|verify/focused/boss_melee\.gd)', 'boss-melee'),
-    @('^(game/factory/boss/|verify/focused/boss_(decisions|pace))', 'boss-decisions'),
+    @('^(game/factory/boss/|verify/focused/boss_(decisions|pace)|verify/fixtures/proprietor_trials)', 'boss-decisions'),
     @('^(game/factory/boss/(proprietor|assets/proprietor)|verify/focused/proprietor_motion)', 'proprietor-motion'),
     @('^(game/factory/boss/(cleaner|assets/cleaner)|verify/focused/cleaner_motion)', 'cleaner-motion'),
     @('^(game/scale/activities/neon/|verify/focused/works_neon)', 'works-neon'),

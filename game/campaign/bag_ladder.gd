@@ -1,21 +1,25 @@
 extends RefCounted
 ## Run inventory supplies the purchased level and any pre-perk inherited floor.
 ## No door, service, vacuum or motor can raise this base during play.
-## From the Sunrise Ballroom on, the size a player can afford on arrival holds
-## about a third of that hall: three or four trips to the counter, not a dozen.
-const BASE := [18, 100, 500, 50000, 150000, 250000, 350000, 800000, 1000000,
+const BASE := [18, 100, 500, 5000, 25000, 120000, 350000, 800000, 1000000,
 	2500000, 5000000, 10000000, 20000000, 50000000, 100000000]
-const COSTS := [30, 120, 400, 500, 600, 40000, 90000, 200000, 400000,
+const COSTS := [30, 120, 650, 3000, 18000, 75000, 140000, 260000, 400000,
 	1500000, 5000000, 15000000, 60000000, 120000000]
+# The last three single-payment bags shrank in Collection format 4. These
+# old sizes are also the only valid carryovers from a prior Collection bag.
+const OLD_SLOTS := {3:50000, 4:150000, 5:250000}
 const MAX_LEVEL := 14
 const KEY_IDS := ["key101", "key102", "key103", "key104", "key105",
 	"key106", "key107", "key108", "key109"]
 
 
-static func base_slots(level: int, retained_base := 0) -> int:
+static func base_slots(level: int, retained_base := 0, half := false) -> int:
 	if level < 0 or level > MAX_LEVEL or retained_base < 0:
 		return 0
-	return maxi(BASE[level], retained_base)
+	var slots: int = BASE[level]
+	if half and level >= 5 and level < MAX_LEVEL:
+		slots = (slots + BASE[level+1])/2
+	return maxi(slots, retained_base)
 
 
 static func wall_slots(items: Dictionary) -> int:
@@ -35,9 +39,12 @@ static func capacity(level: int, bag_percent: int, items: Dictionary, retained_b
 
 ## On conversion, credit only ladder steps covered by the old unmodified
 ## storage. Store the exact old amount as well, including between-step values.
-static func credited_level(retained_base: int) -> int:
+static func credited_level(retained_base: int, previous := false) -> int:
 	var level := 0
-	while level < MAX_LEVEL and BASE[level + 1] <= retained_base:
+	while level < MAX_LEVEL:
+		var slots: int = OLD_SLOTS.get(level+1, BASE[level+1]) if previous else BASE[level+1]
+		if slots > retained_base:
+			break
 		level += 1
 	return level
 

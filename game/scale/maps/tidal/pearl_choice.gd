@@ -2,7 +2,7 @@ extends "res://ui/collectible_reveal.gd"
 ## Three pearls lie in the clam and the visitor takes one. Icons, figures and
 ## worth come from the Supplies shop, so both always say the same. Leaving the
 ## card takes nothing: the clam keeps the same three until one is chosen.
-signal chosen(id: String)
+signal chosen(id: String, step: int)
 const Quiet = preload("res://ui/quiet_list.gd")
 const Controls = preload("res://game/controls.gd")
 const WIDE := Vector2(1100,564)
@@ -11,6 +11,7 @@ const ROW := Vector2(600,92)
 const FIRST := 158.0
 const STEP := 102.0
 var ids: Array[String] = []
+var _steps: Array[int] = []
 var picked := 0
 var _rows: Array[Button] = []
 
@@ -39,12 +40,10 @@ func offer(model: Node3D, offers: Array[String], shop, journey) -> void:
 	sparks.draw.connect(_draw_burst)
 	var heading := _label("Take one of three" if ids.size() == 3 else ("Take one of two" if ids.size() == 2 else "The clam's gift"),"Display",int(LEFT)-2,60,602,62)
 	heading.add_theme_font_size_override("font_size",40)
-	# A shop that was never opened does not know its journey yet.
-	var known = shop._journey
-	shop._journey = journey
 	for i in ids.size():
-		_row(i,shop,shop._read(ids[i],journey.kit,true))
-	shop._journey = known
+		var item: Dictionary = shop.prize(journey,ids[i])
+		_steps.append(item.fitted)
+		_row(i,shop,item)
 	panel.add_child(button)
 	button.position = Vector2(LEFT,FIRST+STEP*3+8)
 	button.size = Vector2(380,53)
@@ -74,13 +73,10 @@ func _row(i: int, shop, item: Dictionary) -> void:
 	well.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	well.add_theme_stylebox_override("panel",Metal.A.glass("well"))
 	shop._mark(b,ids[i],Rect2(26,22,48,48))
-	_text(b,"Name",item.title,Rect2(100,10,300,34),23,HORIZONTAL_ALIGNMENT_LEFT)
-	_text(b,"Tier",item.get("tier",""),Rect2(400,10,182,34),16,HORIZONTAL_ALIGNMENT_RIGHT)
-	var parts := PackedStringArray()
-	for stat: Dictionary in item.stats.slice(0,2):
-		var change: String = stat.next if str(stat.now).is_empty() or stat.now == stat.next else "%s › %s" % [stat.now,stat.next]
-		parts.append("%s  %s%s" % [stat.caption,change,stat.unit])
-	_text(b,"Gain","   ·   ".join(parts) if not parts.is_empty() else item.detail,Rect2(100,46,482,32),18,HORIZONTAL_ALIGNMENT_LEFT)
+	_text(b,"Name",item.title,Rect2(100,10,150,34),23,HORIZONTAL_ALIGNMENT_LEFT)
+	_text(b,"Tier",item.next_step,Rect2(255,10,158,34),16,HORIZONTAL_ALIGNMENT_LEFT)
+	_text(b,"Worth","Worth "+item.price,Rect2(418,10,164,34),16,HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(b,"Gain",item.gain,Rect2(100,46,482,32),18,HORIZONTAL_ALIGNMENT_LEFT)
 
 func _text(b: Button, id: String, words: String, bounds: Rect2, px: int, side: HorizontalAlignment) -> void:
 	var line := Label.new()
@@ -109,10 +105,11 @@ func select(i: int) -> void:
 				child.add_theme_color_override("font_color",Color.WHITE if on else (Metal.STEEL_LIGHT if child.name == &"Tier" else Metal.IVORY))
 				child.add_theme_color_override("font_shadow_color",Color.TRANSPARENT)
 	button.text = "Take "+(_rows[picked].get_node("Name") as Label).text
+	button.accessibility_name = "Take "+_rows[picked].accessibility_name
 
 func take() -> void:
 	if opened:
-		chosen.emit(ids[picked])
+		chosen.emit(ids[picked],_steps[picked])
 		dismiss()
 
 # The longer panel needs the divider and the dial of its own.

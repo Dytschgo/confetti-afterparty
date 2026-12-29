@@ -5,7 +5,7 @@ import json
 
 def render(report: dict) -> str:
     """Return one standalone document. Omit the raw transaction log from the inline copy."""
-    if report["schema_version"] != 1:
+    if type(report["schema_version"]) is not int or report["schema_version"] != 2:
         raise ValueError("Unsupported economy report schema")
     cash = report["cash"]
     lines = [{k: v for k, v in line.items() if k != "events"} for line in cash["lines"]]
@@ -201,7 +201,7 @@ ul {padding:5px 0 0 1.35em}
   </details>
 </section>
 <section id="cash-view" aria-labelledby="cash-title" hidden>
-  <h2 id="cash-title">Cash after buying all equipment</h2>
+  <h2 id="cash-title">Cash and equipment after a full sweep</h2>
   <p class="sub" id="cash-scope"></p>
   <table class="cash" id="strategies" aria-label="Equipment strategies at full clear"></table>
   <h3 class="mt">Equipment purchases by room end</h3>
@@ -218,7 +218,7 @@ ul {padding:5px 0 0 1.35em}
     <table id="gear-levels" aria-label="Equipment at the selected checkpoint"></table>
   </details>
   <div id="income">
-    <h3 class="mt">Cheapest Luck and Tip Jar levels for both boss aids</h3>
+    <h3 class="mt">Which Luck and Tip Jar limits fund both boss aids?</h3>
     <p class="sub" id="income-scope"></p>
     <table id="minimum" aria-label="Lowest income upgrade cost by Works checkpoint"></table>
     <details>
@@ -234,7 +234,7 @@ ul {padding:5px 0 0 1.35em}
   </div>
   <div id="stress">
     <h3 class="mt">What if prices change?</h3>
-    <p class="sub">These estimates hold income and purchase order fixed. A blocked purchase breaks that route, even with a positive final budget.</p>
+    <p class="sub">Income and purchase order stay fixed. The margin compares full-sweep earnings with all gear. A missed payment stops the route. Lower prices cannot add purchases the shopper skipped.</p>
     <table id="repriced" aria-label="Projected equipment cost and first blocked purchase"></table>
   </div>
   <details id="prices"><summary>Equipment prices and optional costs</summary>
@@ -612,16 +612,20 @@ stop.value = strategies[0].steps.at(-2).id;
 function atStop(line, place) {
   return place.worksPct == null ? byId(line.steps,place.id) : line.works.find(s => s.pct === place.worksPct);
 }
+function fittedLevel(level, part) {
+  if (!part || !part[0]) return number(level);
+  const fraction = part[1] === 2 ? '½' : part[0] === 1 ? '⅓' : '⅔';
+  return (level ? number(level) : '') + fraction;
+}
 function showGear(line, step, compare, peer) {
   el('gear').hidden = !step?.levels || !cash.tracks?.length;
   el('gear-levels').replaceChildren();
   el('gear-summary').textContent = el('gear-note').textContent = '';
   if (el('gear').hidden) return;
-  const level = (s,id) => !s.halves && id === 'motor' ? number(s.motor) :
-    number(s.levels[id]) + (s.halves?.[id] ? '½' : '');
-  const focus = cash.tracks.filter(t => ['motor','bag','tips','luck'].includes(t.id));
+  const level = (s,id) => fittedLevel(s.levels[id],s.partials[id]);
+  const focus = cash.tracks.filter(t => ['motor','bag','pull','tips','luck'].includes(t.id));
   el('gear-summary').textContent = ' · '+focus.map(t => t.label+' '+level(step,t.id)).join(' · ');
-  el('gear-note').textContent = '½ means the first installment of the next level is fitted.' +
+  el('gear-note').textContent = '½, ⅓ and ⅔ show how much of the next tier is installed. Each payment improves the equipment.' +
     (peer ? '' : ' '+compare.label+' has no recorded stop here.');
   const columns = peer ? [step,peer] : [step];
   const body = table('gear-levels',['Level',line.label,...(peer ? [compare.label] : [])]);
@@ -634,7 +638,7 @@ function showGear(line, step, compare, peer) {
   row('Bag capacity',s => number(s.capacity));
   if (step.cents_per_piece != null) row('Sale per piece',s => '$'+(s.cents_per_piece/100).toFixed(2));
   if (step.foil_per_find != null) row('Cash per foil find',s => dollars(s.foil_per_find));
-  row('Next Motor gate',s => s.next_motor_gate?.label || '—');
+  row('Nominal pieces per second',s => number(Math.round(s.rate)));
 }
 function purchases(line) {
   return {label:line.label,total:line.steps.at(-1).bought,
@@ -679,7 +683,7 @@ function shop(line) {
   };
   stop.onchange();
 }
-el('cash-scope').textContent = dollars(cash.cost)+' for '+cash.purchases+' purchases. ' +
+el('cash-scope').textContent = dollars(cash.cost)+' for '+cash.purchases+' purchases across '+cash.tiers+' tiers. ' +
   'Every shopper saves for the vacuum first. Full sweeps count only paper sales, tips and foil.';
 // When a route leaves equipment unbought the full-kit margin and the wallet
 // balance differ. Keep the bar comparison on one basis for every strategy.
@@ -690,7 +694,8 @@ if (unfinished) {
     'Select a shop stop to see cash on hand.');
 }
 const rows = table('strategies',['Buying strategy',node('th','Earned','wide'),
-  node('th','','wide money-bar'),unfinished ? 'Margin' : 'Cash left','Last buy']);
+  ...(unfinished ? [node('th','Cash left','wide')] : []),
+  node('th','','wide money-bar'),unfinished ? 'Margin' : 'Cash left','All gear']);
 const min = Math.min(0,...strategies.map(line => line.margin));
 const max = Math.max(0,...strategies.map(line => line.margin));
 for (const line of strategies) {
@@ -703,8 +708,9 @@ for (const line of strategies) {
   label.append(node('span',line.label));
   const amount = node('td',dollars(line.margin),line.margin < 0 ? 'negative' : '');
   amount.append(node('div',bar(line.margin,max,min),'narrow'));
-  addRow(rows,[label,node('td',dollars(line.gross),'wide'),node('td',bar(line.margin,max,min),'wide'),
-    amount,line.complete_at ? place(line.complete_at) : 'Incomplete'],radio.checked);
+  addRow(rows,[label,node('td',dollars(line.gross),'wide'),
+    ...(unfinished ? [node('td',dollars(line.balance),'wide')] : []),node('td',bar(line.margin,max,min),'wide'),
+    amount,line.complete_at ? place(line.complete_at) : line.bought+' of '+cash.purchases+' bought'],radio.checked);
   radio.onchange = () => {
     for (const row of rows.rows) row.classList.toggle('selected',row.contains(radio));
     shop(line);
@@ -717,8 +723,8 @@ el('income').hidden = !grid?.length;
 if (grid?.length) {
   const aids = cash.optional_costs.tonic + cash.optional_costs.second_try;
   const other = cash.tracks.filter(t => !['luck','tips'].includes(t.id)).length;
-  el('income-scope').textContent = 'Separate cheapest-first runs at current prices, with the whole bag sold. ' +
-    'These pairs cover all '+other+' other equipment tracks and both aids ('+dollars(aids)+').';
+  el('income-scope').textContent = 'Each cheapest-first run sells the whole bag at the chosen Works checkpoint. ' +
+    'To qualify, reach both whole-tier limits, finish all '+other+' other tracks and keep '+dollars(aids)+' for both aids.';
   const best = table('minimum',['Works swept','Luck','Tip Jar','Invested','Before aids']);
   const endpoints = [...new Set(grid.map(row => row.pct))].sort((a,b) => a-b);
   for (const pct of endpoints) {
@@ -726,17 +732,22 @@ if (grid?.length) {
     for (const row of choices) addRow(best,[number(pct)+'%',row.luck_level,row.tips_level,
       dollars(row.investment),dollars(row.balance)]);
     if (!choices.length) {
-      const cell = node('td','No tested pair covers everything.');
+      const cell = node('td','No tested pair qualifies.');
       cell.colSpan = 4;
       addRow(best,[number(pct)+'%',cell]);
     }
   }
   const luck = el('luck'), tips = el('tips');
+  function incomeLevel(row, id) {
+    const level = row[id+'_level'], parts = byId(cash.tracks,id).parts;
+    const whole = parts.slice(0,level).reduce((sum,count) => sum + count,0);
+    return fittedLevel(level,[row[id+'_steps'] - whole,parts[level]]);
+  }
   function compareCaps() {
     const body = table('cap-result',['Works swept','Invested','Before aids','Result']);
     for (const pct of endpoints) {
       const row = grid.find(r => r.pct === pct && r.luck === +luck.value && r.tips === +tips.value);
-      const status = !row.caps_reached ? 'Reached Luck '+row.luck_level+', Tip Jar '+row.tips_level :
+      const status = !row.caps_reached ? 'Reached Luck '+incomeLevel(row,'luck')+', Tip Jar '+incomeLevel(row,'tips') :
         !row.other_complete ? 'Other gear incomplete' :
         !row.aids_affordable ? dollars(aids-row.balance)+' short' :
         row.best ? 'Lowest cost' : 'Both aids covered';
@@ -754,18 +765,20 @@ if (grid?.length) {
 }
 el('stress').hidden = !projections.length;
 if (projections.length) {
-  const body = table('repriced',['Change',node('th','Gear cost','wide'),'Budget left','First block']);
+  const body = table('repriced',['Change',node('th','Gear cost','wide'),'Margin','Outcome']);
   for (const line of projections) {
     const label = node('span',line.label);
     label.append(node('small',dollars(line.cost)+' cost','narrow'));
+    const outcome = line.first_infeasible || (line.complete_at ? 'All gear at '+place(line.complete_at) :
+      line.bought+' of '+cash.purchases+' bought');
     addRow(body,[label,node('td',dollars(line.cost),'wide'),dollars(line.margin),
-      node('td',line.first_infeasible ?? 'None',line.first_infeasible ? 'negative' : '')]);
+      node('td',outcome,line.first_infeasible ? 'negative' : '')]);
   }
 }
 el('prices').hidden = !cash.tracks?.length;
 if (cash.tracks?.length) {
-  const tracks = table('tracks',['Equipment','Purchases','Total']);
-  for (const t of cash.tracks) addRow(tracks,[t.label,t.purchases,dollars(t.cost)]);
+  const tracks = table('tracks',['Equipment','Tiers','Purchases','Total']);
+  for (const t of cash.tracks) addRow(tracks,[t.label,t.tiers,t.purchases,dollars(t.cost)]);
   const extras = table('extras',['Optional purchase','Price']);
   for (const [id,cost] of Object.entries(cash.optional_costs)) addRow(extras,[shortName({id}),dollars(cost)]);
 }

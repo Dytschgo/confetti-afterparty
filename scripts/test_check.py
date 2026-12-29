@@ -145,7 +145,7 @@ class QuickChecks(unittest.TestCase):
     def test_mixed_shutdown_changes_keep_other_groups_and_warn_only_for_unknown_paths(self):
         paths = ["game/campaign/room_audio.gd", "verify/focused/quit_loading.gd.uid", "verify/focused/works_help.gd",
                  "game/sounds.gd", "game/unknown.gd"]
-        expected = set(check.GROUPS["shutdown"]) | set(check.GROUPS["audio"])
+        expected = set(check.GROUPS["shutdown"]) | set(check.GROUPS["audio"]) | {"skill_cleaning"}
         errors = io.StringIO()
         with patch.object(check, "focused_matches", return_value=[[]]) as selector, contextlib.redirect_stderr(errors):
             self.assertEqual(check.changed_cases(paths), sorted(expected))
@@ -168,6 +168,20 @@ class QuickChecks(unittest.TestCase):
             self.assertIn("-z", command)
             if "diff" in command:
                 self.assertIn("--no-renames", command)
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell required for the existing change map")
+    def test_passive_checks_reach_changed_files(self):
+        cases = {"skill_cleaning", "skill_passives"}
+        self.assertEqual(self.selection("passives"), cases)
+        paths = ["ui/passive_cues.gd", "game/campaign/passive_bank.gd", "assets/audio/passives/shock.wav",
+                 "ui/ability_strip.gd"]
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            self.assertEqual(set(check.changed_cases(paths)), cases)
+        self.assertFalse(errors.getvalue())
+        self.assertIn("skill_passives", check.changed_cases(["game/factory/boss/boss_scene.gd"]))
+        self.assertEqual(set(check.changed_cases(["game/factory/valley/valley_scene.gd"])),
+                         set(check.ECONOMY) | {"beta_journey"})
 
     @unittest.skipUnless(shutil.which("pwsh"), "PowerShell required for the existing change map")
     def test_real_map_filters_catch_all_and_pairs_economy(self):

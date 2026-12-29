@@ -5,6 +5,7 @@ extends SceneTree
 ## Prints one POUR line per picture. --measure adds p95 and the longest
 ## frame of the whole pour (vsync off, use gpu_run.py --exclusive).
 const Journey = preload("res://game/campaign/journey.gd")
+const Staged = preload("res://verify/fixtures/staged_skills.gd")
 var opts := {"part":"start"}
 var game: Node
 var marks := []
@@ -55,10 +56,9 @@ func _journey() -> Journey:
 	j.open(profile,hotel)
 	j.begin()
 	j.visited = 2047
-	j.kit.cash = 475000000
-	for item: Array in [["vacuum",1],["motor",11],["bag",13],["pull",4]]:
-		while j.kit.level(item[0]) < item[1] and j.kit.buy(item[0]):
-			pass
+	j.kit.cash = 700000000
+	if not Staged.equipment(j,{"vacuum":1,"motor":11,"bag":13,"pull":4}):
+		return null
 	hotel.settings["low_graphics"] = opts.has("low")
 	hotel.settings["reduce_motion"] = opts.has("calm")
 	j._select(8)
@@ -90,7 +90,11 @@ func _shot(label: String) -> void:
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
 
 func _run() -> void:
-	set_meta("journey_session",_journey())
+	var j := _journey()
+	if not j:
+		quit(1)
+		return
+	set_meta("journey_session",j)
 	game = load("res://game/scale/grand_tour.tscn").instantiate()
 	root.add_child(game)
 	current_scene = game

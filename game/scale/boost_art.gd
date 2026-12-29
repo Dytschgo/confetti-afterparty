@@ -45,6 +45,7 @@ const PISTON_DURATION := 0.32
 var piston_time := 0.0
 # Three independent water wheels, built once on fitting / room change.
 var _turbines: Array[MeshInstance3D] = []
+var _jets := false
 var _riptide_low := false
 var riptide_time := 0.0
 var _turbine_turn := 0.0
@@ -192,6 +193,7 @@ func setup(tool_model: Node3D) -> void:
 	_shoe.position = Vector3(0,0.073,0.048)
 
 func configure(rank: int, motor: int, skills: Array, jets := false, low := false) -> void:
+	_jets = jets
 	_riptide_low = low
 	var key := str([rank,motor,skills,jets,low and jets])
 	if _style == key:
@@ -288,7 +290,8 @@ func _water_wheel(part: String, parent: Node3D, centre: Vector3) -> void:
 	_turbines.append(wheel)
 
 func jet() -> void:
-	if not _turbines.is_empty():
+	# Only the Nautilus has the visible wheels. Every fitted head gets the HUD cue.
+	if _jets:
 		riptide_time = JET_DURATION
 
 func _run_jets(delta: float, turbo: float) -> void:

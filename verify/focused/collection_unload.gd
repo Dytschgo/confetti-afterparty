@@ -37,16 +37,19 @@ func _run() -> void:
 
 func _prepare_bag() -> bool:
 	var k = current_scene.journey.kit
-	# Enough for every Easy Empty, whatever the current prices.
+	# Bag III can be bought before the first clear, even without a vacuum.
+	k.cash = 30+120+649
+	if not t.check(k.collection and k.buy("bag") and k.buy("bag") and k.capacity()==500
+			and k.price("bag")==650 and not k.affordable("bag") and not k.buy("bag") and k.cash==649,
+			"Bag III still needs the full price"):
+		return false
+	k.cash += 1
+	if not t.check(k.buy("bag") and k.cash==0 and k.capacity()==5000 and not k.level("vacuum"),
+			"pay exactly $650 in the untouched Lobby for 5,000 slots"):
+		return false
+	# Enough for the vacuum and every Easy Empty part.
 	k.cash = 900000000
-	var offer: Callable = k.bag_offer
-	t.check(k.buy("bag") and k.buy("bag") and offer.call().get("target")==1380 and not k.affordable("bag")
-		and not k.buy("bag"),"the first bag for the big halls waits for After Hours")
-	k.bag_offer = Callable()
-	for id in ["vacuum","bag"]:
-		if not t.check(k.collection and k.buy(id),"stage "+id):
-			return false
-	if not t.check(k.capacity()==k.Bags.BASE[3],"the third bag"):
+	if not t.check(k.buy("vacuum") and k.capacity()==5000,"the vacuum leaves storage alone"):
 		return false
 	# A carried hotel set plus the starter grant pays for Find and three casts.
 	var j = current_scene.journey

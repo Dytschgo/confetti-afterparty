@@ -4,6 +4,7 @@ extends SceneTree
 ## only runs forward, and each goal fits its plate and names one job.
 const Fixture = preload("res://verify/focused/fixture.gd")
 const Journey = preload("res://game/campaign/journey.gd")
+const Staged = preload("res://verify/fixtures/staged_skills.gd")
 const Hall = preload("res://game/scale/grand_tour.gd")
 const STEP := 0.1
 var t := Fixture.new("express-schedule")
@@ -33,9 +34,9 @@ func _run() -> void:
 	j.begin()
 	j.visited = 2047
 	j.kit.cash = 475000000
-	for item: Array in [["vacuum",1],["motor",9],["bag",12]]:
-		for i: int in item[1]:
-			j.kit.buy(item[0])
+	if not t.check(Staged.equipment(j,{"vacuum":1,"motor":9,"bag":12}),"fit Motor IX and Bag XII"):
+		t.finish(self)
+		return
 	hotel.settings.low_graphics = true
 	hotel.settings.volume = 0.0
 	j._select(10)

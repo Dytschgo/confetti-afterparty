@@ -9,18 +9,19 @@ Reusing validated captures skips Godot. All projections keep the original
 decisions and timing. Change the game and rerun without --reuse to resimulate.
 """
 import argparse
-from contextlib import contextmanager
 import csv
 import itertools
 import json
 import shutil
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 import check_budget
-from economy_capture import AWARDS, JS_MAX_INT, ROOT, captures, installments, read_json, require, validate_capture
+from economy_capture import AWARDS, JS_MAX_INT, ROOT, SCHEMAS, captures, read_json, require, validate_capture
 
+__all__ = ["build_report", "main", "summary", "validate_capture", "write_report"]
 
 SOURCES = {
     "start": ("Starting grant", "Fresh save"),
@@ -195,8 +196,8 @@ def _sp_report(data, path, wins, sets, changes):
 
 def _cash_step(event, spent):
     step = {k: event[k] for k in ("id", "swept", "pct", "pieces", "base", "tips", "foil", "motor",
-                                  "pending", "held", "capacity", "rate", "levels", "halves", "tunes",
-                                  "cents_per_piece", "foil_per_find", "next_motor_gate")}
+                                  "pending", "held", "carry", "capacity", "rate", "levels", "partials", "tunes",
+                                  "cents_per_piece", "foil_per_find")}
     step.update(label=event["name"], gross=event["earned"], spent=spent,
                 balance=event["earned"] - spent, bought=event["purchases"])
     return step
@@ -216,10 +217,10 @@ def _cash_line(data, route, percent=None, track=None):
         return max(1, (amount * percent + 50) // 100)
 
     if percent is not None:
-        cost = sum(price(key, n) for key, due in installments(data, route).items() for n in due)
+        cost = sum(price(key, n) for key, due in data["installments"].items() for n in due)
         require(cost <= JS_MAX_INT, "projected cost exceeds the chart's safe integer range")
     gross = route["stages"][-1]["earned"]
-    spent = balance = 0
+    spent = balance = bought = 0
     steps, works = [], []
     complete_at = failure = None
     for event in route["events"]:
@@ -233,10 +234,11 @@ def _cash_line(data, route, percent=None, track=None):
                 failure = f"{where}, {purchase['id']} short by ${amount - available:,}"
                 break
             spent += amount
+            bought += 1
         balance = event["earned"] - spent
         if failure:
             break
-        if event["maxed"] and complete_at is None:
+        if bought == data["equipment_purchases"] and complete_at is None:
             complete_at = where
         if event["id"] == "works":
             works.append(_cash_step(event, spent))
@@ -245,15 +247,18 @@ def _cash_line(data, route, percent=None, track=None):
     return {"id": baseline if percent is None else f"price_{baseline}_{track or 'all'}_{percent}",
             "label": title, "kind": "measured" if percent is None else "projection", "baseline_id": baseline,
             "description": route["cadence"], "gross": gross, "spent": spent, "balance": balance,
-            "gross_at_stop": spent + balance,
+            "gross_at_stop": spent + balance, "bought": bought, "remaining_cost": cost - spent,
+            "shortfall": max(0, cost - gross),
             "cost": cost, "margin": gross - cost, "complete_at": complete_at, "steps": steps,
             "works": works, "minimum": works[0] if works else None, "first_infeasible": failure,
-            "purchase_history_complete": route["stages"][-1]["maxed"], "price_percent": percent, "track": track}
+            "purchase_history_complete": complete_at is not None, "price_percent": percent, "track": track}
 
 
 def build_report(sp, cash, source, *, path=None, wins=None, sets=None, rewards=None,
                  price_percent=None, track=None, cash_route="route"):
     """Normalize the two independently verified captures and compare their axes."""
+    require(sp["schema_version"] == SCHEMAS["economy_sp"] and cash["schema_version"] == SCHEMAS["economy_cash"],
+            "unsupported economy capture schemas")
     require(set(rewards or {}) <= set(REWARDS.values()), "unknown SP reward")
     for value in [wins, sets, price_percent, *(rewards or {}).values()]:
         require(value is None or type(value) is int and 0 <= value <= JS_MAX_INT,
@@ -275,6 +280,8 @@ def build_report(sp, cash, source, *, path=None, wins=None, sets=None, rewards=N
     for percent in (90, 110) if price_percent is None else (price_percent,):
         lines.append(_cash_line(cash, routes[cash_route], percent, track))
     money = {"cost": cash["equipment_cost"], "purchases": cash["equipment_purchases"], "lines": lines,
+             "tiers": sum(t["tiers"] for t in cash["tracks"]), "installments": cash["installments"],
+             "works_checkpoint": cash["works_checkpoint"],
              "tracks": cash["tracks"], "optional_costs": cash["optional_costs"], "excluded": cash["excluded"],
              "income_grid": cash["income_grid"]}
     warnings = list(dict.fromkeys(sp.get("warnings", []) + cash.get("warnings", [])))
@@ -285,17 +292,18 @@ def build_report(sp, cash, source, *, path=None, wins=None, sets=None, rewards=N
         "The Works endpoint includes all quarters. Victory SP arrives after the fight. Sets include required pickups.",
         "A custom mix keeps required pickups and chooses one valid set of earlier receipts. Reward edits reprice those stamps.",
         "Arcade cash is measured separately. Lighthouse pays on first finish, even if first place takes another attempt.",
-        "These routes use fresh saves. A new starting grant can invalidate existing credits even at the same final SP. "
-        "A different total also needs review against the migrated-save credit cap.",
+        ("These routes use fresh saves. A new starting grant can invalidate existing credits even at the same final SP. "
+         "A different total also needs review against the migrated-save credit cap."),
         "Price projections use unchanged income and purchase order. Each invoice rounds half up, minimum $1.",
-        "At the first missed buy the route stops. Gross and margin remain fixed-income budget comparisons only.",
+        "At the first missed buy the route stops. Gross, margin and shortfall compare the full sweep with all gear.",
+        "The extra Works checkpoint is a comparison only. A partial fitting counts as a purchase and earns its effect.",
         "Manual Motor purchases can differ from the hotel's free service. Cash routes do not model menu navigation.",
         *cash["assumptions"],
     ]
     if any(not line["purchase_history_complete"] for line in lines):
         notes.append("An incomplete route keeps its actual purchases. Repricing uses live quotes for the full budget "
                      "but never assumes unbought parts were installed.")
-    return {"schema_version": 1, "source": source, "sp": skill, "cash": money,
+    return {"schema_version": 2, "capture_schemas": SCHEMAS, "source": source, "sp": skill, "cash": money,
             "measurement_notes": warnings, "notes": [*warnings, *notes]}
 
 
@@ -393,17 +401,19 @@ def write_report(dest, report):
            w["at_detonation"], w["affordable_loadouts"]]
           for line in sp["lines"] for w in line["works"]))
     fields = ["id", "pct", "pieces", "base", "tips", "foil", "gross", "spent", "balance", "bought", "pending",
-              "motor", "tunes", "held", "capacity", "cents_per_piece", "foil_per_find"]
-    tracks = [t["id"] for t in cash["tracks"]]
+              "motor", "tunes", "held", "carry", "capacity", "cents_per_piece", "foil_per_find", "rate"]
+    tracks = {t["id"]: [*t["parts"], 1] for t in cash["tracks"]}
     _csv(dest / "cash.csv", ["kind", "line", "label", *fields, *(k + "_level" for k in tracks),
-                             *(k + "_half" for k in tracks)],
+                             *(k + "_part_index" for k in tracks), *(k + "_part_count" for k in tracks)],
          ([line["kind"], line["id"], line["label"], *(s[k] for k in fields), *(s["levels"][k] for k in tracks),
-           *(int(k in s["halves"]) for k in tracks)] for line in cash["lines"]
+           *(s["partials"].get(k, (0,))[0] for k in tracks),
+           *(parts[s["levels"][k]] for k, parts in tracks.items())] for line in cash["lines"]
           for s in [*(s for s in line["steps"] if s["id"] != "works"), *line["works"]]))
-    fields = ["kind", "id", "label", "gross", "cost", "margin", "gross_at_stop", "spent", "balance",
-              "complete_at", "first_infeasible"]
+    fields = ["kind", "id", "label", "gross", "cost", "margin", "shortfall", "gross_at_stop", "spent", "balance",
+              "bought", "remaining_cost", "purchase_history_complete", "complete_at", "first_infeasible"]
     _csv(dest / "cash_routes.csv", fields, ([line[k] for k in fields] for line in cash["lines"]))
-    fields = ["swept", "pct", "luck", "tips", "luck_level", "tips_level", "investment", "earned", "spent",
+    fields = ["swept", "pct", "luck", "tips", "luck_level", "tips_level", "luck_steps", "tips_steps",
+              "investment", "earned", "spent",
               "balance", "purchases", "caps_reached", "other_complete", "aids_affordable", "best"]
     _csv(dest / "income_grid.csv", fields, ([row[k] for k in fields] for row in cash["income_grid"]))
 
@@ -423,11 +433,22 @@ def summary(report):
     print("  Sources at completion: " + ", ".join(f"{s['label']} {s['points']}" for s in sp["sources"]))
     print("  Detonation fills in unswept quarters after choosing the first loadout.")
     print("  Fresh saves only. Changing the starting grant can invalidate old credits even at the same final SP.")
-    print(f"Cash | paper + foil only | {cash['purchases']} equipment purchases for ${cash['cost']:,}")
+    print(f"Cash | paper + foil only | {cash['tiers']} tiers, {cash['purchases']} purchases for ${cash['cost']:,}")
     for line in cash["lines"]:
-        result = (f"stopped at {line['first_infeasible']}" if line["first_infeasible"] else
-                  f"${line['gross']:,} earned / ${line['balance']:,} left / max at {line['complete_at'] or 'never'}")
+        if line["first_infeasible"]:
+            result = f"stopped at {line['first_infeasible']}"
+        else:
+            result = f"${line['gross']:,} earned / ${line['balance']:,} left / "
+            if line["complete_at"]:
+                result += f"all gear at {line['complete_at']}"
+            else:
+                result += f"{line['bought']}/{cash['purchases']} bought / ${line['remaining_cost']:,} still to buy"
+                if line["shortfall"]:
+                    result += f" / ${line['shortfall']:,} short"
         print(f"  {line['kind']:10} {line['label']}: {result}")
+    for pct in sorted({r["pct"] for r in cash["income_grid"]}):
+        if not any(r["best"] and r["pct"] == pct for r in cash["income_grid"]):
+            print(f"  No income pair qualifies at {pct:g}% Works with other gear and both aids funded.")
     for row in cash["income_grid"]:
         if row["best"]:
             print(f"  Least income spend at {row['pct']:g}% Works with other gear and both aids funded: "

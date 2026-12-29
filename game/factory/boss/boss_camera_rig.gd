@@ -130,7 +130,7 @@ func update(delta: float, player_position: Vector3, rig: Rig, rng: RandomNumberG
 		# Lean a little towards the hand that is about to strike.
 		var watch := rig.core_position()
 		if rig.move != &"":
-			watch = watch.lerp(rig.hand_position(1 if rig.move == &"claw" else 0), 0.18)
+			watch = watch.lerp(rig.hand_position(1 if rig.move in [&"claw", &"snatch"] else 0), 0.18)
 		var d := watch - cam_pivot
 		var distance := maxf(Vector2(d.x, d.z).length(), 0.01)
 		var want_yaw := atan2(-d.x, -d.z) + asin(clampf(shoulder / distance, 0.0, 1.0))
@@ -141,7 +141,12 @@ func update(delta: float, player_position: Vector3, rig: Rig, rng: RandomNumberG
 		var over := 0.0
 		if rig.move != &"":
 			var points: Array = [rig.blade_segment()[1], rig.head_position() + Vector3.UP * 0.9]
-			if rig.move in [&"overhead", &"leap"] and rig.move_clock() > 0.15 and rig.move_clock() < float(Rig.MOVES[rig.move].tell) + 0.2:
+			if rig.move in [&"wing_cut", &"plummet"] and rig.move_clock() < 0.68:
+				# Lead the takeoff. As he rises, give the framing back to the
+				# actual mask and blade so the floor stays in view on descent.
+				var lift := 3.25 if rig.move == &"plummet" else 2.0
+				points.append(rig.head_position() + Vector3.UP * (0.9 + maxf(0.0, lift - rig.lift_height())))
+			if rig.move in [&"overhead", &"false_hour", &"leap"] and rig.move_clock() > 0.15 and rig.move_clock() < float(Rig.MOVES[rig.move].tell) + 0.2:
 				# It goes over the top on its way down: leave room for that now.
 				points.append(rig.blade_segment()[0] + Vector3.UP * (Rig.BLADE_TO - Rig.BLADE_FROM) * 1.15)
 				if rig.move == &"leap" and rig.move_clock() < 0.84:

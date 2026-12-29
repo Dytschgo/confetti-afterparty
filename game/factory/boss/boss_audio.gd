@@ -5,6 +5,7 @@ extends Node
 ## The two hotel speakers retain their gains. The Proprietor uses the voice bus.
 
 signal subtitle(speaker: String, line: String)
+signal cue_dispatched(id: StringName)
 
 const Score = preload("res://game/factory/boss/boss_score.gd")
 const VoiceLines = preload("res://game/voice_lines.gd")
@@ -103,6 +104,8 @@ var _home_wait := 0.0
 ## 0..1 while it fades in, below 0 when it is not playing.
 var _home := -1.0
 var _ultra: AudioStreamPlayer
+var passive_bank := preload("res://game/campaign/passive_bank.gd").new()
+var _paused := false
 ## The storm round the arena, felt in the pauses between two attacks. With the
 ## morning it gives way to the valley's own air.
 const BED := preload("res://assets/audio/boss/storm.wav")
@@ -233,7 +236,23 @@ func _cue_level_db(voice: Node) -> float:
 func _every_voice() -> Array:
 	return Array(_voices) + Array(_placed)
 
+func _passive_level() -> float:
+	# Keep the Proprietor's attack warnings above the player's own feedback.
+	return effects_volume * db_to_linear(-WEAPON_CLEAR_DB * _clear_mix)
+
+func _passive_speech() -> float:
+	return 1.0 if _speech and _speech.playing and speaker_level(_speaking) > 0.0 else _speech_mix
+
+func play_passive(id: String) -> void:
+	if not _paused and passive_bank.play(self, id, _passive_level(), _passive_speech()):
+		cue_dispatched.emit(StringName("passive_" + id))
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PAUSED:
+		passive_bank.stop()
+
 func _mix_effects() -> void:
+	passive_bank.mix(_passive_level(), _passive_speech())
 	for v: Node in _every_voice():
 		if effects_volume <= 0.0:
 			v.stop()
@@ -246,6 +265,9 @@ func _mix_effects() -> void:
 			_ultra.volume_db = _ultra_gain_db()
 
 func set_paused(paused: bool) -> void:
+	_paused = paused
+	if paused:
+		passive_bank.stop()
 	for player: Node in _every_voice():
 		player.stream_paused = paused
 	_music.stream_paused = paused
@@ -525,6 +547,7 @@ func play_ultra_sfx(id: String, effect := {}) -> void:
 		play(&"seal", -7.0, 0.80)
 
 func stop_all() -> void:
+	passive_bank.stop()
 	_pace = VoiceLines.new()
 	_later.clear()
 	_home = -1.0

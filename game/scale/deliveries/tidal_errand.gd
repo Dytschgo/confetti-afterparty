@@ -500,7 +500,7 @@ func earned() -> int:
 
 func worth() -> int:
 	var full: int = BONUS*SHARE[wave]
-	return full*host.journey.kit.cents_per_piece()/100 if host.journey else full/1000
+	return host.journey.kit.sale_units(full)/host.journey.kit.DOLLAR if host.journey else full/1000
 
 static func money(amount: int) -> String:
 	var text := ThemeKit.short_count(amount)

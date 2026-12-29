@@ -122,8 +122,8 @@ static func _near(a: Vector3, b: Vector3, distance: float) -> bool:
 
 func _adhesion(jet: bool) -> float:
 	var same := _press_kind==kind and _near(origin,_pressed,1.45)
-	var motor := kit.level("motor")+(0.5 if kit.half("motor") else 0.0)
-	var pull := kit.level("pull") + (0.5 if kit.half("pull") else 0.0)
+	var motor := kit.progress("motor")
+	var pull := kit.progress("pull")
 	var free := jet or kit.belt.overdriving() or (clock<_loosened and _near(origin,_shock,_shock_radius))
 	if not same:
 		_reset_hold()

@@ -14,6 +14,13 @@ const Shopper = preload("res://verify/focused/collection_shopper.gd")
 const Foil = Journey.Tour.Foil
 const PATCH_M := 1.0
 const FRAME := 1.0/30
+# Hotel service is claimed after the final hotel shop. In the Works,
+# sell only when full or at the end, so Motor XI can arrive on the last sale.
+const SERVICE := {
+	"route":{"sunrise":16, "cash":118002073, "finish":100},
+	"eco":{"sunrise":15, "cash":145925638, "finish":90},
+	"motor":{"sunrise":17, "cash":80038570, "finish":100},
+}
 var t := Fixture.new("collection-pacing")
 const EQUIPMENT := Kit.Trial.EQUIPMENT
 var sales := 0
@@ -118,8 +125,10 @@ func _old_lobby(k: Kit) -> void:
 		if not item:
 			break
 		if item=="motor" and not k.level("motor"):
+			# The historical head was a single $160 purchase. Today's prize
+			# path installs one stock tune, so set only this control directly.
 			k.cash-=price
-			t.check(k.grant_free_upgrade(item),"old Motor I")
+			k.levels.motor = 1
 		elif not k.buy(item):
 			t.check(false,"old Lobby purchase "+item)
 			return
@@ -129,6 +138,7 @@ func _stage(shopper: Shopper,room: int,banks: Dictionary) -> float:
 	var k := shopper.kit
 	var before := shopper.strategy=="old"
 	var purchased := shopper.purchases
+	var peak := 0
 	var at_entry := shopper.rate()
 	var at_cleanup := 0.0
 	var first := 0.0
@@ -194,19 +204,24 @@ func _stage(shopper: Shopper,room: int,banks: Dictionary) -> float:
 			if before:
 				_old_lobby(k)
 			else:
+				var prior := shopper.purchases
 				if not t.check(shopper.shop(room,swept,true),"complete purchases at counter"):
 					return -1
+				peak = maxi(peak,shopper.purchases-prior)
 				shopping = shopper.purchases-purchased
 	t.check(swept==size and not k.count and not k.pending(),"clear and settle all %d scraps"%size)
 	var total := cleaning+walking+unloading
-	print("PACE %s %02d clean %.2f travel %.2f unload %.2f total %.2f trips %d buys %d first %.2f last %.2f rate %.0f>%.0f steps %s" % [
-		shopper.strategy,room,cleaning,walking,unloading,total,sales,shopping,first,last,at_entry,at_cleanup,shopper.fittings])
+	print("PACE %s %02d clean %.2f travel %.2f unload %.2f total %.2f trips %d buys %d first %.2f last %.2f rate %.0f>%.0f steps %s peak %d" % [
+		shopper.strategy,room,cleaning,walking,unloading,total,sales,shopping,first,last,at_entry,at_cleanup,shopper.fittings,peak])
 	if room==1:
 		t.check(k.claim_service(shopper.game.hotel_clean()),"move to the big halls with the hotel fitting")
 	if not before:
 		t.check(last<first,"the final fifth takes less active vacuum time than the first in room %d %s"%[room,shopper.strategy])
 	if room>=2:
 		t.check(at_cleanup>at_entry*1.2,"at least 20%% more sustained pull by cleanup in %d %s"%[room,shopper.strategy])
+		t.check(peak<=4,"at most four purchases per checkout in %d %s"%[room,shopper.strategy])
+		if room==Journey.Identity.room_for("sunrise"):
+			t.check(sales==SERVICE[shopper.strategy].sunrise,"Sunrise trips with hotel service "+shopper.strategy)
 	return total
 
 func _run() -> void:
@@ -228,6 +243,9 @@ func _run() -> void:
 			var bag_time := _stage(bag,0,banks.duplicate())
 			t.check(bag_time>0 and bag.fittings.size()==5 and bag.fittings[-1]<Journey.TOTALS[0],"bag-first route can still tune five times during the Lobby")
 	for player: Shopper in players:
+		var expected: Dictionary = SERVICE[player.strategy]
+		t.check(player.kit.cash==expected.cash and player.final_room==Journey.WORKS
+			and player.final_at==Works.TOTAL*expected.finish/100,"service wallet and Motor XI timing "+player.strategy)
 		for id in EQUIPMENT:
 			t.check(player.kit.level(id)==player.kit.max_level(id),"complete "+id+" before the fight")
 	t.finish(self)

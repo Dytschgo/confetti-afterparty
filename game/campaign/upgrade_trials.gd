@@ -1,5 +1,5 @@
 extends RefCounted
-## Collection 06 price and effect trial. COSTS[id][owned] buys the next tier.
+## Collection equipment. COSTS[id][owned] is the total for the next tier.
 ## Effect arrays use the resulting level, including the unpurchased value at 0.
 ## Percentages are totals. Keep QA8 motor speed and radius growth out of this trial.
 const BagLadder = preload("res://game/campaign/bag_ladder.gd")
@@ -7,17 +7,17 @@ const BagLadder = preload("res://game/campaign/bag_ladder.gd")
 const EQUIPMENT := ["vacuum","motor","bag","pull","speed","wide","reach","walk","sprint","empty","tips","luck"]
 const COSTS := {
 	"vacuum": [108],
-	"motor": [160, 340, 620, 1750, 300000, 1350000, 4200000, 9000000, 16000000, 27000000, 49300000],
+	"motor": [160, 340, 620, 115000, 475000, 5200000, 11000000, 21000000, 93000000, 142000000, 185000000],
 	"bag": BagLadder.COSTS,
-	"pull": [80, 1200, 90000, 650000, 2400000, 8000000, 17000000, 27000000, 42000000, 66000000],
-	"speed": [95, 1100, 180000, 700000, 1900000, 6800000, 15000000, 24000000, 37000000, 58000000],
-	"wide": [85, 900, 150000, 600000, 1700000, 5800000, 13000000, 20500000, 32000000, 50000000],
-	"reach": [100, 1300, 160000, 650000, 1800000, 6300000, 14000000, 22000000, 34000000, 53000000],
+	"pull": [80, 18000, 90000, 850000, 2400000, 8000000, 17000000, 27000000, 42000000, 66000000],
+	"speed": [95, 20000, 180000, 700000, 1900000, 6800000, 15000000, 24000000, 37000000, 58000000],
+	"wide": [85, 15000, 150000, 600000, 1700000, 5800000, 13000000, 20500000, 32000000, 50000000],
+	"reach": [100, 25000, 160000, 650000, 1800000, 6300000, 14000000, 22000000, 34000000, 53000000],
 	"walk": [45, 190, 110000, 550000, 1500000, 6000000, 24000000, 65000000],
 	"sprint": [65, 260, 135000, 620000, 1600000, 6500000, 26000000, 62000000],
-	"empty": [65, 2200, 240000, 1450000, 12500000, 55000000],
-	"tips": [120, 1600, 200000, 600000, 900000, 2400000, 4800000, 8000000, 13000000, 19000000],
-	"luck": [35, 240, 12500, 250000, 3500000],
+	"empty": [65, 29000, 240000, 1450000, 12500000, 55000000],
+	"tips": [120, 12000, 200000, 600000, 900000, 2400000, 4800000, 8000000, 13000000, 19000000],
+	"luck": [35, 450, 65000, 1000000, 10000000],
 	# Old save data still carries these four lines. No Collection shop can sell them.
 	"find": [0],
 	"shock": [150, 6000, 170000, 650000, 1500000, 4200000, 8200000, 14500000, 22000000, 33000000],
@@ -25,23 +25,35 @@ const COSTS := {
 	"magnet": [180, 12000, 175000, 550000, 1300000, 3700000, 7300000, 13000000, 20000000, 31000000],
 }
 
-## Every tier of these lines after the first is sold in two halves. The first
-## half costs 40 percent and gives half the gain, the second completes the tier.
-## Together they cost exactly the price in COSTS.
+## These lines split after the first tier in every Collection save format.
 const SPLIT := ["pull", "speed", "wide", "reach", "walk", "sprint", "empty"]
 
 
-static func splits(id: String, level: int) -> bool:
-	if id=="motor":
-		return level>=3 and level<COSTS.motor.size()
-	return id in SPLIT and level > 0 and level < COSTS[id].size()
+static func parts(id: String, level: int, previous := false) -> int:
+	if level < 1 or id not in COSTS or level >= COSTS[id].size():
+		return 1
+	if not previous:
+		if id == "pull" and level >= 5:
+			return 3
+		if (id == "bag" and level >= 5) or (id == "tips" and level >= 2):
+			return 2
+	return 2 if id in SPLIT or (id == "motor" and level >= 3) else 1
 
 
-static func half_price(id: String, level: int, second: bool) -> int:
+## Effects advance in equal parts. The final charge takes any rounding residue.
+static func part_price(id: String, level: int, index: int) -> int:
+	var count := parts(id,level)
+	if index < 0 or index >= count or level < 0 or id not in COSTS or level >= COSTS[id].size():
+		return -1
 	var whole: int = COSTS[id][level]
-	# 45/55 keeps even the closely priced late drive steps increasing.
-	var first := whole * 45 / 100 if id=="motor" else whole * 2 / 5
-	return whole - first if second else first
+	if count == 1:
+		return whole
+	if count == 3:
+		var start := whole*30/100
+		var middle := whole*33/100
+		return [start,middle,whole-start-middle][index]
+	var first := whole * 45 / 100 if id in ["motor","bag","tips"] else whole * 2 / 5
+	return whole - first if index else first
 
 
 ## The value at a completed tier, or halfway to the next one.
@@ -55,26 +67,13 @@ static func at(table: Array, level: int, half := false) -> float:
 const HAND_PULL := 1
 const VACUUM_PULL := [1, 6]
 # Five small fittings on the stock Lobby Vac precede Motor I. Keep the drive
-# indices stable for old saves, machine models, the hotel service and room gates.
+# indices stable for old saves, machine models and the hotel service.
 const TUNE_COST := [20, 25, 30, 35, 50]
 const TUNE_PULL := [8, 10, 13, 16, 20]
-const BASE_PULL := [6, 36, 145, 780, 1450, 3300, 7000, 9800, 13200, 25000, 42800, 66528]
-# Each entry names the venue and the percentage of its floor to clean.
-# Index by completed drive, not by the venue's historical save number.
-# The first three are whole purchases. Motor IV onwards has two fittings.
-const MOTOR_STOPS := [
-	[], [["after_hours",20]], [["after_hours",70]],
-	[["sunrise",5],["sunrise",45]],
-	[["winter",15],["winter",50]],
-	[["ocean",15],["ocean",50]],
-	[["neon",15],["neon",50]],
-	[["foundry",15],["foundry",50]],
-	[["orbit",15],["orbit",50]],
-	[["tidal",25],["express",30]],
-	[["aurora",30],["works",35]],
-]
+const BASE_PULL := [6, 36, 145, 780, 1450, 4000, 7600, 9800, 13200, 24000, 38000, 54000]
+const OLD_BASE_PULL := [6, 36, 145, 780, 1450, 3300, 7000, 9800, 13200, 25000, 42800, 66528]
 const BAG_SLOTS := BagLadder.BASE
-const PULL_PERCENT := [100, 110, 120, 135, 155, 180, 210, 250, 300, 360, 440]
+const PULL_PERCENT := [100, 108, 117, 130, 147, 176, 200, 225, 255, 289, 350]
 const FREQUENCY_PERCENT := [100, 105, 110, 116, 123, 131, 140, 150, 161, 173, 186]
 ## QA8 starter intervals retained as controls. Carry timing residuals between pulses.
 const HAND_CADENCE_SECONDS := 0.84

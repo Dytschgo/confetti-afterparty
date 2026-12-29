@@ -15,13 +15,15 @@ const KEY_AT := Vector2(18,18)
 const TIME_AT := Vector2(0,10)
 const PAUSE_BARS := [Rect2(-5,-13,4,12),Rect2(1,-13,4,12)]
 ## Passives stand left of the shelf, clear of the prompt in the middle.
-const SMALL := 14.0
-const MOST := 3
+const SMALL := 16.0
+const PER_ROW := 3
 ## A passive that works in one stroke stays in view this long.
 const SHOWN := 2.5
 var belt: Belt
+var cues := preload("res://ui/passive_cues.gd").new()
 var _state := []
 var _passives := []
+var _strokes := {}
 var _elapsed := 0.0
 var _stow_c := false
 var _stow_x := false
@@ -50,7 +52,24 @@ func setup(hud: HUD, model: Belt) -> void:
 			child.hide()
 	hud.relic_panel.add_child(self)
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	add_child(cues)
 	_refresh()
+
+## An activation comes from the committed pickup or timer, never from reading
+## the saved cooldowns. A passive may have just woken an empty shelf.
+func notify_passive(id: String, quiet := false) -> void:
+	if not belt or not belt.ring or id not in Ring.PASSIVES:
+		return
+	if not Ring.DURATION.has(id):
+		_strokes[id] = true
+	_refresh()
+	cues.play(id, quiet)
+
+func clear_passives() -> void:
+	cues.clear()
+	if not _strokes.is_empty():
+		_strokes.clear()
+		_refresh()
 
 static func _key(i: int) -> String:
 	return Controls.label(Belt.SOCKET_KEYS[i])
@@ -62,7 +81,9 @@ func controls_changed() -> void:
 	queue_redraw()
 
 func _process(delta: float) -> void:
-	if not is_visible_in_tree():
+	# Empty sockets hide the shelf between passive triggers. Keep the
+	# carriage's stowed shelf hidden even if a timer is still running.
+	if not belt or (not is_visible_in_tree() and (not belt.ring or _stow_c or belt.effects.waits.is_empty())):
 		return
 	_elapsed += delta
 	if _elapsed >= 0.05:
@@ -85,8 +106,8 @@ func _refresh() -> void:
 		elif _state[i] != status:
 			_state[i] = status
 			changed = true
-	get_parent().visible = _state.any(func(s): return s.level > 0)
 	var running := _running()
+	get_parent().visible = not running.is_empty() or _state.any(func(s): return s.level > 0)
 	if running != _passives:
 		_passives = running
 		changed = true
@@ -129,15 +150,19 @@ func _running() -> Array:
 	if not belt.ring:
 		return out
 	for id: String in Ring.PASSIVES:
-		if out.size() == MOST:
-			break
 		var s := belt.passive_status(id)
 		if not s.level or s.ready:
+			_strokes.erase(id)
 			continue
 		if s.active_seconds > 0.0:
 			out.append([id,s.active_seconds/float(Ring.DURATION[id]),ceili(s.active_seconds)])
-		elif not Ring.DURATION.has(id) and Ring.CLEAN_WAIT[s.level]-s.seconds < SHOWN:
-			out.append([id,1.0,0])
+		elif _strokes.has(id):
+			# A stroke has no ongoing effect. Restoring its wait or changing
+			# rank must not make a fresh mark appear on the shelf.
+			if Ring.CLEAN_WAIT[s.level]-s.seconds < SHOWN:
+				out.append([id,1.0,0])
+			else:
+				_strokes.erase(id)
 	return out
 
 ## The text setting counts here too, as far as a word fits its medallion.
@@ -170,12 +195,15 @@ func _draw() -> void:
 		_medal(i,_state[i])
 	for i in _passives.size():
 		var passive: Array = _passives[i]
-		var at := Vector2(-SMALL-8.0-i*(SMALL*2.0+5.0),size.y-SMALL-6.0)
+		# A second row lets all three timers stay visible through a chain.
+		var at := Vector2(-SMALL-8.0-(i%PER_ROW)*(SMALL*2.0+5.0),size.y-SMALL-3.0)
+		if i >= PER_ROW:
+			at.y -= SMALL*2.0+4.0
 		Glow.glow(self,at,SMALL*1.7,Color(P.AMBER,0.3))
 		Glow.face(self,at,SMALL-1.0,passive[0])
 		_ring(at,SMALL,passive[1],P.AMBER,2.0)
 		if passive[2]:
-			_text(at+Vector2(0,SMALL-4.0),str(passive[2]),12,P.GOLD)
+			_text(at+Vector2(0,SMALL-6.0),str(passive[2]),14,P.GOLD)
 
 func _medal(i: int, s: Dictionary) -> void:
 	var at := center(i)

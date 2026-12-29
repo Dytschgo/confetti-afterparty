@@ -35,7 +35,7 @@ var active := -1
 var _wait := 0.0
 var _legacy_left := 0.0
 var _counted := 0
-var _solo_cents := 0
+var _solo_units := 0
 var _paid := 0
 var _taken := 0
 var _path := PackedVector2Array()
@@ -97,7 +97,7 @@ func _start(site: int) -> void:
 	match site:
 		0:
 			_counted = 0
-			_solo_cents = 0
+			_solo_units = 0
 			_light()
 			if host.journey:
 				host.journey.boosts.grant(SOLO_BOOST,SOLO,{"label":"Double Pay","short":"Double",
@@ -214,8 +214,8 @@ func _pay_pickup(amount: int) -> void:
 	_counted += fresh
 	var before := _paid
 	if host.journey:
-		_solo_cents += fresh*host.journey.kit.cents_per_piece()
-		_paid = _solo_cents/100
+		_solo_units += host.journey.kit.sale_units(fresh)
+		_paid = _solo_units/host.journey.kit.DOLLAR
 		host.journey.boosts.relabel(SOLO_BOOST,"Double  "+ThemeKit.short_count(SOLO_LIMIT-_counted))
 	else:
 		_paid = _counted/1000

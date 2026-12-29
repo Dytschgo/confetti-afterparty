@@ -271,8 +271,9 @@ func _buy_equipment(j: Journey, where: String, id: String, button: Button) -> bo
 	var points := j.skill_points()
 	var generation := j.records.generation
 	var level := k.level(id)
-	var half := k.half(id)
-	var steps := k.motor_steps
+	var step := k.step_index(id)
+	var index := k.part_index(id)
+	var parts := k.part_count(id)
 	var service := id=="motor" and level<Journey.Kit.SERVICE_MOTOR and k.service_ready(j.hotel_clean())
 	var price := -k.service_refund() if service else k.price(id)
 	var shown := (button.get_node("Price") as Label).text
@@ -281,13 +282,13 @@ func _buy_equipment(j: Journey, where: String, id: String, button: Button) -> bo
 	# Both hosts normally save and refresh during the press. Wait on the first
 	# of each kind, final tiers and all motors (the refund can defer focus).
 	var part := "buy" if not level else "upgrade"
-	if half or k.half(id):
-		part = "second" if half else "first"
+	if parts > 1:
+		part = "%d/%d" % [index+1,parts]
 	var key := "%s/%s/%s" % [current_scene.scene_file_path,id,part]
 	var synchronous := j.records.generation > generation and button.has_focus()
 	if not synchronous or key not in _synchronous_upgrades or id=="motor" or k.level(id)==k.max_level(id):
 		await _frames(2)
-	var advanced := k.level(id)>level or (not half and k.half(id)) or (id=="motor" and k.motor_steps>steps)
+	var advanced := k.level(id)==Journey.Kit.SERVICE_MOTOR if service else k.step_index(id)==step+1
 	var focus: Button = shop._rows[shop._picked] if service or id=="vacuum" else button
 	var ok := t.check(k.cash == cash-price and k.cash >= 0 and shown == quote and j.skill_points() == points
 			and advanced and (not service or k.serviced) and j.records.generation > generation and focus.has_focus(),

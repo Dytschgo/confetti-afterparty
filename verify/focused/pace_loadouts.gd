@@ -25,7 +25,7 @@ func _run(path: String) -> void:
 			continue
 		var kit := j.kit
 		t.check(kit.collection and kit.belt.ring and j.tour.kit == kit and kit.level("motor") == motor
-				and kit.level("bag") == 13 and kit.halves.is_empty(),label+" has complete Collection tiers")
+				and kit.level("bag") == 13 and kit.Trial.EQUIPMENT.all(func(id): return kit.part_index(id) == 0),label+" has complete Collection tiers")
 		for id in ["pull","speed","wide","walk","sprint","empty"]:
 			t.check(kit.level(id) == 6,label+" has "+id+" VI")
 		t.check(kit.level("find") == 1 and kit.level("magnet") == 2 and kit.level("overdrive") == 2
@@ -34,7 +34,10 @@ func _run(path: String) -> void:
 		t.check(not kit.record_intake(1,false) and not kit.record_intake(1,false)
 				and kit.record_intake(1,false) and kit.ordinary_limit(10) == 20,label+" triggers Overdrive on the third pull")
 		if motor == 8:
-			t.check(kit.motor_offer.is_valid() and not kit.buy("motor"),label+" restores the next motor's gate")
+			var cash := kit.cash
+			t.check(kit.price("motor") == 41850000 and j.buy("motor") and kit.cash == cash - 41850000
+					and kit.level("motor") == 8 and kit.half("motor") and kit.price("motor") == 51150000,
+					label+" can pay for the first part of Motor IX before entering the hall")
 		t.check(Foundry.stage(save,str(motor)) == null,label+" refuses to reuse the save")
 	for full in [false,true]:
 		var options := Aurora.DEFAULTS.duplicate()
@@ -47,6 +50,6 @@ func _run(path: String) -> void:
 		var expected := {"vacuum":1,"motor":9,"bag":12,"pull":5} if full else {"vacuum":1,"motor":11,"bag":13,"pull":4}
 		for id in j.kit.Trial.EQUIPMENT:
 			var level := int(expected.get(id,j.kit.max_level(id) if full else 0))
-			t.check(j.kit.level(id) == level and not j.kit.half(id),"Aurora full=%s has %s %d" % [full,id,level])
+			t.check(j.kit.level(id) == level and j.kit.part_index(id) == 0,"Aurora full=%s has %s %d" % [full,id,level])
 		t.check(j.kit.belt.training.is_empty() and j.skill_rewards().spent == 0,"Aurora keeps skills off")
 	t.finish(self)

@@ -13,6 +13,15 @@ class Practice extends Journey:
 	func checkpoint(_snap: Dictionary = {}, _background := false, _urgent := false) -> bool:
 		return true
 
+class Receipts extends "res://game/sounds.gd":
+	var heard := ""
+
+	func play_upgrade(tier: int) -> void:
+		heard = "upgrade%d"%tier
+
+	func machine_cue(slot: StringName, tier: int) -> void:
+		heard = "%s%d"%[slot,tier]
+
 
 var t := Fixture.new("collection-shop")
 var shop := Shop.new()
@@ -109,7 +118,7 @@ func _layout(tag: String) -> void:
 	for b in _visible_rows():
 		if b.get_node("Name").get_theme_font_size("font_size")<16 or b.get_node("Price").get_theme_font_size("font_size")<16:
 			issues.append(b.name+" text below 16 px")
-	for l: Label in [shop._note,shop._receipt]+shop._captions:
+	for l: Label in [shop._note,shop._receipt,shop._next_step]+shop._captions:
 		if l.is_visible_in_tree() and l.get_theme_font_size("font_size")<12:
 			issues.append("%s below 12 px: %s"%[l.name,l.text])
 	var tab := _button("SuppliesTab")
@@ -203,8 +212,8 @@ func _next_room() -> void:
 		shop.open_shop(j)
 		await process_frame
 		var text := _text("Buy_bag","Loads")
-		var loads: String = ["20 › 7","7 › 4","4 › 3"][level-3]
-		t.check(text.ends_with(", Ballroom "+loads+" loads") and not text.contains("clear"),
+		var loads: String = ["200 › 40","40 › 9","9 › 5"][level-3]
+		t.check(text.ends_with(", Sunrise Ballroom "+loads+" loads") and not text.contains("clear"),
 			"ballroom preparation "+text)
 		_layout("cleared club "+str(level))
 		shop.close_shop()
@@ -215,8 +224,10 @@ func _next_room() -> void:
 	j.tour.removed = 900062
 	shop.open_shop(j)
 	await process_frame
+	t.check(_text("Buy_bag","Loads").ends_with("1 load left here") and _buy("Buy_bag") and k.capacity()==900016,
+			"the first part of Bag VIII adds 100,000 slots without saving a trip to Winter")
 	var label := _text("Buy_bag","Loads")
-	t.check(label.ends_with("1 here, Winter 4 › 3 loads") and _button("Buy_bag").accessibility_name.contains("800,016 › 1,000,016"),"exact Winter estimate "+label)
+	t.check(label.ends_with("1 here, Winter Garden 4 › 3 loads") and _button("Buy_bag").accessibility_name.contains("900,016 › 1,000,016"),"exact Winter estimate "+label)
 	_layout("one trip left")
 	k.deposit(12)
 	shop.refresh()
@@ -228,6 +239,7 @@ func _next_room() -> void:
 	j.tour.removed = 0
 	shop.refresh()
 	t.check(_text("Buy_bag","Loads").ends_with("2 › 1 load left here"),"one load after purchase")
+	t.check(_buy("Buy_bag") and k.capacity()==1000016,"finish Bag VIII")
 	k.levels.bag = 14
 	shop.refresh()
 	_button("Buy_bag").grab_focus()
@@ -257,8 +269,12 @@ func _storage_stays() -> void:
 	t.check(k.claim_service(true) and k.capacity()==cap,"service leaves storage at "+P.count(cap))
 	shop.refresh()
 	var status := _text("Buy_motor","Status")
-	t.check(status=="Sunrise 5%" and shop._buy.text=="Opens at Sunrise 5%" and shop._note.text.contains("50,000"),
-			"Motor card shows where to earn the next fitting: "+status)
+	t.check(status=="Need $51,482" and shop._buy.text.ends_with("$51,750") and shop._next_step.text=="Motor IV · Part 1/2",
+			"the Motor IV card shows the cash shortfall and first part: "+status)
+	k.cash = 51750
+	shop.refresh()
+	t.check(_buy("Buy_motor") and k.cash==0 and k.half("motor") and shop._next_step.text=="Motor IV · Part 2/2",
+			"can fit the first part of Motor IV before entering Sunrise")
 	shop.close_shop()
 
 
@@ -287,7 +303,7 @@ func _pull_and_rhythm() -> void:
 	stock.kit.levels.vacuum = 1
 	shop.open_shop(stock)
 	await process_frame
-	t.check(_text("Buy_pull","Detail").begins_with("6 › 6.6 avg per pulse"), "first pull upgrade shows its fractional benefit")
+	t.check(_text("Buy_pull","Detail").begins_with("6 › 6.48 avg per pulse"), "first pull upgrade shows its fractional benefit")
 	shop.close_shop()
 	var j := _journey(true,10000)
 	var k := j.kit
@@ -355,44 +371,89 @@ func _easy_empty() -> void:
 	shop.close_shop()
 
 
-## Each half shows its own price and figures, and the bought half matches them.
-func _halves() -> void:
-	var j := _journey(true,100000000)
+## Give the player the exact catalog total, then buy it in the untouched Lobby.
+## Read both cards before every purchase and compare their preview to the receipt.
+func _all_fittings() -> void:
+	var j := _journey(true,1546058778)
 	var k := j.kit
-	k.levels.vacuum = 1
 	shop.open_shop(j)
 	await process_frame
-	for id: String in Kit.Trial.SPLIT:
-		k.levels[id] = 3
-		for second: bool in [false,true]:
-			shop.refresh()
-			_button("Buy_"+id).grab_focus()
-			var gift := shop._read(id,k,true)
-			t.check(gift.tier==("Tier 3½ › 4 of %d" if second else "Tier 3 › 4 of %d")%k.max_level(id),id+" gift card names the whole tier: "+gift.tier)
-			var tier := "Tier 3½ › 4 of %d" if second else "Tier 3 › 3½ of %d"
+	var bought := 0
+	for id: String in Kit.Trial.EQUIPMENT:
+		var row := _button("Buy_"+id)
+		row.grab_focus()
+		for step in k.step_count(id):
+			var before := k.snapshot()
+			var item := shop.fact(id)
+			var gift := shop.prize(j,id)
+			var tag := "%s step %d"%[id,step+1]
 			var price := k.price(id)
-			t.check(_text(id,"Tier")==tier%k.max_level(id) and _text(id,"Price")==P.money(price),"%s: %s at %s"%[id,_text(id,"Tier"),_text(id,"Price")])
+			if not t.check(item.fitted==step and item.price==P.money(price) and item.status=="Ready"
+					and shop._buy.text.ends_with(item.price) and row.get_node("Price").text==item.price
+					and item.stats==gift.stats and item.next_step==gift.next_step and gift.price==item.price
+					and "free, worth " + item.price in gift.spoken and k.snapshot()==before,tag+" quotes one fitting without spending"):
+				return
+			if id!="vacuum":
+				t.check(shop._next_step.visible and shop._next_step.text==item.next_step
+						and shop._pips.get_meta("level")==step and shop._pips.get_meta("top")==k.step_count(id)
+						and row.get_node("Steps").text=="%d/%d fitted"%[step,k.step_count(id)]
+						and row.accessibility_name.contains("%d of %d steps fitted"%[step,k.step_count(id)]),tag+" fitted count")
+			if k.part_count(id)>1:
+				var part := "%d/%d"%[k.part_index(id)+1,k.part_count(id)]
+				t.check(item.next_step.ends_with("Part "+part) and row.accessibility_name.contains("Part "+part.replace("/"," of ")),
+						tag+" names the part "+part)
+			if id=="motor" and step<5:
+				t.check(item.next_step=="Tune %d/5"%(step+1),tag+" offers the next stock tune")
 			if id=="wide":
 				t.check(shop._note.text.contains("55% to 80%") and shop._captions[1].text=="At 80% clean","Big Sweep shows the late-room benefit")
-			else:
-				t.check(shop._note.text==("Completes tier 4" if second else "Half of tier 4. The other half costs "+P.money(Kit.Trial.COSTS[id][3]-price)),id+" note: "+shop._note.text)
-			var stat: String = shop._stats[0].get_meta("plain")
-			t.check(stat.contains(" › "),id+" shows a change: "+stat)
-			_layout("%s half %s"%[id,second])
-			t.check(_buy("Buy_"+id) and _said()=="%s %s  −%s"%[shop._label_of(id),"4" if second else "3½",P.money(price)],id+" receipt: "+_said())
-			t.check(stat.get_slice(" › ",1).begins_with(str(shop.fact(id).stats[0].now)),id+" preview is what was fitted: "+stat)
+			if step in [0,k.step_count(id)-1] or k.part_count(id)==3:
+				_layout(tag)
+			if not t.check(_buy("Buy_"+id) and k.cash==before.cash-price and _said().ends_with("−"+item.price)
+					and k.step_index(id)==step+1,tag+" charged once"):
+				return
+			bought += 1
+			if id!="vacuum":
+				var after := shop.fact(id)
+				t.check(item.stats[0].now!=item.stats[0].next and item.stats[0].next==after.stats[0].now
+						and row.has_focus(),tag+" fits the stated gain and retains focus")
+				if k.part_index(id) and k.part_count(id)==3:
+					t.check(_said().contains("%d/3"%k.part_index(id)),tag+" receipt names the installed third")
+		if id!="vacuum":
+			t.check(shop._buy.disabled and not shop._next_step.visible and shop.fact(id).price=="Max",id+" is complete")
+	t.check(bought==193 and k.cash==0,"all 193 fittings were available for $1,546,058,778 without a floor or key")
 	var font: Font = shop._receipt.get_theme_font("font")
 	t.check(font.has_char("½".unicode_at(0)),"the receipt font has the half sign")
 	shop.close_shop()
+
+
+func _motor_receipts() -> void:
+	var sound := Receipts.new()
+	var works := preload("res://game/factory/valley/valley_audio.gd").new()
+	works.campaign = sound
+	var k := Kit.new(true)
+	k.levels.vacuum = 1
+	k.cash = 120000
+	for expected: String in ["upgrade1","upgrade2","upgrade3","upgrade4","upgrade4","motor1","motor2","motor3","upgrade4","motor4"]:
+		sound.heard = ""
+		var fitted := k.buy("motor")
+		works.purchase("motor",k.level("motor"),false,k)
+		t.check(fitted and sound.heard==expected,"Works and hotel share the motor receipt "+expected)
+	works.free()
+	sound.free()
 
 
 func _bonuses_and_limits() -> void:
 	var j := _journey(true,0)
 	var k := j.kit
 	k.levels.vacuum = 1
+	k.levels.tips = 2
+	j.milestone.perks.money = 1
+	k.bonuses(j.milestone)
 	k.items = {"skate":true,"key101":true,"key102":true}
 	shop.open_shop(j)
 	await process_frame
+	t.check(_text("Buy_tips","Detail")=="$1.80 › $1.875 per piece" and shop.prize(j,"tips").gain.contains("$1.875"),
+			"Tip Jar III previews retained half cents on both cards")
 	var line := _text("Buy_bag","Detail")
 	t.check(line.contains("+15 Skate") and line.contains("+2 keys") and k.wall_slots()==17,"Skate and keys listed separately: "+line)
 	# Late draft: nine-digit prices and capacities still fit at 12 px or more.
@@ -445,7 +506,8 @@ func _run() -> void:
 	await _refund_points_at_bag()
 	await _pull_and_rhythm()
 	await _easy_empty()
-	await _halves()
+	await _all_fittings()
+	_motor_receipts()
 	await _bonuses_and_limits()
 	t.check(not shop.visible,"closed")
 	host.free()

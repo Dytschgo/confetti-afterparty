@@ -133,10 +133,10 @@ func _check(save: String) -> void:
 		boss.hud().press(&"resume")
 		boss.set_process(false)
 		boss.ai_enabled = false
-		boss.apply_test_damage_boss(1600.0)
+		boss.apply_test_damage_boss(boss.get_state().boss_max_hp * 0.5)
 		for i in 150:
 			boss.step(1.0 / 60)
-		boss.apply_test_damage_boss(1600.0)
+		boss.apply_test_damage_boss(boss.get_state().boss_max_hp * 0.5)
 		for i in 460:
 			boss.step(1.0 / 60)
 		await process_frame

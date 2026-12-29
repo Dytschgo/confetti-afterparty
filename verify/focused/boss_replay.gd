@@ -29,9 +29,9 @@ func _run() -> void:
 	t.check(original[1].ammo == 14 and original[1].boss_hp < original[0].boss_hp
 			and original[2].distance < 3.0 and original[2].stamina < original[1].stamina,
 			"aimed shots hit and the keyboard roll closes the gap")
-	t.check("4.00 boss_attack:  -> thrust" in original[1].events
-			and "4.00 boss_attack:  -> leap" in control[1].events,
-			"identical inputs at 4.00 s give a thrust for seed 0 and a leap for seed 4")
+	t.check("4.00 boss_attack:  -> leap" in original[1].events
+			and "4.00 boss_attack:  -> impale" in control[1].events,
+			"identical inputs at 4.00 s give a leap for seed 0 and a charging point for seed 4")
 	t.check(original[1].attempt_seed == 0 and original[4].attempt_seed == 10000
 			and control[1].attempt_seed == 4 and control[4].attempt_seed == 10004,
 			"the live director follows the recorded seed sequence across restart")

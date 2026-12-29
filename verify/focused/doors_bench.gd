@@ -53,7 +53,7 @@ func _journey() -> Journey:
 		lobby.left = 0
 		j.visited = 2047
 		if opts.has("bought"):
-			j.kit.cash = 475000000
+			j.kit.cash = 700000000
 			if not Staged.equipment(j,{"vacuum":1,"motor":11,"bag":13}):
 				return null
 			var levels := {}

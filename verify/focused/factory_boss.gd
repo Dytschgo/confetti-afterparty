@@ -272,8 +272,8 @@ func _run() -> void:
 	var s := scene.get_state()
 	for key in ["boss_hp", "boss_max_hp", "phase", "player_hp", "player_max_hp", "stamina", "magazine", "reserve_ammo", "state", "dodging"]:
 		t.check(s.has(key), "get_state exposes " + key)
-	t.check(s["state"] == "intro" and is_equal_approx(float(s["boss_hp"]), 2800.0) and int(s["phase"]) == 1, "boots into the intro at 2800 HP")
-	t.check(is_equal_approx(float(s["boss_max_hp"]), 2800.0) and is_equal_approx(float(s["player_max_hp"]), 100.0), "Souls balance: 2800 boss HP, 100 player HP")
+	t.check(s["state"] == "intro" and is_equal_approx(float(s["boss_hp"]), 9000.0) and int(s["phase"]) == 1, "boots into the intro at 9000 HP")
+	t.check(is_equal_approx(float(s["boss_max_hp"]), 9000.0) and is_equal_approx(float(s["player_max_hp"]), 100.0), "Souls balance: 9000 boss HP, 100 player HP")
 	t.check(int(s["reserve_ammo"]) == BILLION, "non-positive ammo falls back to a billion-piece reserve")
 	t.check(int(s["magazine"]) == 18 and int(s["flasks"]) == 5, "18-ticket magazine and five Sun Tonics")
 	var cc := scene.curtain_call()
@@ -323,7 +323,7 @@ func _run() -> void:
 	t.check(not scene.press_action(&"heavy") and scene._reserve == BILLION, "the intro cannot waste Rift Tear")
 	# Boss must be invulnerable during INTRO.
 	scene.apply_test_damage_boss(50.0)
-	t.check(is_equal_approx(float(scene.get_state()["boss_hp"]), 2800.0), "boss is invulnerable during intro")
+	t.check(is_equal_approx(float(scene.get_state()["boss_hp"]), 9000.0), "boss is invulnerable during intro")
 
 	_advance(scene, 3.05)
 	t.check(scene.get_state()["state"] == "fight", "the intro hands over to the fight")
@@ -569,12 +569,12 @@ func _run() -> void:
 	t.check(scene.get_state()["state"] == "fight", "the player survives phase one attacks")
 
 	# --- Phase two ------------------------------------------------------------------
-	scene.apply_test_damage_boss(float(scene.get_state()["boss_hp"]))
+	scene.apply_test_damage_boss(float(scene.get_state()["boss_hp"]) - 4359.0)
 	s = scene.get_state()
-	t.check(is_equal_approx(float(s["boss_hp"]), 1500.0) and s["state"] == "transition", "half health clamps at 1500 and starts the phase-two transition")
+	t.check(is_equal_approx(float(s["boss_hp"]), 4359.0) and s["state"] == "transition", "the wing reveal keeps all 141 damage past half health")
 	t.check(scene.rig().in_transition(), "the Proprietor staggers and roars")
 	scene.apply_test_damage_boss(100.0)
-	t.check(is_equal_approx(float(scene.get_state()["boss_hp"]), 1500.0), "the transition is invulnerable")
+	t.check(is_equal_approx(float(scene.get_state()["boss_hp"]), 4359.0), "the transition is invulnerable")
 	var phase_ammo := scene._reserve
 	_mouse(scene, MOUSE_BUTTON_RIGHT, true)
 	_mouse(scene, MOUSE_BUTTON_LEFT, true)
@@ -694,7 +694,7 @@ func _run() -> void:
 	t.check(String(b.get_state()["menu"]) == "defeat", "the SWEPT AWAY menu appears")
 	b.menu_action(&"retry")
 	s = b.get_state()
-	t.check(s["state"] == "intro" and is_equal_approx(float(s["player_hp"]), 100.0) and is_equal_approx(float(s["boss_hp"]), 2800.0), "Try Again restores both health bars")
+	t.check(s["state"] == "intro" and is_equal_approx(float(s["player_hp"]), 100.0) and is_equal_approx(float(s["boss_hp"]), 9000.0), "Try Again restores both health bars")
 	t.check(int(s["magazine"]) == 18 and int(s["reserve_ammo"]) == 20000000 and int(s["flasks"]) == 5 and int(s["phase"]) == 1 and int(s["attempts"]) == 2, "Try Again resets tonics and phase, and thirty shots join the ten")
 	t.check(String(s["menu"]) == "" and not b.rig().is_shattered(), "the menu closes on a fresh Proprietor")
 	_advance(b, 1.3)

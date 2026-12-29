@@ -185,7 +185,7 @@ func _prepare():
 	j.open(profile, hotel)
 	j.begin()
 	j.visited = 2047
-	j.kit.cash = 475000000
+	j.kit.cash = 700000000
 	if not Staged.equipment(j,{"vacuum":1,"motor":11,"bag":13,"pull":4}):
 		return null
 	var levels := {}

@@ -1,5 +1,5 @@
 extends RefCounted
-## Test fixture for both price and timing runs. Bind the real shop gates.
+## Shared price and timing fixture. Use the real Collection shop.
 ## Position the player at a given sale without serializing a field every time.
 const Journey = preload("res://game/campaign/journey.gd")
 const Kit = Journey.Kit
@@ -30,16 +30,13 @@ func _init(build := "route", limits := {}) -> void:
 	if caps.is_empty():
 		game.hotel.setup(4819,"")
 	else:
-		# Only the remaining counts enter the hotel gates. Skip layout generation per pair.
+		# The travel checks need hotel counts, but no layout for each income cap pair.
 		for room in Journey.Identity.HOTEL_COUNT:
 			var field := Journey.Paper.new()
 			field.left = Journey.TOTALS[room]
 			game.hotel.fields.append(field)
 	game.tour.kit = kit
 	game.tour.upgrades = kit.levels
-	kit.motor_offer = game.drive_gate
-	kit.motor_prize_offer = game.collection_drive_gate.bind(true)
-	kit.bag_offer = game.bag_gate
 
 func advance(room: int, swept: int) -> void:
 	if room==Journey.WORKS:
@@ -58,7 +55,7 @@ func _quote(id: String) -> int:
 	if caps.is_empty():
 		return kit.price(id)
 	# Capped runs only buy equipment. A track's next quote stays fixed until
-	# it is bought. Check live affordability (including gates) on every visit.
+	# it is bought. Caps count complete tiers. A partial Tip Jar can still be finished.
 	if not _quotes.has(id):
 		_quotes[id] = -1 if id in caps and kit.level(id)>=caps[id] else kit.price(id)
 	return _quotes[id]
@@ -72,6 +69,8 @@ func _next(room: int) -> String:
 		if not owned and id!="vacuum" and not (strategy=="bag" and id=="bag" and not kit.level(id)):
 			continue
 		if room!=Journey.WORKS and strategy==id+"-last":
+			continue
+		if strategy=="low" and id in ["tips","luck"]:
 			continue
 		# The hoarder reproduces the cash exploit, saving for just five
 		# lines until the last Motor. Other builds spend spare cash too.
@@ -116,4 +115,4 @@ func rate() -> float:
 	return mean/kit.cadence()
 
 func drive() -> float:
-	return kit.level("motor")+(0.5 if kit.half("motor") else 0.0)
+	return kit.progress("motor")

@@ -75,6 +75,7 @@ func setup(j: Journey, h: ShiftHUD, callback: Callable) -> void:
 	error.add_child(error_mark)
 	arrow.plates = [hud.toasts,hud.gate_panel,hud.prompt_panel,hud.unload_panel,error,subtitles.plate,hud.objective_panel,hud.boost_hud]
 	build_strip()
+	arrow.plates.append(bar.cues)
 	if DisplayServer.get_name() != "headless":
 		# Let the title or first playable frame reach the screen first.
 		RenderingServer.frame_post_draw.connect(_warm_shop, CONNECT_ONE_SHOT)
@@ -249,6 +250,17 @@ func build_strip() -> void:
 	fatigue.position = Vector2(44,controls.size.y-103)
 	fatigue.hide()
 
+## A cold resume can replace the entire belt after the overlay was built.
+func watch_passives(callback: Callable) -> void:
+	if bar.belt != game.kit.belt:
+		if bar.belt.passive_fired.is_connected(callback):
+			bar.belt.passive_fired.disconnect(callback)
+		bar.clear_passives()
+		bar.belt = game.kit.belt
+		bar._refresh()
+	if not bar.belt.passive_fired.is_connected(callback):
+		bar.belt.passive_fired.connect(callback)
+
 func prepare_label(label: Label, above: int, px: int) -> void:
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.add_theme_font_size_override("font_size",px)
@@ -282,7 +294,8 @@ func update_strip(playing: bool, marking := false, side_job := false, prize_in_v
 			bag_suggested = false
 		if not hud.relic_panel.visible:
 			var belt := game.kit.belt
-			hud.relic_panel.visible = game.kit.levels.shock+game.kit.levels.magnet+game.kit.levels.overdrive>0 \
+			# Imported cash levels no longer represent equipped skills on the ring.
+			hud.relic_panel.visible = (not belt.ring and game.kit.levels.shock+game.kit.levels.magnet+game.kit.levels.overdrive>0) \
 					or belt.equipped_ids().any(func(id: String): return belt.skill_level(id)>0)
 		fatigue.visible = game.kit.stride.visible
 		if fatigue.visible:
@@ -298,6 +311,7 @@ func update_strip(playing: bool, marking := false, side_job := false, prize_in_v
 			hud.gate_label.text = "%s left   ·   marked" % ThemeKit.count(game.TOTALS[game.current]-game.removed())
 	else:
 		fatigue.hide()
+		bar.clear_passives()
 		receipt.clear()
 		arrow.hide()
 		hand_aim.hide()

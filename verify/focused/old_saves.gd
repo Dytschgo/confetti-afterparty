@@ -43,6 +43,10 @@ func _same(before: Dictionary, j: Journey, what: String) -> bool:
 	var expected := before.duplicate(true)
 	expected.levels.find = 1.0
 	expected.levels.luck = 0.0
+	# Formats 2 and 3 may have paid for larger Bag III and IV capacities.
+	# Credit only the covered full rank, preserving the rest as an exact floor.
+	if before.levels.bag in [3.0,4.0]:
+		expected.levels.bag += 1.0
 	var pairs := {"shock":["typhoon_drones","annihilator"],"overdrive":["phantom_express","typhoon_drones"],
 		"magnet":["prism_ricochet","chrono_singularity"]}
 	var boss := ["",""]
@@ -63,6 +67,14 @@ func _same(before: Dictionary, j: Journey, what: String) -> bool:
 			expected.skills[id] = 1.0
 	t.check(j.kit.belt.boss_passives()==boss and j.skill_points()>=0,what+" converts slots and covers the paid ranks")
 	var lost := _lost(expected,Facts.of(j))
+	# These are the actual slot counts in the packed 36dc407 saves.
+	var slots := [18,100,500,2500,10000,50000,100000,250000,500000,1000000,2000000,5000000,10000000,50000000,100000000]
+	var base: int = slots[int(before.levels.bag)]
+	var wall := 15 if before.items.has("skate") else 0
+	for item: String in before.items:
+		wall += int(item.begins_with("key"))
+	if j.kit.capacity() < base + wall:
+		lost += " lost bag capacity (was %d, now %d)" % [base+wall,j.kit.capacity()]
 	if j.kit.motor_steps!=0 or j.kit.half("motor"):
 		lost += " unexpected Motor fitting"
 	return t.check(lost.is_empty(),what+("" if lost.is_empty() else ": "+lost))

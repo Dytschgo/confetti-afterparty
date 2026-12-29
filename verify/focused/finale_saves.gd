@@ -83,7 +83,7 @@ func _fight(b: Boss, ticks: int) -> void:
 	b.set_process(false)
 	b.ai_enabled = false
 	b.skip_intro()
-	b.apply_test_damage_boss(1600.0)
+	b.apply_test_damage_boss(b.get_state().boss_max_hp * 0.5)
 	for i in ticks:
 		b.step(DT)
 	t.check(b.get_state().phase == 2, "reach the second half")
@@ -91,7 +91,7 @@ func _fight(b: Boss, ticks: int) -> void:
 func _last_blow(b: Boss) -> float:
 	var result := {}
 	b.victory_reached.connect(func(summary): result.merge(summary),CONNECT_ONE_SHOT)
-	b.apply_test_damage_boss(1600.0)
+	b.apply_test_damage_boss(b.get_state().boss_max_hp * 0.5)
 	return snappedf(result.get("time_seconds",0.0),0.1)
 
 func _cold_win(path: String, paper: int, seconds: float) -> void:

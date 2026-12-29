@@ -9,12 +9,6 @@ const Tour = Journey.Tour
 const P = Shop.P
 var t := Fixture.new("campaign-shop")
 
-# Exercise the gate independently of which drives are paced. The motor-doors
-# fixture follows the real campaign.
-class PacedJourney extends "res://game/campaign/journey.gd":
-	var test_gate := {}
-	func drive_gate() -> Dictionary:
-		return test_gate
 var shop := Shop.new()
 var requested := ""
 var exits := 0
@@ -89,8 +83,8 @@ func _layout(tag: String) -> void:
 	t.check(issues.is_empty(),tag+" fit and focus "+str(issues))
 
 
-func _fresh(cash := 0, kind = Journey) -> Journey:
-	var j: Journey = kind.new()
+func _fresh(cash := 0) -> Journey:
+	var j := Journey.new()
 	j.hotel = Journey.Ledger.new()
 	j.hotel.setup(4819,"")
 	j.tour.kit = j.kit
@@ -313,39 +307,42 @@ func _pointer_sales() -> void:
 	shop.close_shop()
 
 
-func _paced_drives() -> void:
-	var j := _fresh(1000000,PacedJourney) as PacedJourney
-	j.drives_paced = true
+func _early_drives() -> void:
+	var j := _fresh(108+160+340+620+1750+3900)
 	var k := j.kit
-	k.levels.vacuum = 1
-	k.levels.motor = 3
 	await _open(j)
-	t.check(_button("Buy_motor").has_focus() and _status("motor")=="Ready","open gate keeps Motor first and Ready")
+	if not t.check(_buy(k,"vacuum") and _buy(k,"motor") and _buy(k,"motor") and _buy(k,"motor"),
+			"buy the classic vacuum and first three motors in the Lobby"):
+		return
 	shop.close_shop()
-	j.test_gate = {"room":2,"label":"Ballroom 25%","target":250000,"cleaned":1200,"key":"key101"}
 	await _open(j)
-	t.check(shop._picked not in ["motor",""] and _status(shop._picked)=="Ready","a closed Motor starts on something to buy now: "+shop._picked)
-	_button("Buy_motor").grab_focus()
-	t.check(_said()=="Opens at Ballroom 25%" and shop._note.text=="Or bring the Room 101 key" and shop._receipt.get_theme_color("font_color")==P.STEEL_LIGHT,
-			"closed drive: "+_said()+" / "+shop._note.text)
-	var spoken := _button("Buy_motor").accessibility_name
-	t.check(spoken.contains("opens at Ballroom 25%") and spoken.contains("1,200 of 250,000 cleaned") and spoken.contains("Room 101 key")
-			and spoken.contains("affordable now"),"locked drive reads its reason aloud: "+spoken)
-	_layout("paced locked")
-	var cash := k.cash
+	var row := _button("Buy_motor")
+	t.check(row.has_focus() and _status("motor")=="Ready" and _price("motor")=="$1,750",
+			"the next affordable Motor is selected")
+	_layout("first machine change")
+	var before := k.snapshot()
 	_press("Buy_motor")
 	shop.refresh()
-	t.check(requested=="motor" and k.cash==cash and _said()=="Opens at Ballroom 25%","the host decides, no charge")
-	k.cash = k.price("motor")-40
+	t.check(requested=="motor" and k.snapshot()==before,"a shop request alone cannot debit the host")
+	t.check(_buy(k,"motor") and _said()=="Motor IV  −$1,750" and k.cash==3900
+			and _status("motor")=="Ready" and _price("motor")=="$3,900",
+			"Motor IV leaves enough for V immediately")
+	var spoken := row.accessibility_name
+	t.check(spoken.contains("Tier 4 › 5 of 11") and spoken.ends_with("$3,900 Ready")
+			and not spoken.contains(" key") and not spoken.contains("cleaned"),
+			"the spoken row gives the exact next tier, price and availability: "+spoken)
+	k.cash -= 40
 	shop.refresh()
-	t.check(_button("Buy_motor").accessibility_name.contains("need $40"),"deficit spoken with the gate")
-	k.cash = 1000000
-	j.test_gate = {}
+	before = k.snapshot()
+	t.check(not _buy(k,"motor") and k.snapshot()==before and _said()=="Need $40"
+			and row.accessibility_name.ends_with("$3,900 Need $40") and row.has_focus(),
+			"a short wallet gets the same visible and spoken deficit")
+	_layout("early Motor V shortfall")
+	k.cash += 40
 	shop.refresh()
-	t.check(_status("motor")=="Ready" and _buy(k,"motor") and _said().begins_with("Motor IV  −$"),"open drive IV buys at once: "+_said())
-	j.test_gate = {"room":5,"label":"Neon 25%","target":1000,"cleaned":10,"key":""}
-	shop.refresh()
-	t.check(_status("motor")=="Neon 25%" and not _button("Buy_motor").accessibility_name.contains(" key"),"gate without a key shows no shortcut")
+	t.check(_buy(k,"motor") and k.level("motor")==5 and not k.cash and _said()=="Motor V  −$3,900"
+			and j.current==0 and j.removed()==0 and k.items.is_empty(),
+			"exact cash buys the next machine without a room clear or a key")
 	shop.close_shop()
 
 
@@ -373,7 +370,7 @@ func _find_suggestion() -> void:
 
 # Held paper counts toward a price only in words, never as money.
 func _pending_pay() -> void:
-	var j := _fresh(0,PacedJourney)
+	var j := _fresh()
 	var k := j.kit
 	k.levels.vacuum = 1
 	k.levels.bag = 3
@@ -459,7 +456,7 @@ func _run() -> void:
 	await _whole_ladder()
 	await _service_and_empty()
 	await _pointer_sales()
-	await _paced_drives()
+	await _early_drives()
 	await _find_suggestion()
 	await _pending_pay()
 	await _garden_charge()

@@ -17,6 +17,7 @@ var reduced_motion := false
 var sign_for := Callable()
 var _summary := {}
 var _rows: Array = []
+var painted_sources := {}
 var _crown := false
 var _time := 0.0
 var _title := P.fight_ornate()
@@ -186,21 +187,34 @@ func _damage() -> void:
 	var total := 0.0
 	for row: Array in _rows:
 		total += row[1]
-	_write(Vector2(left, top), "Damage", _head, 18, Look.GOLD)
+	var label := "Damage"
+	if _summary.has("effective_dps"):
+		label += "    ·    %.1f DPS" % _summary.effective_dps
+	_write(Vector2(left, top), label, _head, 18, Look.GOLD)
 	_write(Vector2(right, top), P.count(roundi(maxf(total, float(_summary.get("damage_dealt", 0.0))) * _rise(0.0))), _figure, 22, P.IVORY, 1.0)
-	for i in mini(_rows.size(), 6):
+	# All six Ultras can contribute alongside blade, gun and riposte in
+	# practice. Keep the labels full size and fit the emblems to the row.
+	painted_sources.clear()
+	var pitch := minf(ROW, 214.0 / maxi(1, _rows.size()))
+	var emblem := minf(1.0, (pitch - 3.0) / 33.0)
+	var origin := (size * 0.5).round()
+	for i in _rows.size():
 		var id: String = _rows[i][0]
 		var worth: float = _rows[i][1]
 		var tone := tint(id)
 		var k := _rise(0.12 * (i + 1))
-		var y := top + 36.0 + i * minf(ROW, 214.0 / _rows.size())
+		var y := top + 36.0 + i * pitch
 		var at := Vector2(left + 15.0, y)
+		var edge := Vector2.ONE * (33.0 * emblem)
+		painted_sources[id] = Rect2(origin + at - edge * 0.5, edge)
+		draw_set_transform(origin + at, 0.0, Vector2.ONE * emblem)
 		if id in ["blade", "gun", "riposte"]:
 			if sign_for.is_valid():
-				sign_for.call(self, id, at)
+				sign_for.call(self, id, Vector2.ZERO)
 		else:
-			Glow.face(self, at, 15.0, id)
-			draw_arc(at, 15.5, 0.0, TAU, 40, tone, 1.5, true)
+			Glow.face(self, Vector2.ZERO, 15.0, id)
+			draw_arc(Vector2.ZERO, 15.5, 0.0, TAU, 40, tone, 1.5, true)
+		draw_set_transform(origin)
 		_write(Vector2(left + 44.0, y), named(id), _head, 18, P.IVORY)
 		var track := Rect2(left + 256.0, y - 4.0, right - left - 256.0 - 78.0, 8.0)
 		draw_rect(track.grow(1.0), Color(0, 0, 0, 0.55))

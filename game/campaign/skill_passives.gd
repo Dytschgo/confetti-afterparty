@@ -1,6 +1,8 @@
 extends RefCounted
 ## Cleaning timers run on floor time. The arena owns fresh per-attempt timers.
 ## A ready effect does not spend its wait until the caller commits useful work.
+signal fired(id: String)
+
 const Ring = preload("res://game/campaign/skill_ring.gd")
 const EPS := 1.0e-8
 const EXTRA_REACH := 1.9
@@ -26,6 +28,7 @@ func fire(id: String, ranks: Dictionary) -> bool:
 	waits[id] = float(Ring.CLEAN_WAIT[ranks[id]])
 	if Ring.DURATION.has(id):
 		active[id] = Ring.DURATION[id]
+	fired.emit(id)
 	return true
 
 ## Consecutive, productive vacuum pulses. Empty pulls and pauses cannot

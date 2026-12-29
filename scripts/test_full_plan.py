@@ -203,6 +203,9 @@ class FullPlanTests(unittest.TestCase):
             ("ui/campaign_shop.gd", "collection_find campaign_money_fit shot_quote partial_service"),
             ("game/options.gd", "moved_shuffle_0_1 moved_mouse_11_11 paper_play_calm_9"),
             ("game/campaign/skill_ring.gd", "afterglow migrated_q beta_journey"),
+            ("ui/passive_cues.gd", "afterglow beta_journey one_instruction_8"),
+            ("game/campaign/passive_bank.gd", "afterglow beta_journey watch_list_11"),
+            ("assets/audio/passives/magnet.wav.import", "afterglow beta_journey watch_list_11"),
             ("game/campaign/supplies.gd", "wallet_cycles run_economy collection_pacing price_migration"),
             ("game/campaign/journey.gd", "connected_tour whole_game_6_7 old_saves_halls_3"),
             ("game/factory/boss/boss_scene.gd", "boss_replay boss_lessons quit_boss_1"),
@@ -272,6 +275,8 @@ class FullPlanTests(unittest.TestCase):
     def test_only_reviewed_build_tools_leave_the_plan_unchanged(self):
         tools = ("scripts/release_imports.py", "scripts/test_release_imports.py",
                  "scripts/playtest.py", "scripts/test_playtest.py",
+                 "scripts/check_windows_package.py", "scripts/test_windows_package.py",
+                 "scripts/verify-focused.ps1", "scripts/test-focused-selection.ps1",
                  "scripts/verify_windows_game.py", "verify/packaged/windows_game.gd.txt")
         for path in tools:
             with self.subTest(path=path):
@@ -282,6 +287,7 @@ class FullPlanTests(unittest.TestCase):
                 expected = full_plan.build(self.catalog, [change])
                 self.assertEqual(full_plan.build(self.catalog, [*tools, change]), expected)
         for unknown in ("scripts/release_imports_extra.py", "scripts/test_release_import.py",
+                        "scripts/check_windows_package_extra.py", "scripts/verify-focused.ps1.uid",
                         "scripts/playtest_runner.py", "scripts/test_playtests.py",
                         "scripts/test_verify_windows_game.py", "scripts/verify_windows_game_extra.py",
                         "scripts/verify_windows_game.py.uid",

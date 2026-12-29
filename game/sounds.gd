@@ -154,6 +154,8 @@ var _door_gain := 1.0
 var _voice_active := false
 var _voice_mix := 0.0
 var machine_bank := preload("res://game/campaign/machine_bank.gd").new()
+var passive_bank := preload("res://game/campaign/passive_bank.gd").new()
+const PASSIVE_GAIN := 0.66
 
 func _ready() -> void:
 	_ui = _new_player(&"UI")
@@ -234,7 +236,33 @@ func play_effect(id: String, gain := 1.0) -> void:
 		_play_world(cue, stream, 0.72 * gain)
 
 func _sync_bank() -> void:
-	machine_bank.sync(_active,_level,1.0 if _voice_active else _voice_mix)
+	var speech := 1.0 if _voice_active else _voice_mix
+	machine_bank.sync(_active, _level, speech)
+	passive_bank.mix(_level * PASSIVE_GAIN, speech)
+
+func play_passive(id: String) -> void:
+	if not _active:
+		return
+	if passive_bank.play(self, id, _level * PASSIVE_GAIN, 1.0 if _voice_active else _voice_mix):
+		shockwave()
+		cue_dispatched.emit(StringName("passive_" + id))
+
+func stop_passives() -> void:
+	passive_bank.stop()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PAUSED:
+		stop_passives()
+
+# Only completed drives have a matching machine clip. Stock tunes and
+# the first fitting of a split drive use the existing upgrade sound.
+func motor_fitting(kit: RefCounted) -> void:
+	if not kit.level("motor"):
+		play_upgrade(mini(kit.motor_steps,4))
+	elif kit.part_index("motor"):
+		play_upgrade(4)
+	else:
+		machine_cue(&"motor",kit.level("motor"))
 
 func machine_cue(slot: StringName, tier: int) -> void:
 	if machine_bank.play(self,slot,tier,_active,_level,1.0 if _voice_active else _voice_mix):
@@ -353,6 +381,7 @@ func set_active(active: bool) -> void:
 	if active:
 		_start_room_tone()
 	else:
+		stop_passives()
 		set_vacuum_intent(false)
 		_update_accents()
 		_door_close_at = -1.0
@@ -361,6 +390,7 @@ func set_active(active: bool) -> void:
 func set_room(index: int) -> void:
 	if index == _room:
 		return
+	stop_passives()
 	set_vacuum_intent(false)
 	_fan_fading = true
 	_room = index

@@ -491,7 +491,7 @@ sys.exit({code})
                 self.assertEqual(log.read_text().strip(), output)
 
     def test_packaged_startup_workers_share_the_budget_and_keep_private_profiles(self):
-        modes = ("campaign", "factory", "boss")
+        modes = ("campaign", "factory", "boss", "practice")
         exe = self.root / "dist" / "game with spaces.exe"
         exe.parent.mkdir()
         exe.write_bytes(b"original game")
@@ -503,6 +503,8 @@ sys.exit({code})
             name = home.name
             save, log = home / "save", home / "startup.godot.log"
             flags = [] if name == "campaign" else [f"--{name}-playtest"]
+            if name == "practice":
+                flags = ["--boss-maxed"]
             game = Path(command[0])
             self.assertNotEqual(cwd, exe.parent)
             self.assertEqual(game, cwd / exe.name)
@@ -520,7 +522,8 @@ sys.exit({code})
             self.assertEqual(Path(stdout.name), work / name / "startup.txt")
             self.assertEqual((env["APPDATA"], env["LOCALAPPDATA"]), (str(home / "appdata"), str(home / "local")))
             self.assertFalse(save.exists())
-            save.mkdir()
+            if name != "practice":
+                save.mkdir()
             scene = "Loading resource: res://.godot/exported/123/export-abc-"
             proof = f"STARTUP PASS {name} 400 frames, mixer drained\n"
             stdout.write((scene + "main.scn\n" + proof).encode())
@@ -536,7 +539,7 @@ sys.exit({code})
                 return 0
             return SimpleNamespace(wait=wait)
 
-        for jobs, workers in ((None, 3), (1, 1), (2, 2), (8, 3)):
+        for jobs, workers in ((None, 3), (1, 1), (2, 2), (8, 4)):
             work = self.root / str(jobs)
             work.mkdir()
             together = threading.Barrier(workers, timeout=5)
@@ -577,7 +580,7 @@ sys.exit({code})
         run.assert_called_once_with(sys.executable, "scripts/check_windows_package.py", exe, cwd=self.root)
 
     def test_startup_launch_error_drains_submitted_work_and_stops_serial_runs(self):
-        for jobs, starts in ((1, 1), (2, 3)):
+        for jobs, starts in ((1, 1), (2, 4)):
             work = self.root / str(jobs)
             work.mkdir()
             (work / "test.exe").write_bytes(b"game")
@@ -641,13 +644,13 @@ sys.exit({code})
                 self.assertIn("--save-dir=" + (home / "save").as_posix(), args)
                 self.assertIn("--collection-06", args)
                 self.assertFalse((home / "save").exists())
-                if mode != "nosave":
+                if mode != "nosave" and (home.name != "practice" or mode == "practice-save"):
                     (home / "save").mkdir()
                 if mode == "missing":
                     return "Godot Engine", []
                 if home.name == "boss" and mode == "bad":
                     return scene, ["Parse Error: broken resource"]
-                track = "boss_phase1" if home.name == "boss" and mode != "wrong-room" else "valley"
+                track = "boss_phase1" if home.name in ("boss", "practice") and mode != "wrong-room" else "valley"
                 confirmation = f"STARTUP PASS {home.name} 400 frames, mixer drained"
                 if mode == "unconfirmed" and home.name == "factory":
                     confirmation = ""
@@ -664,9 +667,10 @@ sys.exit({code})
             expected = self.assertRaisesRegex(SystemExit, error) if error else contextlib.nullcontext()
             with patch.object(release, "engine", fake), expected:
                 release.startup(folder / "test.exe", folder, jobs=2)
-            self.assertEqual(homes, {folder / name for name in ("campaign", "factory", "boss")})
+            self.assertEqual(homes, {folder / name for name in ("campaign", "factory", "boss", "practice")})
         for mode, error in (("missing", "campaign did not load the packaged main scene"),
                             ("nosave", "campaign did not open its disposable save"),
+                            ("practice-save", "practice opened a campaign save"),
                             ("bad", "Parse Error: broken resource"), ("wrong-room", "boss did not reach its own room"),
                             ("unconfirmed", "factory did not confirm"), ("wrong-mode", "boss did not confirm"),
                             ("early", "campaign did not confirm"), ("conflict", "campaign did not confirm"),
@@ -730,7 +734,10 @@ sys.exit({code})
             release.player_zip(pack, self.root, exe, info)
             self.assertEqual(release.tested_zip(pack, version, parent, exhaustive=True), ("a"*40, digest))
             with zipfile.ZipFile(pack) as z:
-                self.assertEqual(len(z.namelist()), 3)
+                self.assertEqual(len(z.namelist()), 4)
+                launcher = z.read("ConfettiAfterparty/Play-Proprietor-Maxed.cmd")
+                self.assertIn(b'"%~dp0ConfettiAfterparty.exe" -- --boss-maxed\r\n', launcher)
+                self.assertNotIn(b"--save-dir", launcher)
                 self.assertEqual(z.read("ConfettiAfterparty/licenses/Test-OFL.txt"), notice.read_bytes())
             with self.assertRaises(SystemExit):
                 release.tested_zip(pack, version, "advanced", exhaustive=True)

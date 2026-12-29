@@ -2,6 +2,8 @@ extends RefCounted
 ## One instance per campaign run. Configure from the shop before restoring,
 ## then snapshot with the paper, bag and Garden Pass in the same transaction.
 ## Tick only in gameplay. No input, pickup, camera, wallet or file access here.
+signal passive_fired(id: String)
+
 const Trial = preload("res://game/campaign/upgrade_trials.gd")
 const Skills = preload("res://game/campaign/skill_registry.gd")
 const Training = preload("res://game/campaign/skill_training.gd")
@@ -9,7 +11,14 @@ const Ring = preload("res://game/campaign/skill_ring.gd")
 const Passives = preload("res://game/campaign/skill_passives.gd")
 var ring := false
 var legacy_credit := 0
-var effects := Passives.new()
+# A successful loadout edit restores fresh timers into the live belt. Room
+# listeners stay on the belt and never see the discarded timers again.
+var effects: Passives:
+	set(value):
+		if effects:
+			effects.fired.disconnect(_on_passive_fired)
+		effects = value
+		effects.fired.connect(_on_passive_fired)
 var _boss: Array[String] = ["",""]
 var training := {}
 var collection := false
@@ -40,6 +49,13 @@ const SOCKET_LABELS := ["Q", "C", "X"]
 var _equipped: Array[String] = ["shock", "overdrive", "magnet"]
 var _skill_levels: Dictionary = {}
 var _skill_timers: Dictionary = {}
+
+func _init() -> void:
+	effects = Passives.new()
+
+func _on_passive_fired(id: String) -> void:
+	if ring:
+		passive_fired.emit(id)
 
 ## Collection saves carry one canonical rank map. The classic cash belt
 ## remains readable until Journey validates and converts the old award record.

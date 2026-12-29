@@ -173,6 +173,7 @@ WAV_BANKS = {
     "mail": "castoff puff",
     "marine": "glass-current liner_departure liner_signal",
     "orbital": "escapement toll weight",
+    "passives": "overdrive shock supernova disco_ball magnet time_warp",
     "sunrise": "rail",
     "tidal": "sluice swell",
     "valley": "air awake bolt mill_loop paper_rain sunset_swell take tick",

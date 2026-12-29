@@ -23,6 +23,19 @@ PUSH = "git@github.com:%s.git" % REPO
 NAME = "Confetti Afterparty"
 MAIL = "confetti-afterparty@users.noreply.github.com"
 VERSION = r"\d+\.\d+\.\d+"
+PRACTICE_FILE = "ConfettiAfterparty/Play-Proprietor-Maxed.cmd"
+PRACTICE_FLAG = "--boss-maxed"
+# Resolve from the extracted launcher, even when the caller has another cwd.
+PRACTICE_CMD = (
+    '@echo off\r\n'
+    'setlocal DisableDelayedExpansion\r\n'
+    'if not exist "%~dp0ConfettiAfterparty.exe" (\r\n'
+    '    echo Extract the whole ZIP before starting Proprietor practice.\r\n'
+    '    pause\r\n'
+    '    exit /b 1\r\n'
+    ')\r\n'
+    f'start "" /D "%~dp0." "%~dp0ConfettiAfterparty.exe" -- {PRACTICE_FLAG}\r\n'
+).encode("ascii")
 WRITER_TOKEN = r"[0-9]+-[0-9a-f]{24}"
 LOCAL_SAVE = re.compile(
     r"journey-[01]\.save(?:\.writing-.*)?|(?:shift|tour)-[01]\.save(?:\.writing)?|"
@@ -88,6 +101,20 @@ STARTUP_DRIVER = """extends Node
 
 const FRAMES := 400
 
+func _practice_ready(host) -> bool:
+    if not host.has_method("_make_boss") or host._campaign_return or host._campaign_journey != null or host._save_dir != "":
+        return false
+    var boss = host._active
+    if not boss or not boss.has_method("_hud_view") or not boss._built or not boss._maxed_practice:
+        return false
+    var view: Dictionary = boss._hud_view()
+    if view.ultra_list.size() != 6 or view.passives.size() != 6 or boss._loadout.skills.size() != 12:
+        return false
+    for skill in boss._loadout.skills.values():
+        if not skill.mastered:
+            return false
+    return view.ultra_ready and view.flasks_max == 6 and boss.help.get("second_try", false) and boss._start_ammo == boss.DEFAULT_AMMO
+
 func _players() -> Array[Node]:
     var players: Array[Node] = []
     for kind in ["AudioStreamPlayer", "AudioStreamPlayer2D", "AudioStreamPlayer3D"]:
@@ -102,6 +129,11 @@ func _ready() -> void:
         await tree.process_frame
     if not tree.current_scene or DisplayServer.get_name() != "headless" or AudioServer.get_driver_name() != "Dummy":
         push_error("Expected a live headless scene with Dummy audio")
+        tree.quit(1)
+        return
+    var args := OS.get_cmdline_user_args()
+    if "--boss-maxed" in args and not _practice_ready(tree.current_scene):
+        push_error("Maxed practice did not open with a complete, isolated loadout")
         tree.quit(1)
         return
 
@@ -127,12 +159,13 @@ func _ready() -> void:
         tree.quit(1)
         return
 
-    var args := OS.get_cmdline_user_args()
     var mode := "campaign"
     if "--factory-playtest" in args:
         mode = "factory"
     elif "--boss-playtest" in args:
         mode = "boss"
+    elif "--boss-maxed" in args:
+        mode = "practice"
     print("STARTUP PASS ", mode, " ", FRAMES, " frames, mixer drained")
     tree.quit()
 """
@@ -153,9 +186,11 @@ def startup(exe, work, *, jobs=None):
                 sys.exit(f"STOPPED: {name} did not load the packaged {scene} scene. See {home}")
         if not way and not save.is_dir():
             sys.exit(f"STOPPED: campaign did not open its disposable save. See {home}")
+        if name == "practice" and save.exists():
+            sys.exit(f"STOPPED: practice opened a campaign save. See {home}")
         # The factory host preloads the boss scene in both modes. Only the
         # actual room loads its track, so a second valley launch cannot pass.
-        track = {"factory": "valley", "boss": "boss_phase1"}.get(name)
+        track = {"factory": "valley", "boss": "boss_phase1", "practice": "boss_phase1"}.get(name)
         if track and f"Loading resource: res://assets/audio/room_music/{track}.ogg" not in text:
             sys.exit(f"STOPPED: {name} did not reach its own room. See {home}")
         # The console and engine log may both contain the same confirmation.
@@ -163,7 +198,8 @@ def startup(exe, work, *, jobs=None):
         if confirmations != {f"STARTUP PASS {name} 400 frames, mixer drained"}:
             sys.exit(f"STOPPED: {name} did not confirm startup and mixer drain. See {home}")
 
-    modes = [("campaign", []), ("factory", ["--factory-playtest"]), ("boss", ["--boss-playtest"])]
+    modes = [("campaign", []), ("factory", ["--factory-playtest"]), ("boss", ["--boss-playtest"]),
+             ("practice", [PRACTICE_FLAG])]
     if jobs is None:
         jobs = default_jobs(True)
     # Only the private copy sees override.cfg. All workers share these three
@@ -197,7 +233,7 @@ def startup(exe, work, *, jobs=None):
 def verify_export(source, work, exe, tests, *, jobs=None):
     step("inspect Windows package")
     print(run(sys.executable, "scripts/check_windows_package.py", exe, cwd=source))
-    step("start the finished game three ways")
+    step("start the finished game four ways, including maxed practice")
     startup(exe, work, jobs=jobs)
     if tests:
         log = work / "windows-game.txt"
@@ -300,6 +336,7 @@ def notices(source):
 def player_zip(pack, source, exe, info):
     with zipfile.ZipFile(pack, "w", zipfile.ZIP_DEFLATED, compresslevel=3) as z:
         z.write(exe, "ConfettiAfterparty/ConfettiAfterparty.exe")
+        z.writestr(PRACTICE_FILE, PRACTICE_CMD)
         z.writestr("ConfettiAfterparty/build.json", json.dumps(info, indent=2))
         for name, content in notices(source).items():
             z.writestr(name, content)
@@ -367,9 +404,9 @@ def tested_zip(pack, version, parent, *, exhaustive=False):
     with zipfile.ZipFile(pack) as z:
         binary = "ConfettiAfterparty/ConfettiAfterparty.exe"
         metadata = "ConfettiAfterparty/build.json"
-        licenses = notices(ROOT)
-        if (sorted(z.namelist()) != sorted([binary, metadata, *licenses])
-                or any(z.read(name) != data for name, data in licenses.items())):
+        extras = {PRACTICE_FILE: PRACTICE_CMD, **notices(ROOT)}
+        if (sorted(z.namelist()) != sorted([binary, metadata, *extras])
+                or any(z.read(name) != data for name, data in extras.items())):
             sys.exit("STOPPED: unexpected zip contents")
         info = read_receipt(zipfile.Path(z, metadata))
         with z.open(binary) as f:

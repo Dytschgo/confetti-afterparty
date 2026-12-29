@@ -299,6 +299,11 @@ func _run() -> void:
 	t.check(not "double" in _goal() and job.attainable()==10 and _goal().length() <= 45,"what the water took is no longer promised (%s)" % _goal())
 	job.lit = whole
 	t.check(_goal().begins_with("Vacuum the gold trail: ") and "all pays double" in _goal() and _goal().length() <= 45,"the last tide asks for the trail (%s)" % _goal())
+	var perk := preload("res://game/campaign/milestones.gd").new()
+	perk.perks.money = 1
+	j.kit.bonuses(perk)
+	t.check(j.buy("vacuum") and j.buy("tips") and j.buy("tips") and j.buy("tips") and j.kit.half("tips")
+			and job.worth() == 6000000,"the whole trail quotes 3.2 million pieces at $1.875 each")
 	cash = hall.tour.cash
 	hall.tool.set_suction_active(true)
 	for i in 48:
@@ -306,7 +311,7 @@ func _run() -> void:
 		var ahead := Errand.trail(minf(1.0,float(i+4)/47.0))
 		_stand(here,Vector3(ahead.x,0.0,ahead.y+0.01))
 		_live(0.25)
-	t.check(not job.open and hall.tour.cash == cash+4*full,"one lap in twelve seconds pays the whole bonus")
+	t.check(not job.open and hall.tour.cash == cash+6000000,"one lap in twelve seconds pays the exact quoted bonus")
 	hall.tool.set_suction_active(false)
 	_end()
 	t.check(not job._ribbon.visible and hall.field.released == 4,"the ribbon is gone after the tide")

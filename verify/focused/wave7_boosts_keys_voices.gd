@@ -157,21 +157,35 @@ func _check_keys_and_free_upgrades() -> void:
 	t.check(not pre_vac.is_empty(), "pre-vacuum has valid eligible upgrades")
 	for id: String in pre_vac:
 		t.check(not kit.requires_vacuum(id), "pre-vacuum eligible list never includes vacuum-gated id: " + id)
-	# With vacuum owned and motor locked by a gate, motor must NOT be picked!
-	kit.levels.vacuum = 1
-	kit.motor_offer = func(): return "Locked until next room"
-	t.check(not kit.eligible_free_upgrades().has("motor"), "locked motor tier excluded from random free upgrades")
+	t.check(pre_vac==["bag","walk","sprint"] and kit.preview_upgrade("motor").is_empty(),
+			"only the three cheapest available steps qualify before the vacuum")
+	t.check(kit.grant_free_upgrade("vacuum") and kit.eligible_free_upgrades()==["motor","bag","luck"],
+			"the first tune enters the cheapest three at $20")
 	var pick := kit.pick_random_free_upgrade(rng)
-	t.check(not pick.is_empty() and kit.level(pick.id) < kit.max_level(pick.id), "random free upgrade is unowned")
-	var before_lv := kit.level(pick.id)
-	t.check(kit.grant_free_upgrade(pick.id) and kit.level(pick.id) > before_lv and kit.cash == 0,
-		"grant_free_upgrade bumps level at $0 cost")
-	# Max out every upgrade and confirm pick returns empty & grant rejects maxed upgrades
-	kit.motor_offer = Callable()
-	for id: String in kit.costs():
-		kit.levels[id] = kit.max_level(id)
-	t.check(kit.eligible_free_upgrades().is_empty() and kit.pick_random_free_upgrade(rng).is_empty(),
-		"maxed shop returns empty eligible list (never duplicates owned upgrades)")
+	if not t.check(pick.get("id") in ["motor","bag","luck"] and pick==kit.preview_upgrade(pick.id),
+			"the random prize quotes a real available fitting"):
+		return
+	t.check(kit.grant_free_upgrade(pick.id,pick.step) and kit.step_index(pick.id)==pick.step+1 and kit.cash==0,
+			"a prize advances only the quoted step at zero cost")
+	var fitted := kit.snapshot()
+	t.check(not kit.grant_free_upgrade(pick.id,pick.step) and kit.snapshot()==fitted,"no replay of the same card")
+	# Exhaust the real next steps, including the final two and final single choice.
+	while not kit.eligible_free_upgrades().is_empty():
+		var choices := kit.eligible_free_upgrades()
+		var eligible: Array[String] = []
+		for id: String in Kit.Trial.EQUIPMENT:
+			if kit.price(id)>=0 and not kit.requires_vacuum(id):
+				eligible.append(id)
+		eligible.sort_custom(func(a,b): return kit.price(a)<kit.price(b) or (
+				kit.price(a)==kit.price(b) and Kit.Trial.EQUIPMENT.find(a)<Kit.Trial.EQUIPMENT.find(b)))
+		var next := kit.pick_random_free_upgrade(rng)
+		if not t.check(choices==eligible.slice(0,3) and next.get("id") in choices
+				and kit.grant_free_upgrade(next.id,next.step) and kit.step_index(next.id)==next.step+1,
+				"one of the cheapest three advances exactly once"):
+			return
+	t.check(kit.eligible_free_upgrades().is_empty() and kit.pick_random_free_upgrade(rng).is_empty()
+			and Kit.Trial.EQUIPMENT.all(func(id): return kit.step_index(id)==kit.step_count(id)),
+			"maxed shop returns empty eligible list (never duplicates owned upgrades)")
 	t.check(not kit.grant_free_upgrade("wide"), "grant_free_upgrade rejects already-maxed upgrade")
 
 func _check_dialogue_turns() -> void:

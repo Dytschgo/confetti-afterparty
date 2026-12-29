@@ -287,10 +287,8 @@ func _buy(id: String) -> void:
 		g._refresh_kit()
 		if not equipped and j.kit.level("vacuum"):
 			g.sound.play_ui(&"shop_vac_buy")
-		elif id=="motor" and (not j.kit.level(id) or j.kit.half(id)):
-			g.sound.play_upgrade(4 if j.kit.half(id) else mini(j.kit.motor_steps,4))
 		elif id=="motor":
-			g.sound.machine_cue(&"motor",j.kit.level(id))
+			g.sound.motor_fitting(j.kit)
 		else:
 			var tier := 4 if id in ["temper","riptide"] else clampi(j.kit.level(id),1,4)
 			g.sound.play_upgrade(tier)

@@ -394,6 +394,7 @@ func _open_stage() -> void:
 	Card.loaded(self)
 
 func _load_stage(clear_platform := false) -> void:
+	_clear_passives()
 	locator.clear()
 	afterglow_age = -1.0
 	collector_audio.pause()
@@ -783,6 +784,8 @@ func _try_gate() -> bool:
 	return true
 
 func _exit_tree() -> void:
+	if pages and pages.bar and pages.bar.belt.passive_fired.is_connected(_on_passive_fired):
+		pages.bar.belt.passive_fired.disconnect(_on_passive_fired)
 	_finish_autosave()
 	afterglow_age = -1.0
 	if view:
@@ -1372,6 +1375,7 @@ func _advance(i: int) -> void:
 func _resume() -> void:
 	if pages:
 		pages.close()
+		pages.watch_passives(_on_passive_fired)
 		_sync_stowed()
 	shopping = false
 	express_started = express_playtest
@@ -1707,6 +1711,7 @@ func _cross_service() -> void:
 		_message("Return to the entrance   ·   G to board")
 		return
 	view.animate(1.0,flight_target())
+	_clear_passives()
 	skill_reveal.dismiss()
 	sound.set_vacuum_intent(false)
 	iris.hide()
@@ -1727,7 +1732,7 @@ func _cross_service() -> void:
 		elif not service.claimed and tour.pumps_ready(service.completed()):
 			if journey:
 				var offer := _riptide_offer()
-				_message("Riptide   ·   RMB reach %.1f m" % tour.riptide_reach() if tour.riptide else offer)
+				_message("Riptide   ·   RMB reach %s m" % tour.riptide_metres() if tour.riptide else offer)
 			else:
 				_message("Riptide   ·   RMB reach +2 m" if tour.riptide else "B   ·   Riptide in Big Sweep")
 		else:
@@ -1878,6 +1883,7 @@ func _polar_crossing() -> void:
 		return
 	# Finish transient visual flights before shifting the camera across the horizon.
 	view.animate(1.0,flight_target())
+	_clear_passives()
 	skill_reveal.dismiss()
 	sound.set_vacuum_intent(false)
 	_reset_suction_input()
@@ -1928,6 +1934,8 @@ func _garden_crossing() -> void:
 		return
 	garden_pass.clear_guide()
 	skill_reveal.dismiss()
+	# The first ride can reset Shockwave before its last name has faded.
+	_clear_passives()
 	# Retire committed flights at the old nozzle before moving the camera.
 	view.animate(1.0,flight_target())
 	_reset_suction_input()
@@ -2278,6 +2286,18 @@ func _scan_paper() -> bool:
 		scan.advance(0.0)
 	return true
 
+func _clear_passives() -> void:
+	sound.stop_passives()
+	if pages:
+		pages.bar.clear_passives()
+
+func _on_passive_fired(id: String) -> void:
+	if not playing or not ready_to_save or link.changing or journey.current != tour.stage + Plan.Identity.HOTEL_COUNT \
+			or pages.bar.belt != journey.kit.belt or (arcade and arcade.active()) or not pages.mode.is_empty():
+		return
+	pages.bar.notify_passive(id, _calm_effects())
+	sound.play_passive(id)
+
 func _passive_pulse(point: Vector3, radius: float, limit: int) -> int:
 	var taken := Cleaning.field_pulse(point,radius,limit,field,eye.position,gallery_bonus)
 	if taken > 0:
@@ -2317,7 +2337,7 @@ func _smart_sweep(amount: int, finding := false) -> int:
 		updraft.refresh()
 	if link:
 		link.refresh()
-	Flash.new().play(self,result,_calm_effects(),pages.receipt,kit.pending()-held,sound,tour.tempered())
+	Flash.new().play(self,result,_calm_effects(),pages.receipt,kit.pending()-held,tour.tempered())
 	_after_skill_pickup(result.id == "shock")
 	_update_hud()
 	return result.taken
@@ -2605,6 +2625,7 @@ func _key_bearing() -> String:
 	return "Gold spark   ·   %d m" % ceili(offset.length())
 
 func _begin_inspection() -> void:
+	sound.stop_passives()
 	if journey:
 		finds.reduced_motion = journey.hotel.settings.get("reduce_motion", false)
 		pages.update_strip(false)
@@ -2623,22 +2644,27 @@ func _begin_inspection() -> void:
 	if not automated and DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
-func _inspect_key(replay := false) -> void:
+func _inspect_key(replay := false, new_slot := false) -> void:
 	_begin_inspection()
 	# The Room 101 guest is the middle portrait. The player may have
 	# picked it up or hung it before ever returning the key.
 	const GUEST := 1 << 1
 	var on_floor := hunt != null and (hunt.found & GUEST) == 0
+	var gain := ""
+	if not _pending_key_upgrade.is_empty():
+		pages._ensure_shop()
+		var item: Dictionary = pages.shop.prize(journey,_pending_key_upgrade.id)
+		gain = "Worth %s%s\n%s"%[item.price," · +1 bag slot" if new_slot else "",item.gain]
 	finds.guest_key(lost_key.inspection_model(), tour.stage, lost_key.value, volume,
-			_audio.speaking(), replay, on_floor, false, _pending_key_upgrade.get("text",""),
-			_key_grants_upgrade())
+			_audio.speaking(), replay, on_floor, new_slot, _pending_key_upgrade.get("text",""),
+			_key_grants_upgrade(),gain)
 
 func _finish_inspection() -> void:
 	var pick := _pending_key_upgrade
 	_pending_key_upgrade = {}
 	if not pick.is_empty():
-		# Never substitute a later tier if the original offer went stale.
-		if journey.kit.level(pick.id) < pick.next_level and journey.kit.grant_free_upgrade(pick.id):
+		# A tune or partial fitting can change the offer without changing the tier.
+		if journey.kit.grant_free_upgrade(pick.id,pick.step):
 			_refresh_kit()
 			if pages.shop:
 				pages.shop.refresh()
@@ -2673,7 +2699,9 @@ func _check_key(delta: float) -> void:
 	if lost_key.advance(delta,field,eye.position):
 		if _audio.has_method("on_key_found"):
 			_audio.call("on_key_found")
+		var new_slot := false
 		if _key_grants_upgrade():
+			new_slot = not journey.kit.items.has(Journey.Identity.guest_key(journey.current))
 			_pending_key_upgrade = journey.kit.pick_random_free_upgrade()
 		else:
 			tour.cash += lost_key.value
@@ -2684,7 +2712,7 @@ func _check_key(delta: float) -> void:
 			elif notice==KEY_SEEN:
 				# The objective already shows the portrait count.
 				notice_time = 0.0
-		_inspect_key()
+		_inspect_key(false,new_slot)
 	elif not found and lost_key.discovered:
 		_key_news = true
 	# The marker over the key says what to do with it. The message waits while
@@ -3567,7 +3595,10 @@ func _update_hud() -> void:
 	var tool_name: String = "Rail Collector" if ride.mounted else ("Void Vacuum" if void_ring.active else Tour.TITLES[tour.machine()])
 	var motor_line := "%d/4" % tour.motor
 	if journey:
-		motor_line = "%d%s/%d" % [journey.kit.level("motor"),"½" if journey.kit.half("motor") else "",journey.kit.COSTS.motor.size()]
+		var k := journey.kit
+		motor_line = "%d%s/%d" % [k.level("motor"),"½" if k.part_index("motor") else "",k.max_level("motor")]
+		if not k.level("motor") and k.motor_steps:
+			motor_line = "Tune %d/%d" % [k.motor_steps,k.Trial.TUNE_COST.size()]
 		if not ride.mounted:
 			tool_name = journey.kit.title()
 	var room_index := tour.stage + 2 if journey else tour.stage
@@ -3632,7 +3663,7 @@ func _update_hud() -> void:
 		hud.lane_label.add_theme_color_override("font_color",ThemeKit.AMBER)
 		return
 	if jet:
-		hud.lane_label.text = "Riptide   ·   Reach +2 m"
+		hud.lane_label.text = "Riptide   ·   Reach %s m"%tour.riptide_metres() if journey and journey.collection else "Riptide   ·   Reach +2 m"
 		hud.lane_label.add_theme_color_override("font_color",ThemeKit.TEAL_LIGHT)
 		return
 	if forge and forge.mask == 7:
@@ -3772,6 +3803,7 @@ func _sweep(alt: bool, burst := false) -> int:
 		if shorter>0.0:
 			count = field.pull(eye.position,direction,limit,radius,shorter)
 	# Retry a missed brush once. Magnet starts only if the wider pull takes paper.
+	var widened := false
 	if count == 0 and limit > 0 and not burst and not ride.mounted and journey and Cleaning.can_magnet(journey.kit):
 		var belt := journey.kit.belt
 		var extended := reach+belt.Passives.EXTRA_REACH
@@ -3783,8 +3815,7 @@ func _sweep(alt: bool, burst := false) -> int:
 		if not count:
 			count = field.pull_floor(eye.position,direction,limit,wider,extended)
 		if count > 0:
-			belt.effects.fire("magnet",belt.training)
-			sound.machine_cue(&"magnet",journey.kit.level("magnet"))
+			widened = true
 			radius = wider
 	if count > 0:
 		if not journey:
@@ -3794,14 +3825,16 @@ func _sweep(alt: bool, burst := false) -> int:
 		if not tour.collect(count):
 			push_error("Invalid collection")
 			return 0
+		if widened:
+			journey.kit.belt.effects.fire("magnet",journey.kit.belt.training)
 		if journey:
 			journey.commit_main_pickup()
 		# Flow caps at 24, but the Nautilus keeps breathing with each
 		# productive stroke. The incoming scraps use the current width.
 		var tide := -1.0
+		if long_pull and (machine==7 or (journey and journey.collection)):
+			upgrades.jet()
 		if alt and machine == 7 and not burst:
-			if long_pull:
-				upgrades.jet()
 			tide = 0.5 + 0.5*sin(tide_phase)
 			tide_phase = fposmod(tide_phase + 0.45, TAU)
 		if aurora and was_ready:

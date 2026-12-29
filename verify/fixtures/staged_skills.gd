@@ -5,18 +5,14 @@ extends RefCounted
 const Journey = preload("res://game/campaign/journey.gd")
 const Ring = Journey.Training.Ring
 
-# These fixtures skip the preceding rooms. Fit their specified equipment
-# before starting the clock, paying for both halves of split tiers.
+# Pay through all tuning steps and parts until the requested ranks are complete.
 static func equipment(j: Journey, target: Dictionary) -> bool:
-	var gate := j.kit.motor_offer
-	j.kit.motor_offer = Callable()
 	for id: String in target:
 		while j.kit.level(id) < target[id]:
-			if not j.kit.buy(id):
-				j.kit.motor_offer = gate
-				push_error("Could not stage %s level %d" % [id, target[id]])
+			var step := j.kit.step_index(id)
+			if not j.buy(id) or j.kit.step_index(id) != step + 1:
+				push_error("Could not stage %s level %d at step %d" % [id, target[id], step])
 				return false
-	j.kit.motor_offer = gate
 	return true
 
 static func prepare(j: Journey, target: Dictionary) -> bool:

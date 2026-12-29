@@ -24,6 +24,8 @@ signal victory_reached(summary: Dictionary)
 signal fight_lost()
 ## The player left the victory screen, or left later after a rematch.
 signal boss_defeated(summary: Dictionary)
+## Final, immutable-by-convention numbers for a win, loss, restart or exit.
+signal attempt_finished(stats: Dictionary)
 ## The player quit from pause or defeat without ever winning.
 signal exit_to_lobby()
 ## Main menu or Quit game, from the pause menu. "hall" is the last hall.
@@ -37,6 +39,7 @@ const Options = preload("res://game/options.gd")
 const Arena = preload("res://game/factory/boss/boss_arena.gd")
 const Rig = preload("res://game/factory/boss/proprietor_duelist.gd")
 const Director = preload("res://game/factory/boss/proprietor_director.gd")
+const Attempt = preload("res://game/factory/boss/boss_attempt.gd")
 const Attacks = preload("res://game/factory/boss/boss_projectiles.gd")
 const LookMotion = preload("res://game/look_motion.gd")
 const Hud = preload("res://game/factory/boss/boss_hud.gd")
@@ -68,9 +71,18 @@ const EARN_HEAVY := 3
 const EARN_RIPOSTE := 8
 ## One Curtain Call ticket is half a million pieces of confetti.
 const TICKET_PIECES := 500000
-## Tuned so a skilled, unassisted player wins in two to three minutes.
-const BOSS_MAX_HP := 2800.0
-const PHASE_TWO_HP := 1500.0
+## Full encounter budget. The split and assisted start always follow it.
+const BOSS_MAX_HP := 9000.0
+const PHASE_RATIO := 0.5
+const PHASE_TWO_HP := BOSS_MAX_HP * PHASE_RATIO
+@export_range(1.0, 100000.0, 1.0, "or_greater") var maximum_health := BOSS_MAX_HP:
+	set(value):
+		if _attempts == 0 and is_finite(value) and value >= 1.0:
+			maximum_health = value
+			_boss_hp = value
+
+var phase_two_health: float:
+	get: return maximum_health * PHASE_RATIO
 const PLAYER_MAX_HP := 100.0
 
 const STAMINA_MAX := 100.0
@@ -137,7 +149,7 @@ const HIT_GRACE := 0.90
 const HIT_STUN := 0.40
 const KNOCKBACK_SPEED := 10.0
 ## The heaviest blows put Nick on his back. He cannot be hit until he is up.
-const KNOCKDOWNS := [&"overhead", &"leap", &"dash"]
+const KNOCKDOWNS := [&"overhead", &"leap", &"dash", &"impale", &"plummet"]
 const KNOCKDOWN_STUN := 1.15
 const KNOCKDOWN_SPEED := 24.0
 
@@ -217,7 +229,6 @@ const RIPOSTE_FRONT := 1.3
 const RIPOSTE_DRAG := 0.4
 const RIPOSTE_REACH := 1.75
 const RIPOSTE_ALIGN := 0.26
-const RIPOSTE_OVER := 240.0
 const RIPOSTE_FIRE := 0.50
 const RIPOSTE_TEAR := 0.98
 
@@ -346,6 +357,7 @@ var _ultra_list: Array[String] = UltraMgr.ids()
 var _ultra_index := 0
 var _ultra_slow := false
 var _campaign_belt: RefCounted
+var _maxed_practice := false
 var _journey: RefCounted
 var _loadout := Build.new()
 var _ticket_fraction := 0
@@ -535,7 +547,10 @@ var _sensitivity := 1.0
 var _attempts := 0
 var _deaths := 0
 var _victories := 0
-var _fight_time := 0.0
+var _attempt := Attempt.new()
+var _fight_time: float:
+	get: return _attempt.elapsed
+var attempt_reports: Array[Dictionary] = []
 var _flasks_used := 0
 var _damage_taken := 0.0
 var _damage_dealt := 0.0
@@ -577,25 +592,42 @@ func configure(confetti_ammo: int, low_graphics: bool, reduced_motion: bool) -> 
 ## The Ultras this fight offers, in switching order. Without a campaign belt
 ## (quick launch) all six stay available.
 func set_ultras(ids: Array[String]) -> void:
-	if _campaign_belt:
+	if _campaign_belt or _maxed_practice:
 		return
 	_ultra_list = ids.duplicate()
 	_ultra_index = 0
 
+## Standalone practice never creates or edits a campaign belt.
+func equip_maxed_practice() -> void:
+	if _built or _campaign_belt or _journey:
+		return
+	_maxed_practice = true
+	help = {"tonic": true, "second_try": true}
+	_read_belt()
+
 ## Read the campaign before staging assets, then again only at a new attempt.
 ## Changing keys at the bench cannot change a cast already in flight.
 func bring_belt(belt: RefCounted, journey: RefCounted = null) -> void:
-	if _built:
+	if _built or _maxed_practice:
 		return
 	_campaign_belt = belt
 	_journey = journey
 	_read_belt()
 
 func _read_belt() -> void:
-	_loadout = Build.new(_campaign_belt)
+	if _loadout.fired.is_connected(_on_passive_fired):
+		_loadout.fired.disconnect(_on_passive_fired)
+	_loadout = Build.new(_campaign_belt, _maxed_practice)
+	_loadout.fired.connect(_on_passive_fired)
 	_ultra_list = _loadout.ultras
 	_ultra_index = 0
 	_regen = STAMINA_REGEN * _loadout.stamina_multiplier
+
+func _on_passive_fired(id: String) -> void:
+	if not _built or _state != FIGHT or _paused or _exited:
+		return
+	_hud.notify_passive(id, _low or _reduced)
+	_audio.play_passive(id)
 
 ## Legacy single level for every boss sound, including zero.
 func set_effects_volume(value: float) -> void:
@@ -640,10 +672,14 @@ func set_sensitivity(value: float) -> void:
 func get_state() -> Dictionary:
 	return {
 		"boss_hp": _boss_hp,
-		"boss_max_hp": BOSS_MAX_HP,
-		"phase": _phase,
-		"pressure": Director.pressure(_boss_hp / BOSS_MAX_HP),
-		"follow_up": not _combo_queue.is_empty(),
+		"boss_max_hp": maximum_health,
+		# The health boundary applies immediately, including the beat
+		# between the two halves of a riposte. Only the animation waits.
+		"phase": 2 if _boss_hp <= phase_two_health else 1,
+		"pressure": Director.pressure(_boss_hp / maximum_health),
+		"follow_up": not _combo_queue.is_empty() or (_attacks != null and _attacks._chained),
+		"combo_depth": _director.depth if _attacks != null and _attacks.is_busy() else 0,
+		"signature_beat": _attacks.signature_beat if _attacks != null else 0,
 		"player_hp": _player_hp,
 		"player_max_hp": PLAYER_MAX_HP,
 		"stamina": _stamina,
@@ -814,6 +850,7 @@ func skip_intro() -> void:
 func force_attack(kind: StringName, options := {}) -> void:
 	if _state != FIGHT:
 		return
+	_attempt.close()
 	_combo_queue.clear()
 	_director.interrupt()
 	_attacks.begin_attack(kind, _phase, _player.global_position, options)
@@ -963,6 +1000,9 @@ func start_encounter() -> void:
 	_start_attempt(true)
 
 func _exit_tree() -> void:
+	_record_attempt("exit")
+	if _loadout.fired.is_connected(_on_passive_fired):
+		_loadout.fired.disconnect(_on_passive_fired)
 	_collect_assets(true)
 	_set_mouse_captured(false)
 	BossMeshes.clear_cache()
@@ -1060,6 +1100,7 @@ func _build_hud() -> void:
 		Hud.prepare_art(_ultra_list, _loadout.passives)
 	_hud.menu_action.connect(_on_menu_action)
 	_hud.campaign = _journey if from_works else null
+	_hud.maxed_practice = _maxed_practice
 	_hud.kit_enabled = _journey != null and _journey.collection
 	_hud.kit_changed.connect(_prepare_next_kit)
 	_hud.shop_cue.connect(_shop_sound)
@@ -1144,7 +1185,9 @@ func half_offered() -> bool:
 	return losses >= HALF_AFTER
 
 func _start_attempt(first: bool, half := false) -> void:
-	if _campaign_belt:
+	_record_attempt("restart")
+	_attempt = Attempt.new()
+	if _campaign_belt or _maxed_practice:
 		_read_belt()
 	_ticket_fraction = 0
 	_attacks.loadout = _loadout
@@ -1161,7 +1204,7 @@ func _start_attempt(first: bool, half := false) -> void:
 	_intro_length = INTRO_TIME if first else RETRY_INTRO_TIME
 	_paused = false
 	_menu_shown = false
-	_boss_hp = BOSS_MAX_HP
+	_boss_hp = maximum_health
 	_phase = 1
 	_poise = POISE_MAX
 	_poise_idle = 0.0
@@ -1208,7 +1251,7 @@ func _start_attempt(first: bool, half := false) -> void:
 	_since_roll = INF
 	_aim_stance_timer = 0.0
 	_repeat_time = 0.0
-	_ultra_charge = 0.0
+	_ultra_charge = 100.0 if _maxed_practice else 0.0
 	_ultra_rest = 0.0
 	_ultra_slow = false
 	_early_time = 0.0
@@ -1243,7 +1286,6 @@ func _start_attempt(first: bool, half := false) -> void:
 	_riposte_torn = false
 	_first_hit = false
 	_danger = false
-	_fight_time = 0.0
 	_flasks_used = 0
 	_damage_taken = 0.0
 	_damage_dealt = 0.0
@@ -1314,11 +1356,11 @@ func _start_attempt(first: bool, half := false) -> void:
 ## He opens his wings at once. Everything from here on is the ordinary second
 ## half: the same blows, the same health, a full set of tonics.
 func _start_half() -> void:
-	_boss_hp = PHASE_TWO_HP
+	_boss_hp = phase_two_health
 	_gun_form = _unfolded
 	_unfolded = true
 	_form_known = true
-	_hud.start_boss_at(PHASE_TWO_HP / BOSS_MAX_HP)
+	_hud.start_boss_at(PHASE_RATIO)
 	_locked = true
 	_begin_transition()
 	_set_mouse_captured(true)
@@ -1347,6 +1389,13 @@ func step(delta: float) -> void:
 	if _paused:
 		_hud.update_view(_hud_view(), 0.0)
 		return
+	if _state == FIGHT or _state == TRANSITION:
+		_attempt.tick(delta, _boss_hp <= phase_two_health, _state == TRANSITION)
+		if _attacks.is_busy():
+			if _attacks.open() and not _attacks._chained:
+				_attempt.opening()
+			else:
+				_attempt.close()
 	if _hit_stop > 0.0:
 		_hit_stop -= delta
 		delta *= HIT_STOP_SPEED
@@ -1366,13 +1415,10 @@ func step(delta: float) -> void:
 			if _state_time >= _intro_length:
 				_enter_fight()
 		FIGHT:
-			_fight_time += delta
 			_loadout.tick(delta)
 			_regen = STAMINA_REGEN * _loadout.stamina_rate()
 		TRANSITION:
-			_fight_time += delta
 			if _state_time >= TRANSITION_TIME:
-				_phase = 2
 				_state = FIGHT
 				_state_time = 0.0
 				_ai_cooldown = 0.8
@@ -1428,8 +1474,8 @@ func _show_victory_menu() -> void:
 func _is_live() -> bool:
 	return not _paused and not _exited and (_state == INTRO or _state == FIGHT or _state == TRANSITION)
 
-## Only a real fight round can hurt the Proprietor: never his intro roar, the
-## wing transition or after he shatters.
+## Only the live round accepts new attacks. Released Ultras can finish
+## during the wing reveal via the in_flight path in _damage_boss.
 func _boss_vulnerable() -> bool:
 	return _state == FIGHT and _rig != null and not _rig.is_shattered()
 
@@ -1731,7 +1777,7 @@ func _update_boss(delta: float) -> void:
 	if _rig == null:
 		return
 	_rig.look_target = _cleaner.head_position() if _cleaner != null else _player.global_position + Vector3(0, 1.7, 0)
-	var finale := _state == FIGHT and Director.pressure(_boss_hp / BOSS_MAX_HP) == Director.Band.LAST_CHIME
+	var finale := _state == FIGHT and Director.pressure(_boss_hp / maximum_health) == Director.Band.LAST_CHIME
 	_rig.last_chime = move_toward(_rig.last_chime, 1.0 if finale else 0.0, delta * 0.8)
 	if ai_enabled and _state == FIGHT and _stagger <= 0.0:
 		_observe(delta)
@@ -1759,15 +1805,35 @@ func _update_boss(delta: float) -> void:
 		_poise_idle += delta
 		if _poise_idle > POISE_REGEN_DELAY:
 			_poise = minf(_poise_full(), _poise + POISE_REGEN * delta)
-	if _attacks.stage == &"recover" and not _combo_queue.is_empty() and not _director.can_follow(_combo_queue[0].kind):
-		_combo_queue.clear()
-		_attacks.finish_string()
+	if ai_enabled and _state == FIGHT and _stagger <= 0.0:
+		_branch_attack()
 	_update_boss_motion(delta)
 	if ai_enabled and _state == FIGHT and _stagger <= 0.0 and not _attacks.is_busy():
 		_ai_cooldown -= delta
 		if _ai_cooldown <= 0.0:
 			_next_attack()
 	_rig.step(delta)
+
+
+func _branch_attack() -> void:
+	if _attacks.stage == &"telegraph" and _attacks.is_move() and not _attacks.facing_locked() \
+			and _director.slip_from_windup(_rig.move_clock()):
+		_attacks.cancel_attack()
+		_combo_queue.clear()
+		_ai_cooldown = _director.sidestep_until - _time
+		_stance_time = _ai_cooldown
+		return
+	if not _attacks.open() or not _attacks._chained:
+		return
+	# A missed edge can link exactly once. If Nick moves behind us before
+	# the next windup, the opening becomes a full recovery again.
+	if _combo_queue.is_empty():
+		var next := _director.follow_up()
+		if not next.is_empty():
+			_combo_queue.append(next)
+	if _combo_queue.is_empty() or not _director.can_follow(_combo_queue[0].kind):
+		_combo_queue.clear()
+		_attacks.finish_string()
 
 ## On his feet he turns like a man in armour: small errors are followed by the
 ## shoulders alone, larger ones take a planted step round.
@@ -1808,7 +1874,8 @@ func _update_boss_motion(delta: float) -> void:
 			_stance_time = _director.rng.randf_range(0.95, 1.75)
 			_circle = 1.0 if _director.rng.randf() < 0.5 else -1.0
 		want = _director.footwork(_rig.position, _circle)
-	_boss_vel = _boss_vel.lerp(want, 1.0 - exp(-5.0 * delta))
+	var acceleration := 14.0 if _time < _director.sidestep_until or _attacks.is_busy() else 7.2
+	_boss_vel = _boss_vel.lerp(want, 1.0 - exp(-acceleration * delta))
 	var pos := _rig.position + _boss_vel * delta
 	pos.y = 0.0
 	_rig.position = pos.limit_length(Arena.BOSS_RADIUS)
@@ -1824,7 +1891,7 @@ func _update_boss_motion(delta: float) -> void:
 func _observe(delta: float) -> void:
 	_director.stride = _attacks.armor.stride()
 	_director.glove = _attacks.armor.health[Attacks.Armor.GLOVE] > 0
-	_director.survey(_time, delta, _boss_hp / BOSS_MAX_HP, _phase == 2, _rig.global_position,
+	_director.survey(_time, delta, _boss_hp / maximum_health, _phase == 2, _rig.global_position,
 			_rig.global_basis.z.normalized(), _player.global_position, _vel)
 	var now := Vector3i(_swings, _bursts, _dodges)
 	var action := &""
@@ -1832,11 +1899,13 @@ func _observe(delta: float) -> void:
 		action = &"drink"
 	elif _reloading:
 		action = &"reload"
-	elif _charging or _melee.charge > 0.12:
+	elif _charging or _casting > CAST_TIME - CAST_AT or (_melee.move == Melee.HEAVY and _melee.time < Melee.MOVES[Melee.HEAVY].windup):
 		action = &"charge"
-	var back := now.z != _seen_actions.z and _dodge > 0.0 and _dodge_dir.dot(_director.ahead) > 0.70
+	var roll := _dodge_dir if now.z != _seen_actions.z and _dodge > 0.0 else Vector3.ZERO
+	var back := roll.dot(_director.ahead) > 0.70
 	var busy := _attacks.is_busy() or not _combo_queue.is_empty() or _hit_stun > 0.0 or _time < _director.sidestep_until
-	_director.observe(action, now.x != _seen_actions.x, now.y != _seen_actions.y, back, INF if busy else _ai_cooldown)
+	_director.observe(action, now.x != _seen_actions.x, now.y != _seen_actions.y, back,
+			INF if busy else _ai_cooldown, roll, _attacks.stage == &"telegraph" and _attacks.windup() < 0.78)
 	_seen_actions = now
 
 
@@ -1850,16 +1919,18 @@ func _next_attack() -> void:
 		_combo_queue = _director.plan()
 		if _combo_queue.is_empty():
 			if _time < _director.sidestep_until:
-				_ai_cooldown = 0.85
+				_ai_cooldown = _director.sidestep_until - _time
 				_stance_time = _ai_cooldown
 			elif not is_finite(_director.answer_at):
 				_ai_cooldown = 0.13
 			return
 	var beat: Dictionary = _combo_queue.pop_front()
 	var opts: Dictionary = beat.opts
-	opts.chained = not _combo_queue.is_empty()
+	opts.chained = opts.get("link", false)
+	opts.blind = opts.get("signature", 0) > 0 and not _director.visible
 	opts.lead = _director.prediction(beat.kind)
-	_director.started(beat.kind, follow, opts.chime, opts.get("wake", false))
+	_director.started(beat.kind, follow, opts.chime, opts.get("wake", false), opts)
+	_attempt.close()
 	_boss_vel *= 0.20
 	_attacks.begin_attack(beat.kind, _phase, _player.global_position, opts)
 
@@ -1887,8 +1958,8 @@ func _update_camera(delta: float) -> void:
 	var live := _is_live()
 	_camera_rig.aiming = _ads and live and _hit_stun <= 0.0 and _dodge_total <= 0.0 and not _riposting
 	_camera_rig.tracking = _locked and live
-	_camera_rig.leaping = live and _attacks.attack in [&"leap", &"dash"]
-	_camera_rig.wide = _state == TRANSITION or _attacks.attack in [Attacks.TIDAL, Attacks.GUST]
+	_camera_rig.leaping = live and _attacks.attack in [&"leap", &"dash", &"wing_cut", &"plummet"]
+	_camera_rig.wide = _state == TRANSITION or _attacks.attack in [Attacks.TIDAL, Attacks.GUST, &"wing_cut", &"plummet"]
 	_camera_rig.defeated = _state == DEFEAT
 	_camera_rig.ending = clampf((_state_time - 0.5) / 2.6, 0.0, 1.0) if _state == VICTORY else 0.0
 	_camera_rig.ending_yaw = Ending.view_yaw()
@@ -1915,7 +1986,7 @@ func _hud_view() -> Dictionary:
 	view["passive_cooldowns"] = _loadout.cooldowns
 	view["form_gun"] = _gun_form != (_switching > SWITCH_TIME * 0.5)
 	view["form_lost"] = _form_lost / 0.6
-	view["phase_at"] = PHASE_TWO_HP / BOSS_MAX_HP
+	view["phase_at"] = PHASE_RATIO
 	# One even countdown from the moment the bar ran dry.
 	_breath_from = maxf(_breath_from, _breath()) if _stamina <= 0.0 else (_breath_from if _stamina < BREATH else 0.0)
 	view["spent_left"] = clampf(_breath() / maxf(_breath_from, 0.01), 0.0, 1.0) if _stamina <= 0.0 else 0.0
@@ -1958,7 +2029,7 @@ func _hud_view() -> Dictionary:
 	view["ultra_id"] = _ultras.active_id if (_ultras != null and _ultras.active) else u_id
 	view["ultra_list"] = _ultra_list
 	view["ultra_build"] = _loadout.skills.get(view.ultra_id, {})
-	view["ring_build"] = _campaign_belt != null and _campaign_belt.ring
+	view["ring_build"] = _maxed_practice or (_campaign_belt != null and _campaign_belt.ring)
 	view["ultra_name"] = str(u_cfg.get("short", ""))
 	if not view.ultra_build.is_empty():
 		view["ultra_name"] = Build.Skills.display_name(view.ultra_id)
@@ -2089,6 +2160,11 @@ func _strike() -> void:
 	for i in range(1, 7):
 		var hilt := (was[0] as Vector3).lerp(now[0], i / 6.0)
 		var tip := (was[1] as Vector3).lerp(now[1], i / 6.0)
+		if _melee.move in [Melee.SLASH, Melee.BACKSLASH, Melee.RISING] and _attacks.binds(hilt, tip):
+			_melee.struck = true
+			_hit_stop = HIT_STOP
+			_shake = maxf(_shake, 0.16)
+			return
 		for body: Array in bodies:
 			if Attacks.seg_seg_distance(hilt, tip, body[0], body[1]) > float(body[2]) + 0.10:
 				continue
@@ -2322,8 +2398,8 @@ func _update_riposte(delta: float) -> void:
 		_player.position = _confine(_player.position + Vector3(back.x, 0, back.z).normalized() * 3.4 * delta * (1.0 - smoothstep(RIPOSTE_TEAR, RIPOSTE_TEAR + 0.3, _riposte_time)))
 	if not _riposte_fired and _riposte_time >= RIPOSTE_FIRE:
 		_riposte_fired = true
-		_riposte_blow(Attacks.RIPOSTE_DAMAGE * 0.4, false)
 		_ripostes += 1
+		_riposte_blow(Attacks.RIPOSTE_DAMAGE * 0.4, false)
 		_riposte_known = true
 	elif _riposte_fired and not _riposte_torn and _riposte_time >= RIPOSTE_TEAR:
 		_riposte_torn = true
@@ -2335,7 +2411,7 @@ func _update_riposte(delta: float) -> void:
 			_stagger = minf(_stagger, 0.6)
 	if _riposte_time >= RIPOSTE_TIME:
 		_riposting = false
-		if _phase == 1 and _state == FIGHT and _boss_hp <= PHASE_TWO_HP:
+		if _phase == 1 and _state == FIGHT and _boss_hp <= phase_two_health:
 			_begin_transition()
 
 ## The blade goes into his heart, waits there a breath, and comes out again.
@@ -2350,10 +2426,8 @@ func _riposte_blow(amount: float, tear: bool) -> void:
 	_shake = maxf(_shake, 0.7 if tear else 0.4)
 	_hud.flash_hit(true, true)
 	_hit_stop = HIT_STOP_HEAVY * (1.5 if tear else 1.0)
-	# The second blow completes the riposte. Avoid spending Supernova when
-	# the normal blow already reaches a phase floor or ends the fight.
-	var floor_hp := PHASE_TWO_HP-RIPOSTE_OVER if _phase==1 else 0.0
-	if tear and _boss_vulnerable() and _boss_hp-amount > floor_hp and _loadout.trigger("supernova"):
+	# Only a lethal tear makes the bonus unnecessary. A phase change never does.
+	if tear and _boss_vulnerable() and _boss_hp > amount and _loadout.trigger("supernova"):
 		amount += Build.SUPERNOVA_DAMAGE
 		_attacks.blade_impact(_rig.core_position(),Vector3.UP,3.0)
 	_damage_boss(amount, true, 0.0, true, "riposte")
@@ -2575,6 +2649,7 @@ func _leave(from_victory: bool) -> void:
 		exit_to_lobby.emit()
 
 func _close_encounter() -> void:
+	_record_attempt("exit")
 	_exited = true
 	_paused = false
 	_hud.hide_menu()
@@ -2745,7 +2820,7 @@ func cast_ultra(id := "") -> bool:
 		return false
 	# Direct launches are for standalone rehearsals only.
 	if not id.is_empty():
-		return not _campaign_belt and _release_ultra(id)
+		return not _campaign_belt and not _maxed_practice and _release_ultra(id)
 	if _ultra_charge < 100.0:
 		_early_time = 2.2
 		return false
@@ -2767,11 +2842,12 @@ func _release_ultra(chosen: String) -> bool:
 	if not _is_live() or _state != FIGHT or _ultras.active or chosen not in _ultra_list:
 		return false
 	var effect: Dictionary = _loadout.skills.get(chosen, {})
-	if _campaign_belt and (effect.is_empty() or _ultra_charge < 100.0):
+	if (_campaign_belt or _maxed_practice) and (effect.is_empty() or _ultra_charge < 100.0):
 		return false
 	var boss_pos := Vector3(_rig.global_position.x, 0.0, _rig.global_position.z) if _rig != null else Vector3.ZERO
 	if not _ultras.launch(chosen, boss_pos, Vector3.ZERO, _reduced, effect):
 		return false
+	_attempt.cast()
 	_attacks.prism_bonus = float(effect.get("precision", 0)) * 0.01
 	_ultra_charge = 0.0
 	_ultra_rest = ULTRA_REST
@@ -2829,15 +2905,17 @@ func _update_ultra(delta: float) -> void:
 	var rest := float(ev.get("restore_stamina", 0.0))
 	if rest > 0.0:
 		_stamina = minf(STAMINA_MAX, _stamina + rest)
+	# A launched Ultra owns its entire volley, even if the wings open
+	# between projectiles. No new casts can start during the reveal.
 	for hit in ev.get("hits", []):
-		if _boss_vulnerable():
+		if _boss_vulnerable() or _state == TRANSITION:
 			var amount := float(hit[1]) * ULTRA_SHARE
 			var poise := 0.0 if effect.is_empty() else float(hit[2])
 			if _attacks.open() or _stagger > 0.0:
 				poise *= 2.0
 				if hit[3] and effect.has("finish"):
 					amount *= 1.0 + effect.finish * 0.01
-			var dealt := _damage_boss(amount, bool(hit[3]), poise, true, source)
+			var dealt := _damage_boss(amount, bool(hit[3]), poise, true, source, true)
 			_ultra_damage += dealt
 			if dealt > 0.0:
 				_hud.flash_hit(bool(hit[3]), true)
@@ -2864,21 +2942,20 @@ func _on_boss_hit(amount: float, crit: bool, _at: Vector3, poise: float) -> void
 		_audio.callout(&"boss_hit")
 
 ## `flat` skips the stagger multiplier (the riposte's chunk).
-func _damage_boss(amount: float, crit: bool, poise: float, flat := false, source := "") -> float:
-	if not _boss_vulnerable() or amount <= 0.0:
+func _damage_boss(amount: float, crit: bool, poise: float, flat := false, source := "", in_flight := false) -> float:
+	if not (_boss_vulnerable() or (in_flight and _state == TRANSITION)) or not is_finite(amount) or amount <= 0.0:
 		return 0.0
 	var mult := 1.0
 	if not flat:
 		if _stagger > 0.0:
 			mult *= STAGGER_MULT
 	var before := _boss_hp
-	# A riposte that has begun is paid out in full, then he changes.
-	var floor_hp := (PHASE_TWO_HP - (RIPOSTE_OVER if _riposting else 0.0)) if _phase == 1 else 0.0
-	_boss_hp = maxf(floor_hp, _boss_hp - amount * mult)
+	_boss_hp = maxf(0.0, _boss_hp - amount * mult)
 	var dealt := before - _boss_hp
 	_damage_dealt += dealt
 	# Victory publishes a snapshot below. Credit the final hit before that copy.
 	if not source.is_empty() and dealt > 0.0:
+		_attempt.landed(source, _riposte_torn)
 		_tally[source] = float(_tally.get(source, 0.0)) + dealt
 	_hud.count_damage(dealt)
 	_rig.flash_hit(dealt, crit)
@@ -2887,10 +2964,10 @@ func _damage_boss(amount: float, crit: bool, poise: float, flat := false, source
 		_poise_idle = 0.0
 		if _poise <= 0.0:
 			_begin_stagger()
-	if _phase == 1 and _boss_hp <= PHASE_TWO_HP and not _riposting:
-		_begin_transition()
-	elif _boss_hp <= 0.0:
+	if _boss_hp <= 0.0:
 		_enter_victory()
+	elif _phase == 1 and _boss_hp <= phase_two_health and not _riposting:
+		_begin_transition()
 	return dealt
 
 func _poise_full() -> float:
@@ -2899,6 +2976,8 @@ func _poise_full() -> float:
 ## Poise break: the Proprietor kneels for 3.4 s with his furnace core blazing,
 ## open to the Overpressure Riposte.
 func _begin_stagger() -> void:
+	_attempt.close()
+	_attempt.opening()
 	_stagger = STAGGER_TIME
 	_stagger_riposted = false
 	_staggers += 1
@@ -2915,6 +2994,8 @@ func _begin_stagger() -> void:
 	_shake = maxf(_shake, 0.35)
 
 func _begin_transition() -> void:
+	_attempt.close()
+	_phase = 2
 	_state = TRANSITION
 	_state_time = 0.0
 	_stagger = 0.0
@@ -2979,6 +3060,7 @@ func _enter_victory() -> void:
 	_shake = maxf(_shake, 0.6)
 	_victories += 1
 	_victory_summary = _summary(true)
+	_record_attempt("victory")
 	victory_reached.emit(_victory_summary)
 
 ## The mask is down: a last thud, dust, and it stays.
@@ -3019,6 +3101,7 @@ func _enter_defeat() -> void:
 	_hud.set_hud_visible(false)
 	_deaths += 1
 	losses += 1
+	_record_attempt("defeat")
 	# The summary of this try is read later, with the paper it began with.
 	_paper_won = Book.after_loss(_start_ammo) - _start_ammo
 	_start_ammo += _paper_won
@@ -3047,12 +3130,14 @@ func _enter_defeat() -> void:
 func _hurt_from_attack(amount: float, source: StringName) -> bool:
 	if _iframes>0.0 and _dodge>0.0 and Rig.MOVES.has(source) and not _backstep:
 		_audio.remark("nick_dodge" if _dodges%2 else "desk_dodge")
+	var already_revived := _second_try_used
 	var hit := _hurt(amount, source, false)
 	if hit:
 		_director.landed(source)
 		_director.forget_answer()
-		_combo_queue.clear()
-		_attacks.finish_string()
+		if _attacks.signature_beat == 0 or _second_try_used != already_revived:
+			_combo_queue.clear()
+			_attacks.finish_string()
 	return hit
 
 func _hurt(amount: float, source: StringName, ignore_grace: bool) -> bool:
@@ -3084,6 +3169,10 @@ func _hurt(amount: float, source: StringName, ignore_grace: bool) -> bool:
 	var floored: bool = source in KNOCKDOWNS or _hop > 0.15 or saved
 	_jump_velocity = minf(_jump_velocity, 0.0)
 	_knock = away * (KNOCKDOWN_SPEED if floored else KNOCKBACK_SPEED)
+	if source == &"snatch" and not floored:
+		# Hook Nick back toward the palm during normal hit-stun. No
+		# teleport, second damage packet, extra stun or guaranteed follow-up.
+		_knock = (_rig.global_position - _player.global_position).slide(Vector3.UP).normalized() * 11.0
 	_hit_stun = KNOCKDOWN_STUN if floored else HIT_STUN
 	if floored:
 		_iframes = SECOND_TRY_GRACE if saved else KNOCKDOWN_STUN + 0.2
@@ -3114,6 +3203,7 @@ func _hurt(amount: float, source: StringName, ignore_grace: bool) -> bool:
 func _note_blow(source: StringName) -> void:
 	_hits[source] = int(_hits.get(source, 0)) + 1
 	_last_blow = {"source": source, "drinking": _drink > 0.0 and not _drink_healed, "locked": _locked,
+		"signature": _attacks.signature_beat if source == _director.last_attack else 0,
 		"chime": source == &"overhead" and _attacks._chime,
 		"follow": source == _director.last_attack and _director.second_beat,
 		"seen": not _camera.is_inside_tree() or _boss_in_view(), "since_roll": _since_roll, "iframes": DODGE_IFRAMES,
@@ -3170,37 +3260,54 @@ func _on_ground_cleared(_source: StringName, _at: Vector3) -> void:
 
 func _on_attack_finished(kind: StringName) -> void:
 	_director.finished(kind)
-	var rest := _director.rest() if _combo_queue.is_empty() else Director.NEXT_BEAT
+	var rest := _director.rest() if _combo_queue.is_empty() else _director.link_pause()
 	_ai_cooldown = maxf(_ai_cooldown, rest)
 	_stance_time = 0.0
 
+func attempt_stats() -> Dictionary:
+	var stats := _attempt.report(_damage_dealt, _boss_hp, _staggers, _ripostes)
+	stats.merge({"attempt": _attempts, "half": _half, "boss_max_hp": maximum_health,
+			"boss_hp_at_death": _boss_hp if _state == DEFEAT else null})
+	return stats
+
+
+func _record_attempt(outcome: String) -> void:
+	if _attempts == 0 or _attempt.finished:
+		return
+	if _fight_time <= 0.0 and outcome in ["exit", "restart"]:
+		return
+	_attempt.finished = true
+	var stats := attempt_stats()
+	stats.outcome = outcome
+	attempt_reports.append(stats)
+	print("PROPRIETOR_ATTEMPT ", JSON.stringify(stats))
+	attempt_finished.emit(stats.duplicate())
+
+
 func _summary(victory: bool) -> Dictionary:
-	return {
+	var summary := attempt_stats()
+	summary.merge({
 		"victory": victory,
 		"boss": "the_proprietor",
-		"time_seconds": _fight_time,
 		"attempts": _attempts,
 		"deaths": _deaths,
 		"victories": _victories,
 		"flasks_used": _flasks_used,
 		"damage_taken": _damage_taken,
-		"damage_dealt": _damage_dealt,
 		"damage_by": _tally.duplicate(),
 		"bursts": _bursts,
 		"finales": _finales,
-		"ripostes": _ripostes,
 		"dodges": _dodges,
-		"staggers": _staggers,
 		"confetti_start": _start_ammo - (0 if victory else _paper_won),
 		"shots_won": _paper_won / TICKET_PIECES,
 		"shots_next": _start_ammo / TICKET_PIECES,
 		"confetti_spent": _spent,
 		"reserve_remaining": _reserve,
 		"player_hp": _player_hp,
-		"boss_hp_ratio": _boss_hp / BOSS_MAX_HP,
-		"half": _half,
+		"boss_hp_ratio": _boss_hp / maximum_health,
 		"second_try": _second_try_used,
 		"last_blow": _last_blow,
 		"hits": _hits,
 		"tries": losses + int(victory),
-	}
+	})
+	return summary

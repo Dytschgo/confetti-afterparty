@@ -354,7 +354,7 @@ func _riposte() -> void:
 	_advance(b, 0.7)
 	t.check(b._state == BossScene.FIGHT and b._boss_hp < BossScene.PHASE_TWO_HP, "it is not cut short by the phase change")
 	_until(b, 1.5, func() -> bool: return b._state == BossScene.TRANSITION)
-	t.check(b._state == BossScene.TRANSITION and b._phase == 1 and b._boss_hp <= BossScene.PHASE_TWO_HP - 100.0, "and pays out in full before he changes (%.0f)" % b._boss_hp)
+	t.check(b._state == BossScene.TRANSITION and b._phase == 2 and b._boss_hp <= BossScene.PHASE_TWO_HP - 100.0, "and pays out in full before he changes (%.0f)" % b._boss_hp)
 	b.free()
 	for above: float in [1.0, 47.0, 83.0, 209.0]:
 		b = _make()
@@ -476,13 +476,15 @@ func _blade(b: BossScene) -> void:
 	t.check(b._riposte_distance() < 4.6, "the thrust carries him to Nick (%.1f m)" % b._riposte_distance())
 
 
-## A plain player: walk in, roll into what is coming, swing while he recovers,
-## drink when hurt. Some rolls are missed on purpose.
+## No tickets, Ultras or assists. Read the moving limb, save stamina for a
+## return and punish a full recovery with the strong swing. The same policy
+## and starting health are used for careful and careless players.
 func _duel(seed_value: int, mistakes: float) -> Dictionary:
 	var b := _make()
 	b.ai_enabled = true
 	b._rng.seed = seed_value
 	b._director.rng.seed = seed_value
+	b._attacks._rng.seed = seed_value + 1000
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var clock := 0.0
@@ -490,18 +492,22 @@ func _duel(seed_value: int, mistakes: float) -> Dictionary:
 	var late := 0.0
 	var hurt := {}
 	var hp := 100.0
-	while clock < 420.0 and b._state in [BossScene.FIGHT, BossScene.TRANSITION]:
+	while clock < 600.0 and b._state in [BossScene.FIGHT, BossScene.TRANSITION]:
 		b.step(DT)
 		clock += DT
 		var a := b.attacks()
 		if b._player_hp < hp:
-			hurt[a.attack] = int(hurt.get(a.attack, 0)) + 1
+			var source := str(b._last_blow.get("source", a.attack))
+			hurt[source] = int(hurt.get(source, 0)) + 1
 		hp = b._player_hp
 		var gap := b._riposte_distance()
 		b.set_test_move(Vector2.ZERO)
+		var wave_ahead := false
 		for w: Dictionary in a._shockwaves + a._waves:
 			var d: float = b._player.position.distance_to(w.center) - float(w.r)
-			if not w.hit and not w.cleared and d > 0.0 and d < 3.0 and b._hop <= 0.0:
+			if not w.hit and not w.cleared and d > -0.4 and d < 6.4:
+				wave_ahead = true
+			if not w.hit and not w.cleared and w.get("wait",0.0) < 0.17 and d > -0.2 and d < 4.3 and b._hop <= 0.0:
 				b.press_action(&"jump")
 		for c: Dictionary in a._cranes:
 			if int(c.mode) == Attacks.FLYING and b._dodge_total <= 0.0 and (c.pos as Vector3).distance_to(b._player.position) < 2.6 and rng.randf() > mistakes:
@@ -510,25 +516,33 @@ func _duel(seed_value: int, mistakes: float) -> Dictionary:
 		if a.attack == &"" or a.stage == &"recover":
 			answered = false
 			late = rng.randf_range(-0.02, 0.12)
-		# He knows that these start from the hips and arrive later.
-		elif a.is_move() and not answered and a.rig.move_clock() > float(Rig.MOVES[a.attack].tell) + late + (0.07 if a.attack in [&"cleave", &"backhand", &"dash"] else 0.05 if a.attack in [&"spin", &"claw"] else 0.0):
+		# A raised knee is already beside Nick. Roll off the chamber,
+		# not the instant of impact. Spins begin at the hips and arrive later.
+		elif a.is_move() and not answered and a.rig.move_clock() > float(Rig.MOVES[a.attack].tell) + late + _roll_lead(a.attack):
 			answered = true
 			if rng.randf() > mistakes and gap < 8.0:
-				b.set_test_move(Vector2(0.4, 1) if a.attack == &"spin" else Vector2(0.5, -0.8))
+				var back := a.attack in [&"spin", &"reap", &"kick", &"snatch"]
+				b.set_test_move(Vector2.DOWN if back else Vector2(0.5, -0.8))
 				b.press_action(&"dodge")
 				b.set_test_move(Vector2.ZERO)
-		var safe: bool = a.stage in [&"", &"recover"]
+		var safe: bool = a.stage in [&"", &"recover"] and not a._chained
 		if b._stagger > 0.0 and gap < 3.6:
 			b.press_action(&"light")
+		elif b._hop > 0.46 and gap < 3.7 and not b._melee.busy() and safe:
+			b.press_action(&"light")
+		elif wave_ahead:
+			# Wait for the violet ring, then plunge over it.
+			continue
 		elif b._mid_move():
 			if b._melee.can_chain() and b._stamina > 40.0 and gap < 3.4 and safe and b._melee.move != Melee.BACKSLASH:
 				b.press_action(&"light")
-		elif b._player_hp < 45.0 and b._flasks > 0 and (gap > 4.0 or a.stage == &"recover"):
+		elif b._player_hp < 51.0 and b._flasks > 0 and safe:
 			b.press_action(&"flask")
 		elif gap > 2.7:
 			b.set_test_move(Vector2(0, -1))
-		elif safe and b._stamina > 40.0:
-			b.press_action(&"light")
+		elif a.open() and safe and b._stamina > 38.0:
+			var heavy := b._stamina > 54.0 and a.attack in BossScene.Director.LONG_REST
+			b.press_action(&"strong" if heavy else &"light")
 	var report := b._victory_summary if b._state == BossScene.VICTORY else b._summary(false)
 	var by: Dictionary = report.damage_by
 	t.check(is_equal_approx(by.get("blade",0.0) + by.get("riposte",0.0), report.damage_dealt),
@@ -540,12 +554,22 @@ func _duel(seed_value: int, mistakes: float) -> Dictionary:
 	return out
 
 
+func _roll_lead(kind: StringName) -> float:
+	match kind:
+		&"kick": return -0.14
+		&"needle", &"flick": return -0.07
+		&"cleave", &"backhand", &"dash": return 0.07
+		&"spin", &"claw": return 0.05
+	return 0.0
+
+
 ## Walk backwards, hold the trigger, reload, drink. It must not win.
 func _turret(seed_value: int, rift: bool, gun := false) -> Dictionary:
 	var b := _make()
 	b.ai_enabled = true
 	b._rng.seed = seed_value
 	b._director.rng.seed = seed_value
+	b._attacks._rng.seed = seed_value + 1000
 	if gun:
 		b.press_action(&"switch")
 	for button in ([MOUSE_BUTTON_RIGHT] if rift else [MOUSE_BUTTON_LEFT] if gun else [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_LEFT]):
@@ -619,7 +643,7 @@ func _mechanics() -> void:
 func _check_pair(good: Dictionary, bad: Dictionary) -> void:
 	print("DUEL careful %s" % good)
 	print("DUEL careless %s" % bad)
-	t.check(not good.won or (good.time > 60.0 and good.time < 260.0), "a win with the blade takes one to four minutes (%.0f s)" % good.time)
+	t.check(not good.won or (good.time > 240.0 and good.time < 540.0), "the blade alone wins a sustained fight without a timeout (%.0f s)" % good.time)
 
 
 ## The same player, careful and careless, over several fights.

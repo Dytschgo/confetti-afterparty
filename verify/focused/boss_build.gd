@@ -40,7 +40,6 @@ func _practice() -> Practice:
 	j.kit = Journey.Kit.new(true)
 	j.tour.kit = j.kit
 	j.tour.upgrades = j.kit.levels
-	j.drives_paced = false
 	j.kit.cash = 150000000
 	j.kit.grant_free_upgrade("vacuum")
 	for room in Journey.Identity.ORDER:
@@ -422,10 +421,62 @@ func _combat() -> void:
 	b.free()
 
 
+func _maxed_arena() -> void:
+	var b := Boss.new()
+	b.configure(Boss.DEFAULT_AMMO, true, true)
+	b.equip_maxed_practice()
+	b.ai_enabled = false
+	b.set_audio_preferences(0.0, 0.0, 0.0, true)
+	root.add_child(b)
+	b.set_process(false)
+	b.skip_intro()
+	b.step(1.0 / 60.0)
+	var initial := b._hud_view()
+	t.check(b._campaign_belt == null and b._journey == null and not b.hud().kit_enabled,
+		"maxed practice has neither a player profile nor a campaign workshop")
+	t.check(initial.ultra_list.size() == 6 and initial.passives.size() == 6 and initial.ultra_ready,
+		"all combat skills are equipped and the first cast is ready")
+	for id in Build.ULTRAS:
+		var view := b._hud_view()
+		t.check(view.ultra_id == id and view.ultra_build.mastered and view.ultra_build.power == 100,
+			"cycle to mastered " + id)
+		b.cycle_ultra()
+	for id in Build.Ring.PASSIVES:
+		t.check(b._loadout.ready(id) and b._loadout.skills[id].mastered and b._loadout.trigger(id)
+			and b._loadout.cooldowns[id] == 25.0, "maxed arena fires " + id)
+	t.check(b.press_action(&"ultra"), "cast from the initial full meter")
+	for i in 90:
+		b.step(1.0 / 60.0)
+		if b._ultras.active:
+			break
+	t.check(b._ultras.active and b._ultra_charge == 0.0, "practice still spends its meter")
+	b._spend(Boss.TICKET_PIECES)
+	b._flasks -= 1
+	b._second_try = false
+	_retry(b)
+	var state := b.get_state()
+	t.check(state.boss_hp == Boss.BOSS_MAX_HP and state.phase == 1 and state.flasks == 6
+		and state.second_try and state.reserve_ammo == Boss.DEFAULT_AMMO and state.magazine == Boss.MAGAZINE_SIZE,
+		"practice retry restores the whole fight, both aids and full ammo")
+	t.check(b._hud_view().ultra_ready and b._loadout.cooldowns.is_empty()
+		and b._loadout.skills.size() == 12, "retry resets every skill and its cooldown")
+	b.press_action(&"pause")
+	t.check(b.hud()._list.has_node("QuitButton") and not b.hud()._list.has_node("TitleButton")
+		and not b.hud()._list.has_node("LobbyButton"), "practice has a direct exit, no campaign travel")
+	b.free()
+	var normal := Boss.new()
+	normal.bring_belt(_practice().kit.belt)
+	normal.equip_maxed_practice()
+	t.check(normal._loadout.skills.is_empty() and normal.help.is_empty() and normal._ultra_charge == 0.0,
+		"practice cannot override an empty campaign belt")
+	normal.free()
+
+
 func _run() -> void:
 	root.theme = preload("res://ui/ui_theme.gd").build()
 	_catalog()
 	if not out:
 		_combat()
+		_maxed_arena()
 	await _bench()
 	t.finish(self)

@@ -58,7 +58,6 @@ func _journey(points: int, cash := 90_000_000) -> Practice:
 	j.kit = Kit.new(true)
 	j.tour.kit = j.kit
 	j.tour.upgrades = j.kit.levels
-	j.drives_paced = false
 	j.kit.cash = cash
 	j.kit.levels.vacuum = 1
 	j.kit.belt.legacy_credit = points - 2

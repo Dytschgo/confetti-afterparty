@@ -365,11 +365,13 @@ func play_ui(key: StringName) -> void:
 		campaign.play_ui(key)
 
 
-func purchase(id: String, tier: int, fitted_vacuum: bool) -> void:
+func purchase(id: String, tier: int, fitted_vacuum: bool, kit: RefCounted = null) -> void:
 	if not campaign:
 		return
 	if fitted_vacuum:
 		campaign.play_ui(&"shop_vac_buy")
+	elif id == "motor" and kit:
+		campaign.motor_fitting(kit)
 	elif id == "motor":
 		campaign.machine_cue(&"motor", tier)
 	else:

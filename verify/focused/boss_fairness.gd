@@ -2,6 +2,7 @@ extends SceneTree
 const Fixture = preload("res://verify/focused/fixture.gd")
 const Boss = preload("res://game/factory/boss/boss_scene.gd")
 const Rig = Boss.Rig
+const Trials = preload("res://verify/fixtures/proprietor_trials.gd")
 var t := Fixture.new("boss-fairness")
 var frame_rates: Array[int] = [30, 60, 120]
 
@@ -104,11 +105,11 @@ func _reactions(b: Boss) -> void:
 			blocked = blocked and reply == d.answer_at
 			if is_finite(reply):
 				seen += 1
-				delays_ok = delays_ok and reply - b._time >= 0.4 and reply - b._time <= 0.7
-		if trial in ["opening", "hidden"]:
+				delays_ok = delays_ok and reply - b._time >= Boss.Director.REACTION_DELAY.x - 0.001 and reply - b._time <= Boss.Director.REACTION_DELAY.y + 0.001
+		if trial == "hidden":
 			t.check(seen == 0, "no reactions during " + trial)
 		else:
-			t.check(seen >= 150 and seen <= 250 and delays_ok and blocked,
+			t.check(absf(seen / 1000.0 - (float(Boss.Director.REACTION_CHANCE[d.band]) + 0.12)) < 0.055 and delays_ok and blocked,
 					"%s • one delayed chance per visible drink, %d of 1000" % [trial, seen])
 	for attempt in 100:
 		if is_finite(d.answer_at):
@@ -127,8 +128,8 @@ func _reactions(b: Boss) -> void:
 	b._observe(0.01)
 	b._next_attack()
 	var wait := d.notice_after - b._time
-	t.check(d.last_reactive and b._attacks.attack == &"thrust" and b._combo_queue.is_empty()
-			and wait >= 6.0 and wait <= 10.0, "a single telegraphed counter starts the shared cooldown")
+	t.check(d.last_reactive and b._attacks.attack in [&"thrust", &"impale"] and b._combo_queue.is_empty()
+			and wait >= Boss.Director.REACTION_COOLDOWN.x and wait <= Boss.Director.REACTION_COOLDOWN.y, "a single telegraphed counter starts the shared cooldown")
 	b._attacks.cancel_attack()
 	b._drink = 0.0
 	# Isolate the cooldown from the separate ban on consecutive counters.
@@ -151,6 +152,7 @@ func _reactions(b: Boss) -> void:
 
 
 func _run() -> void:
+	Trials.endurance(t, self)
 	var b := Boss.new()
 	b.configure(0,true,true)
 	b.set_audio_preferences(0.0,0.0,0.0,true)
@@ -159,6 +161,7 @@ func _run() -> void:
 	b.set_process(false)
 	for fps in frame_rates:
 		_timing(b,fps)
+		Trials.edges(t, b, fps)
 	_reactions(b)
 	var out := Fixture.arg("out")
 	if out and DisplayServer.get_name()!="headless":

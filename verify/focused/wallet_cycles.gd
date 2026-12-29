@@ -5,13 +5,12 @@ extends "res://verify/focused/journey_cycles.gd"
 const Paint = preload("res://ui/ui_theme.gd")
 const EDGE := 2147483647
 # Run 0 restarts partway through Ocean, retaining keys 101 and 102.
-# On run 1 the Winter key opens V. The other drives are paid on their
-# own floors. Later runs inherit every key, so XI is paid in Sunrise.
+# Every complete run can buy through Motor XI in Sunrise, regardless of
+# which keys survived the restart.
 # Expected cash includes $500 in hotel bonuses, Tip IV after Sunrise,
 # $0 for the 500,000-piece shipment and each actual fitting at list price.
-const FIRST_DRIVES := [5,5,6,7,8,9,10,11,11]
 const EXPECTED := [
-	[1489140,23989140,95231140,320213140,770177140,1520125140,1820057140,2344970640,3094970640],
+	[1220640,23720640,94970640,319970640,769970640,1519970640,1819970640,2344970640,3094970640],
 	[1721590,31721590,126721590,426721590,1026721590,2026721590,2426721590,3126721590,4126721590]]
 var seen_crossings := 0
 var held_above := 0
@@ -61,7 +60,7 @@ func _floor(room: int, partial: bool, motor_cap := 11) -> bool:
 		if not j.checkpoint():
 			return false
 	var planned: int = EXPECTED[mini(cycle,2)-1][room-2]
-	var tier: int = FIRST_DRIVES[room-2] if cycle==1 else 11
+	var tier := 11
 	if not t.check(j.kit.level("motor")==tier and j.kit.cash==planned,
 			"cycle %d room %d expected motor %d cash %d, held motor %d cash %d"%[cycle,room,tier,planned,j.kit.level("motor"),j.kit.cash]):
 		return false

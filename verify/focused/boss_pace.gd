@@ -157,6 +157,7 @@ static func fight(tree: SceneTree, kit: String, seed_value: int, miss: float, la
 	b.skip_intro()
 	b._rng.seed = seed_value
 	b._director.rng.seed = seed_value
+	b._attacks._rng.seed = seed_value + 1000
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value + 7000
 	var clock := 0.0
@@ -178,6 +179,10 @@ static func fight(tree: SceneTree, kit: String, seed_value: int, miss: float, la
 	var pairs := 0
 	var chimes := 0
 	var leads := 0
+	var signature_beats := [0, 0, 0]
+	var longest_combo := 0
+	var cancelled_draws := 0
+	var was_winding := false
 	var cast_at: Array[int] = []
 	var passive_uses := {}
 	var dodge_again := 0.0
@@ -192,13 +197,17 @@ static func fight(tree: SceneTree, kit: String, seed_value: int, miss: float, la
 		if b._phase == 2 and half_at == 0.0:
 			half_at = clock
 		if b._player_hp < hp:
-			hurt[str(b.attacks().attack)] = int(hurt.get(str(b.attacks().attack), 0)) + 1
+			var source := str(b._last_blow.get("source", b.attacks().attack))
+			hurt[source] = int(hurt.get(source, 0)) + 1
 		hp = b._player_hp
 		if b._ultras.active and not was_cast:
 			casts.append(clock)
 			cast_at.append(roundi(b._boss_hp))
 		was_cast = b._ultras.active
 		var a := b.attacks()
+		if was_winding and not a.is_busy() and b._time < b._director.sidestep_until:
+			cancelled_draws += 1
+		was_winding = a.stage == &"telegraph"
 		if b._director.notice_after > answers_until:
 			replies += 1
 			answers_until = b._director.notice_after
@@ -208,6 +217,9 @@ static func fight(tree: SceneTree, kit: String, seed_value: int, miss: float, la
 			attack_seen = a.attack
 			if not attack_seen.is_empty():
 				attacks[attack_seen] = attacks.get(attack_seen,0)+1
+				longest_combo = maxi(longest_combo, b._director.depth)
+				if a.signature_beat > 0:
+					signature_beats[a.signature_beat-1] += 1
 				if profile:
 					bands[b._director.band] += 1
 					pairs += int(b._director.second_beat)
@@ -218,10 +230,15 @@ static func fight(tree: SceneTree, kit: String, seed_value: int, miss: float, la
 					read = clock + maxf(0.0,rng.randfn(late,0.07))
 					var timing := float(known.get(attack_seen,1.0))
 					delay = clampf(rng.randfn(0.02 + 0.33*(late-0.2),late*0.24)*timing,-0.24,0.45)
+					if profile == "expert" and a.attack in [&"kick", &"needle", &"flick"]:
+						delay -= 0.11 if a.attack == &"kick" else 0.05
 			answered = false
+		var wave_ahead := false
 		for w: Dictionary in a._shockwaves + a._waves:
 			var d: float = b._player.position.distance_to(w.center) - float(w.r)
-			if not w.hit and not w.cleared and d > 0.0 and d < 3.0 and b._hop <= 0.0 and clock>=jump_again:
+			if profile == "expert" and not w.hit and not w.cleared and d > -0.4 and d < 6.4:
+				wave_ahead = true
+			if not w.hit and not w.cleared and w.get("wait",0.0) < 0.17 and d > -0.2 and d < 4.3 and b._hop <= 0.0 and clock>=jump_again:
 				if profile:
 					jump_again = clock+0.45
 					if rng.randf()<miss*float(known.get(&"shockwave",1.0)):
@@ -243,14 +260,19 @@ static func fight(tree: SceneTree, kit: String, seed_value: int, miss: float, la
 		elif a.is_move() and not answered and clock>=read and a.rig.move_clock() > float(Rig.MOVES[a.attack].tell) + delay:
 			answered = true
 			if rng.randf() > miss * float(known.get(a.attack, 1.0)) and gap < 8.0:
-				b.set_test_move(Vector2(0.4, 1) if a.attack == &"spin" else Vector2(0.5, -0.8))
+				var back := a.attack in [&"spin", &"reap", &"kick", &"snatch"]
+				b.set_test_move(Vector2.DOWN if back else Vector2(0.5, -0.8))
 				b.press_action(&"dodge")
 				b.set_test_move(Vector2.ZERO)
 		# An opening is only used once it has been seen.
 		seen = seen + DT if a.stage in [&"", &"recover"] else 0.0
-		var safe := seen > late and takes
+		var safe := seen > late and takes and not a._chained
 		b._ads = seen > late and gap > 4.6 and b._stagger <= 0.0 and b._stamina > 50.0 and (b._loadable() > 0 or b._reloading)
-		if profile=="expert" and safe and b._stamina>65.0 and gap>4.6 and b._magazine>=4:
+		if profile == "expert" and safe and b._hop > 0.46 and gap < 3.7 and not b._melee.busy() and not b._gun_form:
+			b.press_action(&"light")
+		elif wave_ahead:
+			continue
+		elif profile=="expert" and safe and b._stamina>65.0 and gap>4.6 and b._magazine>=4:
 			b.press_action(&"heavy")
 		elif b._ads:
 			b.press_action(&"burst")
@@ -259,9 +281,9 @@ static func fight(tree: SceneTree, kit: String, seed_value: int, miss: float, la
 		elif b._mid_move():
 			if b._melee.can_chain() and b._stamina > 40.0 and gap < 3.4 and safe and b._melee.move != Melee.BACKSLASH:
 				b.press_action(&"light")
-		elif b._player_hp < 50.0 and b._flasks > 0 and (gap > 4.0 or a.stage == &"recover"):
+		elif b._player_hp < 50.0 and b._flasks > 0 and (gap > 4.0 or (a.stage == &"recover" and not a._chained)):
 			b.press_action(&"flask")
-		elif b._ultra_charge >= 100.0 and a.stage in [&"", &"recover"] and b._stamina > 40.0:
+		elif b._ultra_charge >= 100.0 and a.stage in [&"", &"recover"] and not a._chained and b._stamina > 40.0:
 			b.press_action(&"ultra")
 		elif not takes and gap < 4.6:
 			# Not this time: out of reach, breathing.
@@ -277,6 +299,9 @@ static func fight(tree: SceneTree, kit: String, seed_value: int, miss: float, la
 		"tonics_left": b._flasks, "taken": roundi(b._damage_taken), "second_try": b._second_try_used, "ripostes": b._ripostes,
 		"casts": casts.size(), "rests": rests, "swings": b._swings, "fired": b._bursts, "hurt": hurt, "last": b._last_blow.get("source", &""), "hits": b._hits}
 	if profile:
+		out.merge(b.attempt_stats())
+		out.merge({"signature_beats":signature_beats, "signature_chains":signature_beats[2],
+				"longest_combo":longest_combo, "cancelled_draws":cancelled_draws})
 		out.merge({"attacks":attacks,"dodged":b._dodges,"tonics":b._flasks_used,"heavies":b._finales,"staggers":b._staggers})
 		out.merge({"casts_at":cast_at, "ultra_damage":roundi(b._ultra_damage), "bands":bands,
 				"replies":replies, "pairs":pairs, "chimes":chimes, "leads":leads,

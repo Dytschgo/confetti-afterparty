@@ -3,6 +3,7 @@ extends SceneTree
 ## floor and in the save, and the last scraps come to a held vacuum.
 const Fixture = preload("res://verify/focused/fixture.gd")
 const Journey = preload("res://game/campaign/journey.gd")
+const Staged = preload("res://verify/fixtures/staged_skills.gd")
 const Identity = Journey.Identity
 const Records = Journey.Records
 const Hall = preload("res://game/scale/grand_tour.gd")
@@ -31,12 +32,9 @@ func _run() -> void:
 
 func _hall(path: String, room: int, end: bool) -> Hall:
 	var j := _model()
-	j.kit.bag_offer = Callable()
 	j.kit.cash = 400000000
-	var gear := {"vacuum":1,"motor":9,"bag":12}
-	for item in gear:
-		for level in gear[item]:
-			j.buy(item)
+	if not t.check(Staged.equipment(j,{"vacuum":1,"motor":9,"bag":12}),"fit Motor IX and Bag XII"):
+		return null
 	var field := Journey.Field.new()
 	if not t.check(field.setup_hall(room-2,0,{},true,true),"room %d field" % room):
 		return null

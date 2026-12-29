@@ -12,7 +12,7 @@ The Lobby teaches the basic sweep. Beyond it, look for patches with a different 
 | Neon Arena | Violet foil crossed by flashes | Start a chain that reaches up to two more visible banks. Each jump can span 4.65 m. |
 | Ember Foundry | Orange scraps rising together | Sweep the hot air above the pile, especially during a pour. Magnet helps catch more from farther away. |
 | Orbital Pavilion | Floating blue and lilac slips | Catch the floating folds at their visible height. A marked pile gives 1.65 m of extra reach. Magnet widens the spiral. |
-| Tidal Observatory | Heavy turquoise bands | Hold for up to 0.30 seconds or use the upgraded Nautilus jet. Follow the moving wave for a stronger pull. The later tides leave rings around the tank. |
+| Tidal Observatory | Heavy turquoise bands | Hold for up to 0.30 seconds or use Riptide. With Motor VIII or higher and Big Sweep IV or higher, clear two pumps to fit it for $24,000. Follow the moving wave for a stronger pull. |
 | Midnight Express | Copper and gold strips | Aim along a trail to pick up more of it in one sweep. A fresh train extends the trail by one more section. |
 | Aurora Grand Finale | A mix of Sunburst, frost, live wire and low gravity | Start on live wire to arc into other colours. Switch to a gold patch for a stronger follow-up. |
 

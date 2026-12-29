@@ -279,7 +279,7 @@ func _run_finale_cycle(j: Journey, label: String) -> void:
 	await process_frame
 	await process_frame
 	var boss = host._active
-	if not t.check(boss != null and boss != valley and boss.get_state().boss_max_hp == 2800, label + ": blackout transitions to Proprietor boss"):
+	if not t.check(boss != null and boss != valley and boss.get_state().boss_max_hp == 9000, label + ": blackout transitions to Proprietor boss"):
 		host.queue_free()
 		return
 	t.check(boss.get_state().reserve_ammo == paper and paper > 0, label + ": boss receives the paper from the Works: %d" % paper)
@@ -295,11 +295,11 @@ func _run_finale_cycle(j: Journey, label: String) -> void:
 		await _change_belt(host,boss,paper)
 	t.check(boss.hud().banner_text().is_empty(), label + ": intro banner clears immediately on fight start")
 	# Defeat Phase 1 -> Phase 2 -> Victory cleanly.
-	boss.apply_test_damage_boss(1600.0)
+	boss.apply_test_damage_boss(boss.get_state().boss_max_hp * 0.5)
 	for _i in 140:
 		boss.step(1.0 / 60.0)
 	t.check(boss.get_state().phase == 2, label + ": boss enters phase 2")
-	boss.apply_test_damage_boss(1600.0)
+	boss.apply_test_damage_boss(boss.get_state().boss_max_hp * 0.5)
 	var won: Journey = host._open_campaign_journey()
 	t.check(won != null and won.boss_defeated and won.kit.items.has(Journey.CROWN),
 		label + ": victory and Crown survive closing the game before leaving the arena")
